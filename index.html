@@ -1187,6 +1187,43 @@ setTimeout(()=>{try{window.print()}catch(e){toast("Is browser mein print nahi ho
 function shieldSVG(sz,color){color=color||"#000";
 return '<svg width="'+sz+'" height="'+sz+'" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><path d="M32 3 L58 12 v20 c0 15-11 26-26 29C17 58 6 47 6 32V12z" fill="none" stroke="'+color+'" stroke-width="3"/><path d="M27 17h10v10h10v10H37v10H27V37H17V27h10z" fill="'+color+'"/></svg>'}
 /* ---- receipt slip HTML ---- */
+/* ---- Token: X-Ray (haddi ki tasveer), MLC aur Hospital Refer ---- */
+/* naam, x, y (skeleton par patient ki RIGHT taraf), side wali haddi? */
+const XR_PARTS=[["Skull (Sar)",110,32],["Jaw / Mandible",110,50],["Cervical Spine (Gardan)",110,66],["Clavicle (Hansli)",87,79,1],["Shoulder (Kandha)",64,88,1],["Chest PA",110,112],["Ribs (Pasli)",86,125,1],["Dorsal Spine",110,112],["Lumbar Spine (Kamar)",110,166],["Pelvis",110,192],["Humerus (Bazu)",56,122,1],["Elbow (Kohni)",48,157,1],["Forearm",41,190,1],["Wrist (Kalai)",33,219,1],["Hand (Haath)",28,235,1],["Hip",86,203,1],["Femur (Raan)",88,246,1],["Knee (Ghutna)",89,289,1],["Tibia / Fibula (Pindli)",87,336,1],["Ankle (Takhna)",86,381,1],["Foot (Paon)",86,394,1]];
+function xrSVG(list,mono,zoom,w){
+let h=mlcBodySVG({injuries:list.map(x=>({pos:{v:"f",x:x.x,y:x.y}}))},"f",false,w,"bone");
+if(zoom)h=h.replace('viewBox="0 0 220 410"','viewBox="'+(list[0].x-32)+' '+(list[0].y-32)+' 64 64"').replace(/<g><circle[\s\S]*<\/g>(?=<\/svg>)/,'<circle cx="'+list[0].x+'" cy="'+list[0].y+'" r="20" fill="none" stroke="#e00000" stroke-width="1.5"/>');
+if(mono)h=h.replace(/url\(#mlg\d+\)/g,"#fff").replace(/#f3ead2/g,"#ddd").replace(/#6b5d3f/g,"#000").replace(/#e00000|#d00000/g,"#000").replace(/rgba\(255,0,0,\.18\)/g,"none");
+return h}
+function nvxSlip(v,size){
+const L=(v.items||[]).filter(i=>i.xray).map(i=>i.xray),A4=size==="A4";
+let h="";
+if(v.isMlc)h+='<div style="border:2px solid #000;text-align:center;font-weight:900;margin:4px 0;padding:2px">MLC / MEDICO-LEGAL CASE</div>';
+if(L.length)h+='<div style="text-align:center;font-weight:900;margin-top:4px;break-inside:avoid">X-RAY'+L.map((x,i)=>'<div style="display:flex;justify-content:center;align-items:center;gap:6px;margin:3px 0;break-inside:avoid">'+(i===0?'<div style="width:'+(A4?"110px":"38%")+'">'+xrSVG(L,!A4,false,"100%")+'</div>':"")+'<div style="width:'+(A4?"170px":"52%")+'"><div style="border:1px solid #000">'+xrSVG([x],!A4,true,"100%")+'</div><div style="font-size:11px">'+(i+1)+'. '+esc(x.label)+'</div></div></div>').join("")+'<div style="font-size:8px">Tasveer sirf jagah batati hai, ye asal X-Ray film nahi.</div></div>';
+if(v.referTo)h+='<div style="border:1px dashed #000;padding:3px;margin:4px 0;font-weight:900;word-break:break-word">REFER TO: '+esc(v.referTo)+(v.referReason?'<br><span style="font-weight:700">Wajah: '+esc(v.referReason)+'</span>':"")+'</div>';
+return h}
+function nvxCard(ev){
+const e=ev||{},hosp=Array.from(new Set((app.visits||[]).map(v=>v.referTo).filter(Boolean)));
+const f=(l,h)=>'<div class="field"><label>'+l+'</label>'+h+'</div>';
+return '<div class="card"><div class="card-h"><h2>🦴 X-Ray · MLC · Hospital Refer</h2></div><div class="card-b"><div class="grid g3">'+
+f("X-Ray: kis haddi ka?",'<select class="inp" id="nvx-part">'+XR_PARTS.map((p,i)=>'<option value="'+i+'">'+p[0]+'</option>').join("")+'</select>')+
+f("Taraf (patient ki)",'<select class="inp" id="nvx-side"><option>Right</option><option>Left</option></select>')+
+f("View",'<select class="inp" id="nvx-view"><option>AP / Lateral</option><option>AP</option><option>Lateral</option><option>PA</option><option>Oblique</option></select>')+
+f("X-Ray Charges",'<input class="inp" id="nvx-fee" type="number" min="0" placeholder="0">')+'</div><div id="nvx-pic" style="display:flex;gap:10px;justify-content:center;align-items:center;margin:8px 0"></div><button type="button" class="btn btn-primary block" id="nvx-add">＋ X-Ray Token mein Add karein</button>'+
+'<label style="display:flex;gap:8px;align-items:center;margin:12px 0;font-weight:800"><input type="checkbox" id="nvx-mlc"'+(e.isMlc?" checked":"")+'> ⚖️ Ye MLC patient hai (Save ke baad MLC form khulega)</label><div class="grid g2">'+
+f("🏥 Refer kis Hospital ko?",'<input class="inp" id="nvx-to" list="nvx-hosp" value="'+esc(e.referTo||"")+'" placeholder="Hospital ka naam"><datalist id="nvx-hosp">'+hosp.map(h=>'<option value="'+esc(h)+'">').join("")+'</datalist>')+
+f("Refer ki wajah",'<input class="inp" id="nvx-why" value="'+esc(e.referReason||"")+'">')+'</div></div></div>'}
+function nvxBind(nv,upd){
+const sel=()=>{const p=XR_PARTS[+$("#nvx-part").value],side=p[3]?$("#nvx-side").value:"";return {part:p[0],side:side,view:$("#nvx-view").value,x:side==="Left"?220-p[1]:p[1],y:p[2],label:(side?side+" ":"")+p[0]+" ("+$("#nvx-view").value+")"}};
+const pic=()=>{$("#nvx-side").disabled=!XR_PARTS[+$("#nvx-part").value][3];const x=sel();$("#nvx-pic").innerHTML='<div style="width:34%;max-width:150px">'+xrSVG([x],false,false,"100%")+'</div><div style="width:55%;max-width:230px;background:#fff;border-radius:12px;overflow:hidden">'+xrSVG([x],false,true,"100%")+'</div>'};
+["nvx-part","nvx-side","nvx-view"].forEach(i=>$("#"+i).addEventListener("change",pic));pic();
+$("#nvx-add").onclick=()=>{const x=sel(),fee=Math.max(0,num($("#nvx-fee").value));
+if(nv.items.some(i=>i.xray&&i.xray.label===x.label))return toast("Ye X-Ray pehle se add hai","info");
+nv.items.push({id:id("chg"),description:"X-Ray "+x.label,category:"other",rate:fee,qty:1,amount:fee,xray:x});$("#nvx-fee").value="";upd();toast("X-Ray add ho gaya","success")};
+["nvx-to","nvx-why"].forEach(i=>$("#"+i).addEventListener("input",upd));$("#nvx-mlc").addEventListener("change",upd)}
+function nvxOpenMlc(v){if(!v.isMlc)return;
+if(!can("mlc"))return toast("MLC ki ijazat nahi hai — MLC wale user se form banwayein","info");
+mlcModal(null,()=>{},{visitId:v.id,name:v.patientName,age:v.age,gender:v.gender,mobile:v.mobile||"",address:v.address||"",xray:v.items.filter(i=>i.xray).map(i=>i.description).join(", ")})}
 function slipHTML(v,s,size){
 s=slipS(s,"opd");size=size||s.printSize;const A4=size==="A4";
 const fs=s.slipFontSize||(A4?14:size==="58"?11.5:13);
@@ -1218,6 +1255,7 @@ tr(field("Doctor",v.doctorName?("Dr. "+String(v.doctorName).replace(/^dr\.?\s+/i
 (slipDocMobile(v)?tr(field("Doctor Cell",slipDocMobile(v),true)):"")+
 '</table>'+hr+
 '<table style="width:100%;border-collapse:collapse"><tbody>'+(items||'<tr><td style="font-size:'+p+';text-align:center;padding:4px">No charges</td></tr>')+'</tbody></table>'+hr+
+nvxSlip(v,size)+
 (v.discount>0?line("Sub Total",cur+" "+fmtMoney(v.subTotal))+line("Discount","- "+cur+" "+fmtMoney(v.discount)):"")+
 line("TOTAL",cur+" "+fmtMoney(v.total),lg,true)+
 line("Received",cur+" "+fmtMoney(v.received))+
@@ -1564,6 +1602,7 @@ activeDocs.map(d=>'<option value="'+d.id+'" '+(editVisit&&editVisit.doctorId===d
 '<input class="inp mb" id="nv-testq" placeholder="🔍 Search test by name or category (CBC, Malaria, Ultrasound…)">'+
 '<div class="test-list" id="nv-tests"></div>'+
 '<div class="grid mt" style="grid-template-columns:1fr 140px auto"><input class="inp" id="nv-chg-desc" placeholder="Additional charge description (Injection, Dressing, ECG…)"><input class="inp" id="nv-chg-amt" placeholder="Amount" inputmode="numeric"><button class="btn btn-success" id="nv-chg-add">➕ ADD CHARGE</button></div></div></div>'+
+nvxCard(editVisit)+
 '<div class="card"><div class="card-h"><h2>Clinical Notes (optional)</h2><div class="sub">Saved permanently to the patient\'s EMR history</div></div><div class="card-b"><div class="grid g3">'+
 '<div class="field"><label>Diagnosis</label><textarea class="inp" id="nv-dx" placeholder="e.g. Acute gastritis">'+esc(editVisit?editVisit.diagnosis:"")+'</textarea></div>'+
 '<div class="field"><label>Prescription</label><textarea class="inp" id="nv-rx" placeholder="Tab. Panadol 500mg BD x 3 days">'+esc(editVisit?editVisit.prescription:"")+'</textarea></div>'+
@@ -1631,6 +1670,7 @@ date:editVisit?editVisit.date:today(),time:editVisit?editVisit.time:timeNow(),sh
 referredBy:$("#nv-ref").value||"SELF",doctorId:$("#nv-doc").value,doctorName:doctorName,paymentMethod:$("#nv-pay").value,
 items:items,opdFee:t.opd,labTotal:t.lab,ultraTotal:t.ult,otherTotal:t.oth,subTotal:t.sub,discount:t.disc,
 total:t.total,received:t.recv,due:t.due,status:t.due<=0?"Paid":t.recv>0?"Partial":"Due",
+isMlc:$("#nvx-mlc").checked,referTo:$("#nvx-to").value.trim(),referReason:$("#nvx-why").value.trim(),
 diagnosis:$("#nv-dx").value,prescription:$("#nv-rx").value,notes:$("#nv-notes").value,
 createdBy:editVisit?editVisit.createdBy:(app.user.fullName||app.user.username),
 createdAt:editVisit?editVisit.createdAt:now.toISOString(),updatedAt:now.toISOString()};
@@ -1640,6 +1680,7 @@ const v=buildVisitObj(mrNo,num($("#nv-token").value)||0,$("#nv-doc").value?activ
 $("#nv-preview").innerHTML=slipHTML(v,s,"80");
 };
 updTests();
+nvxBind(nv,updBill);
 $("#nv-testq").addEventListener("input",updTests);
 ["nv-opd","nv-disc","nv-recv","nv-name","nv-age","nv-mobile","nv-token"].forEach(i=>$("#"+i).addEventListener("input",updBill));
 $("#nv-doc").addEventListener("change",()=>{const d=activeDocs.find(x=>x.id===$("#nv-doc").value);if(d)$("#nv-opd").value=d.fee;updBill()});
@@ -1686,7 +1727,7 @@ const v=buildVisitObj(patientId,token,doc?doc.name:"");
 await qPut("visits",v);
 await audit(app.user.username,"CREATE","visits",v.id,"Visit "+patientId+" token "+token+" total "+v.total);
 toast("Saved ✔ Patient "+patientId+" • Token "+token);
-upsertLocal("visits",v);loadData().catch(()=>{});if(print==="lab")printLabSlip(v);else if(print)printSlip(v);go("billing");
+upsertLocal("visits",v);loadData().catch(()=>{});if(print==="lab")printLabSlip(v);else if(print)printSlip(v);go("billing");nvxOpenMlc(v);
 }catch(e){console.error(e);toast(e.message||"Could not save the record. Please try again.","error")}
 };
 $("#nv-save").onclick=()=>doSave(false);
@@ -1926,11 +1967,12 @@ $("#ml-inv").onchange=e=>{fi=e.target.value;draw()};$("#ml-it").onchange=e=>{ft=
 $("#ml-reset").onclick=()=>{q="";st="all";fi="";ft="";df="";dt="";["#ml-q","#ml-df","#ml-dt"].forEach(i=>$(i).value="");$("#ml-st").value="all";$("#ml-inv").value="";$("#ml-it").value="";draw()};
 $("#ml-new").onclick=()=>mlcModal(null,draw);
 draw()}
-function mlcModal(c0,done){
+function mlcModal(c0,done,pre){
 const nowD=today(),nowT=new Date().toTimeString().slice(0,5);
 const m=c0?JSON.parse(JSON.stringify(c0)):{id:id("mlc"),_mlc:1,mlcNo:"",status:"Provisional",examDate:nowD,examTime:nowT,ps:"",crimeNo:"",roznamcha:"",letterNo:"",letterDate:"",escort:"",escortBelt:"",refSections:"",
 name:"",rel:"S/o",relName:"",age:"",gender:"Male",cnic:"",mobile:"",address:"",mark1:"",mark2:"",broughtBy:"",incidentDate:"",incidentTime:"",broughtTime:"",history:"",allegedWeapon:"",consent:true,
 condition:"",consciousness:"Conscious",bp:"",pulse:"",temp:"",resp:"",injuries:[],xray:"",xrayDate:"",radiologist:"",otherInv:"",weaponNature:"",dangerLife:"No",ageInj:"Fresh",opinionText:"",doctorName:app.user?(app.user.fullName||app.user.username):"",doctorDesig:"Medico-Legal Officer",remarks:"",createdAt:new Date().toISOString(),createdBy:app.user.username};
+if(pre)Object.assign(m,pre);
 m.injuries=m.injuries||[];
 const opt=(arr,v)=>arr.map(x=>'<option'+(x===v?" selected":"")+'>'+esc(x)+'</option>').join("");
 const F=(l,i,v,extra,span)=>'<div class="field"'+(span?' style="grid-column:span 2"':"")+'><label>'+l+'</label><input class="inp" id="ml-'+i+'" value="'+esc(v)+'" '+(extra||"")+'></div>';
@@ -1949,6 +1991,7 @@ H("🩹 Injuries (har zakhm alag likhein)")+'<div id="ml-inj"></div><button type
 H("🔬 Investigations")+'<div class="field"><label>Kaun si investigation hui / advise ki (tick karein)</label><div style="display:flex;flex-wrap:wrap;gap:8px">'+MLC_INVS.map(x=>'<label style="display:flex;gap:6px;align-items:center;background:#eef2ff;border:1px solid #c7d2fe;border-radius:99px;padding:6px 12px;font-size:12px;text-transform:none"><input type="checkbox" data-inv value="'+x+'" '+(invsOf(m).indexOf(x)>=0?"checked":"")+'> '+x+'</label>').join("")+'</div></div><div class="grid g2">'+F("Investigation details","xray",m.xray,'placeholder="e.g. X-ray left forearm AP/Lat, USG abdomen, CBC"')+F("Date","xrayDate",m.xrayDate,'type="date"')+T("Radiologist opinion / findings","radiologist",m.radiologist,2)+T("Other investigations","otherInv",m.otherInv,1)+'</div>'+
 H("⚖️ Opinion")+'<div class="grid g2">'+S("Nature of weapon (opinion)","weaponNature",[""].concat(MLC_WEAPONS),m.weaponNature)+S("Duration of injuries","ageInj",MLC_AGES,m.ageInj)+S("Dangerous to life?","dangerLife",["No","Yes","Reserved (pending investigations)"],m.dangerLife)+F("Doctor / MLO name","doctorName",m.doctorName,'list="ml-dr"')+F("Designation","doctorDesig",m.doctorDesig)+T("Opinion / Remarks (doctor ki raye)","opinionText",m.opinionText,3)+T("Other remarks","remarks",m.remarks,1)+'</div>'+
 '<p class="hint" style="margin-top:8px">⚠ Har zakhm ki PPC section (337-A / 337-F waghera) sirf MLO ki apni raye hai — software khud decide nahi karta. Provisional certificate X-ray ke baad Final banayein.</p>';
+if(pre)Object.assign(m,pre);
 const ov=openModal(c0?"Edit MLC — "+m.mlcNo:"New Medico-Legal Certificate",body,'<button class="btn btn-outline" data-close>Cancel</button><button class="btn btn-neutral" id="ml-saveprint">💾 SAVE + 🖨 A4</button><button class="btn btn-dark" id="ml-savethermal">💾 SAVE + 🧾 THERMAL</button><button class="btn btn-primary" id="ml-save">💾 SAVE</button>',true);
 ov.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>ov.remove());
 const q$=x=>ov.querySelector(x);
