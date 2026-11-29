@@ -1188,25 +1188,54 @@ function shieldSVG(sz,color){color=color||"#000";
 return '<svg width="'+sz+'" height="'+sz+'" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><path d="M32 3 L58 12 v20 c0 15-11 26-26 29C17 58 6 47 6 32V12z" fill="none" stroke="'+color+'" stroke-width="3"/><path d="M27 17h10v10h10v10H37v10H27V37H17V27h10z" fill="'+color+'"/></svg>'}
 /* ---- receipt slip HTML ---- */
 /* ---- Token: X-Ray (haddi ki tasveer), MLC aur Hospital Refer ---- */
-/* naam, x, y (skeleton par patient ki RIGHT taraf), side wali haddi? */
-const XR_PARTS=[["Skull (Sar)",110,32],["Jaw / Mandible",110,50],["Cervical Spine (Gardan)",110,66],["Clavicle (Hansli)",87,79,1],["Shoulder (Kandha)",64,88,1],["Chest PA",110,112],["Ribs (Pasli)",86,125,1],["Dorsal Spine",110,112],["Lumbar Spine (Kamar)",110,166],["Pelvis",110,192],["Humerus (Bazu)",56,122,1],["Elbow (Kohni)",48,157,1],["Forearm",41,190,1],["Wrist (Kalai)",33,219,1],["Hand (Haath)",28,235,1],["Hip",86,203,1],["Femur (Raan)",88,246,1],["Knee (Ghutna)",89,289,1],["Tibia / Fibula (Pindli)",87,336,1],["Ankle (Takhna)",86,381,1],["Foot (Paon)",86,394,1]];
+/* [naam,x,y,side?,zoom,view]  x = front view par patient ki RIGHT taraf. "Aam" group ke ilawa sab = 206 haddiyan */
+const xrSeq=(names,f)=>names.map((n,i)=>f(n,i));
+const XR_FINGERS=["Angutha (Thumb)","Shahadat (Index)","Darmiyani (Middle)","Ring","Chhoti (Little)"],XR_TOES=["1 (Angutha)","2","3","4","5 (Chhoti)"],XR_ORD=["1st","2nd","3rd","4th","5th"];
+const XR_HAND=[[29,222,19,232,16,238],[30,225,23,237,20,247],[33,226,29,240,27,251],[36,226,35,239,34,249],[38,224,40,235,41,242]];
+const XR_FOOT=[[91,389,96,399],[89,390,91,401],[87,390,86,401],[85,390,81,400],[82,389,75,398]];
+const xrHandPh=XR_HAND.flatMap((f,d)=>(d?[["Proximal",.15],["Middle",.55],["Distal",.95]]:[["Proximal",.2],["Distal",.9]]).map(t=>[XR_FINGERS[d]+": "+t[0]+" phalanx",Math.round((f[2]+(f[4]-f[2])*t[1])*10)/10,Math.round((f[3]+(f[5]-f[3])*t[1])*10)/10,1,30]));
+const xrToePh=XR_FOOT.flatMap((f,d)=>(d?[["Proximal",0],["Middle",1],["Distal",2]]:[["Proximal",0],["Distal",2]]).map(t=>["Toe "+XR_TOES[d]+": "+t[0]+" phalanx",Math.round((f[2]+(f[2]-f[0])*t[1]*.12)*10)/10,f[3]+t[1]*1.6,1,28]));
+const XR_GROUPS=[
+["Aam X-Ray / Jor / Hisse",[["Skull (Sar)",110,32,0,58],["Chest PA",110,112,0,110],["Pelvis",110,192,0,70],["Cervical Spine X-Ray",110,72,0,52],["Dorsal Spine X-Ray",110,120,0,90],["Lumbar Spine X-Ray",110,172,0,64],["Ribs X-Ray",86,118,1,90],["Shoulder joint (Kandha)",64,88,1,50],["Elbow joint (Kohni)",48,157,1,46],["Wrist joint (Kalai)",33,219,1,40],["Hand (Haath)",29,232,1,48],["Forearm",41,190,1,72],["Hip joint",86,203,1,52],["Knee joint (Ghutna)",89,289,1,52],["Ankle joint (Takhna)",86,381,1,42],["Foot (Paon)",86,392,1,42],["Sternum: Manubrium",110,89,0,50],["Sternum: Body",110,114,0,70],["Sternum: Xiphoid process",110,140,0,50],["Ilium",89,181,1,56],["Ischium",97,208,1,50],["Pubis",103,204,1,50]]],
+["Skull: Cranial (8)",[["Frontal bone",110,20,0,58],["Parietal bone",98,17,1,58],["Temporal bone",95,36,1,58],["Occipital bone",110,40,0,58,"b"],["Sphenoid bone",110,34,0,58],["Ethmoid bone",110,37,0,58]]],
+["Skull: Face (14)",[["Maxilla",105,47,1,52],["Palatine bone",108,48,1,52],["Zygomatic bone",99,41,1,52],["Nasal bone",108,40,1,52],["Lacrimal bone",106,34,1,52],["Inferior nasal concha",107,43,1,52],["Vomer",110,44,0,52],["Mandible (Jabra)",110,54,0,52]]],
+["Gardan aur Kaan (7)",[["Hyoid bone",110,61,0,52],["Malleus (Kaan)",95,38,1,40],["Incus (Kaan)",95,38,1,40],["Stapes (Kaan)",95,38,1,40]]],
+["Reerh ki Haddi (26)",[].concat(xrSeq([1,2,3,4,5,6,7],(n,i)=>["Cervical vertebra C"+n,110,61+i*3.8,0,36]),xrSeq([1,2,3,4,5,6,7,8,9,10,11,12],(n,i)=>["Thoracic vertebra T"+n,110,89+i*5.8,0,40]),xrSeq([1,2,3,4,5],(n,i)=>["Lumbar vertebra L"+n,110,159+i*5.8,0,40]),[["Sacrum",110,191,0,56,"b"],["Coccyx",110,205,0,44,"b"]])],
+["Seena: Sternum aur Pasliyan (25)",[["Sternum",110,114,0,80]].concat(xrSeq([1,2,3,4,5,6,7,8,9,10,11,12],(n,i)=>["Rib "+n,Math.round(96-Math.min(i,11-i)*2.6),88+i*6.3,1,52]))],
+["Kandha: Pectoral girdle (4)",[["Clavicle (Hansli)",87,79,1,58],["Scapula (Shoulder blade)",86,101,1,60,"b"]]],
+["Bazu (6)",[["Humerus",56,122,1,90],["Radius",36,191,1,72],["Ulna",45,192,1,72]]],
+["Kalai: Carpals (16)",xrSeq(["Scaphoid","Lunate","Triquetrum","Pisiform","Trapezium","Trapezoid","Capitate","Hamate"],(n,i)=>[n,[30,34,38,40,29,32,35,38][i],i<4?219:223,1,28])],
+["Hatheli: Metacarpals (10)",XR_HAND.map((f,i)=>[XR_ORD[i]+" Metacarpal",(f[0]+f[2])/2,(f[1]+f[3])/2,1,34])],
+["Haath ki Ungliyan (28)",xrHandPh],
+["Koolha: Hip bone (2)",[["Hip bone (Koolhe ki haddi)",90,190,1,64]]],
+["Taang (8)",[["Femur (Raan)",88,246,1,106],["Patella (Chapni)",89,287,1,40],["Tibia",88,336,1,108],["Fibula",80,339,1,108]]],
+["Takhna: Tarsals (14)",[["Talus",87,381,1,30],["Calcaneus (Aeri)",83,387,1,30],["Navicular",89,385,1,28],["Cuboid",83,389,1,28],["Medial cuneiform",91,389,1,28],["Intermediate cuneiform",89,389,1,28],["Lateral cuneiform",86,389,1,28]]],
+["Paon: Metatarsals (10)",XR_FOOT.map((f,i)=>[XR_ORD[i]+" Metatarsal",(f[0]+f[2])/2,(f[1]+f[3])/2,1,30])],
+["Paon ki Ungliyan (28)",xrToePh]];
+const xrBoneCount=()=>XR_GROUPS.slice(1).reduce((n,g)=>n+g[1].reduce((a,p)=>a+(p[3]?2:1),0),0);
+const XR_PARTS=XR_GROUPS.flatMap(g=>g[1]);
+const xrOptions=()=>{let n=0;return XR_GROUPS.map(g=>'<optgroup label="'+g[0]+'">'+g[1].map(p=>'<option value="'+(n++)+'">'+p[0]+'</option>').join("")+'</optgroup>').join("")};
+function xrPos(i,side){const p=XR_PARTS[i],v=p[5]||"f";let x=p[3]&&side==="Left"?220-p[1]:p[1];if(v==="b")x=220-x;return {x:x,y:p[2],v:v,z:p[4]}}
+/* tasveer par click: us view ki sab se qareebi haddi */
+function xrNearest(px,py,v){let best=-1,side="Right",d=1e9;XR_PARTS.forEach((p,i)=>{if((p[5]||"f")!==v&&v==="b")return;(p[3]?["Right","Left"]:["Right"]).forEach(sd=>{const q=xrPos(i,sd),qx=q.v===v?q.x:220-q.x,k=Math.hypot(qx-px,q.y-py)+(q.v===v?0:3);if(k<d){d=k;best=i;side=sd}})});return {i:best,side:side}}
 function xrSVG(list,mono,zoom,w){
-let h=mlcBodySVG({injuries:list.map(x=>({pos:{v:"f",x:x.x,y:x.y}}))},"f",false,w,"bone");
-if(zoom)h=h.replace('viewBox="0 0 220 410"','viewBox="'+(list[0].x-32)+' '+(list[0].y-32)+' 64 64"').replace(/<g><circle[\s\S]*<\/g>(?=<\/svg>)/,'<circle cx="'+list[0].x+'" cy="'+list[0].y+'" r="20" fill="none" stroke="#e00000" stroke-width="1.5"/>');
-if(mono)h=h.replace(/url\(#mlg\d+\)/g,"#fff").replace(/#f3ead2/g,"#ddd").replace(/#6b5d3f/g,"#000").replace(/#e00000|#d00000/g,"#000").replace(/rgba\(255,0,0,\.18\)/g,"none");
+const f=list[0],v=f.v||"f",z=f.z||64;
+let h=mlcBodySVG({injuries:list.map(x=>({pos:{v:x.v||"f",x:x.x,y:x.y}}))},v,false,w,"bone");
+if(zoom)h=h.replace('viewBox="0 0 220 410"','viewBox="'+(f.x-z/2)+' '+(f.y-z/2)+' '+z+' '+z+'"').replace(/<g><circle[\s\S]*<\/g>(?=<\/svg>)/,'<circle cx="'+f.x+'" cy="'+f.y+'" r="'+(z*.2)+'" fill="none" stroke="#e00000" stroke-width="'+(z/45)+'"/>');
+if(mono)h=h.replace(/url\(#mlg\d+\)/g,"#fff").replace(/#f3ead2|#fff8e6/g,"#ddd").replace(/#6b5d3f/g,"#000").replace(/#e00000|#d00000/g,"#000").replace(/rgba\(255,0,0,\.18\)/g,"none");
 return h}
 function nvxSlip(v,size){
 const L=(v.items||[]).filter(i=>i.xray).map(i=>i.xray),A4=size==="A4";
 let h="";
 if(v.isMlc)h+='<div style="border:2px solid #000;text-align:center;font-weight:900;margin:4px 0;padding:2px">MLC / MEDICO-LEGAL CASE</div>';
-if(L.length)h+='<div style="text-align:center;font-weight:900;margin-top:4px;break-inside:avoid">X-RAY'+L.map((x,i)=>'<div style="display:flex;justify-content:center;align-items:center;gap:6px;margin:3px 0;break-inside:avoid">'+(i===0?'<div style="width:'+(A4?"110px":"38%")+'">'+xrSVG(L,!A4,false,"100%")+'</div>':"")+'<div style="width:'+(A4?"170px":"52%")+'"><div style="border:1px solid #000">'+xrSVG([x],!A4,true,"100%")+'</div><div style="font-size:11px">'+(i+1)+'. '+esc(x.label)+'</div></div></div>').join("")+'<div style="font-size:8px">Tasveer sirf jagah batati hai, ye asal X-Ray film nahi.</div></div>';
+if(L.length)h+='<div style="text-align:center;font-weight:900;margin-top:4px;break-inside:avoid">X-RAY'+L.map((x,i)=>'<div style="display:flex;justify-content:center;align-items:center;gap:6px;margin:3px 0;break-inside:avoid">'+(i===0?'<div style="width:'+(A4?"110px":"38%")+'">'+["f","b"].filter(k=>L.some(q=>(q.v||"f")===k)).map(k=>xrSVG(L.filter(q=>(q.v||"f")===k),!A4,false,"100%")+'<div style="font-size:9px">'+(k==="f"?"FRONT":"BACK")+'</div>').join("")+'</div>':"")+'<div style="width:'+(A4?"170px":"52%")+'"><div style="border:1px solid #000">'+xrSVG([x],!A4,true,"100%")+'</div><div style="font-size:11px">'+(i+1)+'. '+esc(x.label)+'</div></div></div>').join("")+'<div style="font-size:8px">Tasveer sirf jagah batati hai, ye asal X-Ray film nahi.</div></div>';
 if(v.referTo)h+='<div style="border:1px dashed #000;padding:3px;margin:4px 0;font-weight:900;word-break:break-word">REFER TO: '+esc(v.referTo)+(v.referReason?'<br><span style="font-weight:700">Wajah: '+esc(v.referReason)+'</span>':"")+'</div>';
 return h}
 function nvxCard(ev){
 const e=ev||{},hosp=Array.from(new Set((app.visits||[]).map(v=>v.referTo).filter(Boolean)));
 const f=(l,h)=>'<div class="field"><label>'+l+'</label>'+h+'</div>';
 return '<div class="card"><div class="card-h"><h2>🦴 X-Ray · MLC · Hospital Refer</h2></div><div class="card-b"><div class="grid g3">'+
-f("X-Ray: kis haddi ka?",'<select class="inp" id="nvx-part">'+XR_PARTS.map((p,i)=>'<option value="'+i+'">'+p[0]+'</option>').join("")+'</select>')+
+f("X-Ray: kis haddi ka?",'<select class="inp" id="nvx-part">'+xrOptions()+'</select>')+
 f("Taraf (patient ki)",'<select class="inp" id="nvx-side"><option>Right</option><option>Left</option></select>')+
 f("View",'<select class="inp" id="nvx-view"><option>AP / Lateral</option><option>AP</option><option>Lateral</option><option>PA</option><option>Oblique</option></select>')+
 f("X-Ray Charges",'<input class="inp" id="nvx-fee" type="number" min="0" placeholder="0">')+'</div><div id="nvx-pic" style="display:flex;gap:10px;justify-content:center;align-items:center;margin:8px 0"></div><button type="button" class="btn btn-primary block" id="nvx-add">＋ X-Ray Token mein Add karein</button>'+
@@ -1214,8 +1243,9 @@ f("X-Ray Charges",'<input class="inp" id="nvx-fee" type="number" min="0" placeho
 f("🏥 Refer kis Hospital ko?",'<input class="inp" id="nvx-to" list="nvx-hosp" value="'+esc(e.referTo||"")+'" placeholder="Hospital ka naam"><datalist id="nvx-hosp">'+hosp.map(h=>'<option value="'+esc(h)+'">').join("")+'</datalist>')+
 f("Refer ki wajah",'<input class="inp" id="nvx-why" value="'+esc(e.referReason||"")+'">')+'</div></div></div>'}
 function nvxBind(nv,upd){
-const sel=()=>{const p=XR_PARTS[+$("#nvx-part").value],side=p[3]?$("#nvx-side").value:"";return {part:p[0],side:side,view:$("#nvx-view").value,x:side==="Left"?220-p[1]:p[1],y:p[2],label:(side?side+" ":"")+p[0]+" ("+$("#nvx-view").value+")"}};
-const pic=()=>{$("#nvx-side").disabled=!XR_PARTS[+$("#nvx-part").value][3];const x=sel();$("#nvx-pic").innerHTML='<div style="width:34%;max-width:150px">'+xrSVG([x],false,false,"100%")+'</div><div style="width:55%;max-width:230px;background:#fff;border-radius:12px;overflow:hidden">'+xrSVG([x],false,true,"100%")+'</div>'};
+const sel=()=>{const i=+$("#nvx-part").value,p=XR_PARTS[i],side=p[3]?$("#nvx-side").value:"";return {part:p[0],side:side,view:$("#nvx-view").value,...xrPos(i,side),label:(side?side+" ":"")+p[0]+" ("+$("#nvx-view").value+")"}};
+const pic=()=>{$("#nvx-side").disabled=!XR_PARTS[+$("#nvx-part").value][3];const x=sel();$("#nvx-pic").innerHTML='<div style="width:34%;max-width:150px">'+xrSVG([x],false,false,"100%")+'</div><div style="width:55%;max-width:230px;text-align:center"><div style="background:#fff;border-radius:12px;overflow:hidden">'+xrSVG([x],false,true,"100%")+'</div><b>'+esc(x.label)+'</b><div style="font-size:11px">Skeleton par click karke bhi haddi chun sakte hain</div></div>';
+const sv=$("#nvx-pic svg");sv.style.cursor="pointer";sv.onclick=e=>{const r=sv.getBoundingClientRect(),n=xrNearest((e.clientX-r.left)/r.width*220,(e.clientY-r.top)/r.height*410,x.v);$("#nvx-part").value=n.i;$("#nvx-side").value=n.side;pic()}};
 ["nvx-part","nvx-side","nvx-view"].forEach(i=>$("#"+i).addEventListener("change",pic));pic();
 $("#nvx-add").onclick=()=>{const x=sel(),fee=Math.max(0,num($("#nvx-fee").value));
 if(nv.items.some(i=>i.xray&&i.xray.label===x.label))return toast("Ye X-Ray pehle se add hai","info");
@@ -2004,10 +2034,13 @@ const drawInj=()=>{q$("#ml-inj").innerHTML=m.injuries.map((j,i)=>'<div style="bo
 '<div class="field"><label>Weapon (this injury)</label><select class="inp" data-f="weapon">'+opt([""].concat(MLC_WEAPONS),j.weapon||"")+'</select></div>'+
 '<div class="field"><label>Section / Kind of hurt (MLO opinion)</label><select class="inp" data-f="section">'+opt([""].concat(MLC_SECTIONS),j.section||"")+'</select></div>'+
 '<div class="field" style="grid-column:span 2"><label>Notes (bleeding, tenderness, swelling…)</label><input class="inp" data-f="note" value="'+esc(j.note||"")+'"></div></div>'+
+'<div class="dp-row" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px"><select class="inp" data-bone="'+i+'" style="flex:2;min-width:180px"><option value="">🦴 Haddi ke naam se chunein</option>'+xrOptions()+'</select><select class="inp" data-bside="'+i+'" style="flex:1;min-width:90px"><option>Right</option><option>Left</option></select></div>'+
 '<button type="button" class="btn sm '+(pick===i?"btn-primary":"btn-outline")+'" data-pick="'+i+'">📍 '+(pick===i?"Neeche body par tap karein":j.pos?"Nishan badlein":"Body par nishan lagayein")+'</button>'+(j.pos?' <span style="font-size:12px">✔ '+(j.pos.v==="f"?"Front":"Back")+'</span>':"")+'</div>').join("")||'<p style="font-size:12px;color:var(--slate-500)">Abhi koi injury nahi — "＋ ADD INJURY" dabayein.</p>';
 q$("#ml-body").innerHTML='<div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-bottom:6px">'+[["skin","🧍 Jism"],["muscle","💪 Muscles"],["bone","🦴 Haddiyan"]].map(x=>'<button type="button" class="btn sm '+(layer===x[0]?"btn-primary":"btn-outline")+'" data-layer="'+x[0]+'">'+x[1]+'</button>').join("")+'</div><div style="font-size:12px;text-align:center;margin-bottom:4px">Body par tap karein — naya nishan (3, 4, 5…) lag jayega</div>'+mlcDiagram(m,false,"48%",layer);
 q$("#ml-body").querySelectorAll("[data-layer]").forEach(b=>b.onclick=()=>{layer=b.dataset.layer;drawInj()});
 q$("#ml-body").querySelectorAll("svg").forEach(sv=>{sv.style.cursor="crosshair";sv.onclick=e=>{let k=pick;if(k<0||!m.injuries[k]){const z=m.injuries[m.injuries.length-1];if(z&&!z.pos&&!z.site)k=m.injuries.length-1;else k=m.injuries.push({site:"",type:MLC_TYPES[0],size:"",shape:"",weapon:"",section:"",note:""})-1}const r=sv.getBoundingClientRect();m.injuries[k].pos={v:sv.dataset.view,x:Math.round((e.clientX-r.left)/r.width*220),y:Math.round((e.clientY-r.top)/r.height*410)};pick=-1;drawInj();toast("Nishan #"+(k+1)+" lag gaya — upar us ki detail likhein","success")}});
+q$("#ml-inj").querySelectorAll("[data-bone]").forEach(el=>el.onchange=()=>{if(el.value==="")return;const k=+el.dataset.bone,j=m.injuries[k],p=XR_PARTS[+el.value],side=p[3]?q$('#ml-inj [data-bside="'+k+'"]').value:"",q=xrPos(+el.value,side),name=(side?side+" ":"")+p[0];
+if(!j.site||j.site===j.boneName)j.site=name;j.boneName=name;j.pos={v:q.v,x:q.x,y:q.y};layer="bone";pick=-1;drawInj();toast(name+" par nishan lag gaya — check kar lein","info")});
 q$("#ml-inj").querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>{pick=+b.dataset.pick;drawInj();q$("#ml-body").scrollIntoView({behavior:"smooth",block:"center"})});
 q$("#ml-inj").querySelectorAll("[data-f]").forEach(el=>{const i=+el.closest("[data-ii]").dataset.ii;const h=()=>{m.injuries[i][el.dataset.f]=el.value};el.addEventListener("input",h);el.addEventListener("change",h)});
 q$("#ml-inj").querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>{m.injuries.splice(+b.dataset.rm,1);pick=-1;drawInj()})};
@@ -2040,14 +2073,14 @@ return both(arm+leg+trunk)}
 const bone=(d,w)=>'<path d="'+d+'" fill="none" stroke="#6b5d3f" stroke-width="'+(w+1.4)+'" stroke-linecap="round"/><path d="'+d+'" fill="none" stroke="#f3ead2" stroke-width="'+w+'" stroke-linecap="round"/>';
 const joint=(x,y,r)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="#f3ead2" stroke="#6b5d3f" stroke-width=".7"/>';
 let side=bone("M107 79Q92 72 68 83",3)+bone("M63 90L48 156",5.5)+joint(64,88,5)+joint(48,157,4)+bone("M45 163L29 218",2.4)+bone("M51 164L37 218",2.4)+
-[0,1,2,3].map(i=>bone("M"+(29+i*3)+" 224L"+(22+i*4.5)+" 244",1.3)).join("")+
-[0,1,2,3,4,5,6,7].map(i=>{const y=88+i*9,w=22+(i<4?i*3:(7-i)*3+3);return bone("M106 "+y+"Q"+(106-w)+" "+(y-2)+" "+(108-w)+" "+(y+9)+(v==="f"&&i<6?"Q"+(104-w/2)+" "+(y+14)+" 106 "+(y+11):""),1.8)}).join("")+
+[[30,219],[34,219],[38,219],[29,223],[33,223],[37,223]].map(p=>joint(p[0],p[1],2.1)).join("")+[[29,222,19,232,16,238],[30,225,23,237,20,247],[33,226,29,240,27,251],[36,226,35,239,34,249],[38,224,40,235,41,242]].map(f=>bone("M"+f[0]+" "+f[1]+"L"+f[2]+" "+f[3],1.5)+'<path d="M'+f[2]+" "+f[3]+"L"+f[4]+" "+f[5]+'" stroke="#f3ead2" stroke-width="1.7" stroke-dasharray="3.5 1"/>').join("")+
+[0,1,2,3,4,5,6,7,8,9,10,11].map(i=>{const y=86+i*6.3,w=18+Math.min(i,11-i)*3;return bone("M106 "+y+"Q"+(106-w)+" "+(y-2)+" "+(108-w)+" "+(y+9)+(v==="f"&&i<6?"Q"+(104-w/2)+" "+(y+14)+" 106 "+(y+11):""),1.8)}).join("")+
 '<path d="M107 184C98 172 76 172 76 186C78 200 92 210 108 211L108 202C100 200 94 194 96 188L108 192Z" fill="#f3ead2" stroke="#6b5d3f" stroke-width="1"/>'+
-joint(86,203,6)+bone("M86 205L90 286",7)+joint(89,288,5)+bone("M89 297L87 378",5)+bone("M80 300L81 376",2)+joint(86,383,4)+bone("M86 388L78 398M87 388L86 399M88 388L94 398",1.8);
+joint(86,203,6)+bone("M86 205L90 286",7)+joint(89,288,5)+bone("M89 297L87 378",5)+bone("M80 300L81 376",2)+joint(86,383,4)+joint(83,387,3)+joint(89,387,2.5)+[[82,389,75,398],[85,390,81,400],[87,390,86,401],[89,390,91,401],[91,389,96,399]].map(f=>bone("M"+f[0]+" "+f[1]+"L"+f[2]+" "+f[3],1.6)+joint((f[2]*6-f[0])/5,f[3]+1.6,1)).join("")+(v==="f"?'<ellipse cx="89" cy="287" rx="4.5" ry="5.5" fill="#fff8e6" stroke="#6b5d3f" stroke-width="1"/>':"");
 if(v==="b")side+='<path d="M99 90L74 88L90 122Z" fill="#f3ead2" stroke="#6b5d3f" stroke-width="1"/>'+bone("M97 98L72 87",2);
 let spine="";for(let i=0;i<19;i++)spine+='<rect x="105" y="'+(60+i*7)+'" width="10" height="5.4" rx="2" fill="#f3ead2" stroke="#6b5d3f" stroke-width=".7"/>';
 const skull='<path d="M110 11C96 11 91 23 93 35C94 43 99 45 100 50L103 58H117L120 50C121 45 126 43 127 35C129 23 124 11 110 11Z" fill="#f3ead2" stroke="#6b5d3f" stroke-width="1"/>'+(v==="f"?'<ellipse cx="102" cy="35" rx="5" ry="4.5" fill="#3b3326"/><ellipse cx="118" cy="35" rx="5" ry="4.5" fill="#3b3326"/><path d="M110 40l-3 7h6Z" fill="#3b3326"/><path d="M102 52H118M106 49v7M110 49v7M114 49v7" stroke="#6b5d3f" stroke-width=".8"/>':'<path d="M110 13V44M97 40Q110 30 123 40" fill="none" stroke="#6b5d3f" stroke-width=".8"/>');
-return both(side)+spine+(v==="f"?bone("M110 84V142",5):"")+skull}
+return both(side)+spine+(v==="f"?'<path d="M104 83H116L114 95H106ZM106.5 96H113.5L113 134H107ZM108 135H112L110 146Z" fill="#fff8e6" stroke="#6b5d3f" stroke-width=".8"/>':'<path d="M104 184H116L112 200H108ZM108 201H112L110 209Z" fill="#fff8e6" stroke="#6b5d3f" stroke-width=".8"/>')+skull}
 function mlcBodySVG(c,v,flat,w,layer){
 layer=flat?"skin":layer||"skin";
 const g="mlg"+(++MLC_UID),fill=flat?"#fff":"url(#"+g+")",st=' fill="'+fill+'" stroke="#222" stroke-width="'+(flat?2:1.2)+'" stroke-linejoin="round"';
