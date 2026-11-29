@@ -40,7 +40,7 @@ const TZ          = pick("CLINIC_TZ", "timezone", "Asia/Karachi");
 const DEV_CONTACT = "Zain Ali — 03702906075";
 
 const STORES = ["patients","visits","doctors","tests","payments","expenses","users","settings","audit","counters",
-                "appointments","leads","inventory","staff","usreports","labreports","attendance","diststores","distorders","distledger"];
+                "appointments","leads","inventory","staff","usreports","labreports","attendance","diststores","distorders","distledger","distmaster"];
 const ALL_PERMS = ["distributor","dashboard","newvisit","patients","emr","doctors","lab","ultrasound","injection","billing","expenses","reports",
                    "appointments","leads","inventory","staff","agent","users","settings","backup","delete"];
 const DEFAULT_CLINIC = "abraj";
@@ -285,7 +285,7 @@ app.post("/api/master/clinics", masterAuth, async (req, res) => {
     const code = cleanCode(b.code);
     if (!validCode(code)) return res.status(400).json({ error: "Clinic ID sirf english letters/numbers (2-30), e.g. cityclinic" });
     if (!String(b.name || "").trim()) return res.status(400).json({ error: "Clinic / Medical Store ka naam likhein" });
-    const clinicType = b.type === "medicalstore" ? "medicalstore" : "clinic";
+    const clinicType = ["medicalstore","distributor"].includes(b.type) ? b.type : "clinic";
     if (!String(b.adminUser || "").trim() || !String(b.adminPass || "").trim())
       return res.status(400).json({ error: "Admin username aur password likhein" });
     const [ex] = await pool.query("SELECT code FROM clinics WHERE code=?", [code]);
@@ -313,7 +313,7 @@ app.put("/api/master/clinics/:code", masterAuth, async (req, res) => {
     const adminPass = b.adminPass ? String(b.adminPass).trim() : c.admin_pass;
     const active = b.active !== undefined ? (b.active ? 1 : 0) : c.active;
     const note = b.note !== undefined ? String(b.note).trim() : c.note;
-    const clinicType = b.type === "medicalstore" ? "medicalstore" : (b.type === "clinic" ? "clinic" : (c.clinic_type || "clinic"));
+    const clinicType = ["clinic","medicalstore","distributor"].includes(b.type) ? b.type : (c.clinic_type || "clinic");
     const expiry = b.expiry !== undefined ? (b.expiry || null) : null;
     if (b.expiry !== undefined)
       await pool.query("UPDATE clinics SET name=?,address=?,phone=?,admin_user=?,admin_pass=?,active=?,note=?,expiry=?,clinic_type=? WHERE code=?",

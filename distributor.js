@@ -1,6 +1,6 @@
 /* Distributor Web Portal: 5 step order, review, delivery par payment, ledger.
    Data server ke usi database mein: diststores, distorders, distledger */
-const DP={tab:"stores",open:"",stores:[],orders:[],ledger:[],draft:null,done:null,filter:""};
+const DP={master:[],tab:"stores",open:"",stores:[],orders:[],ledger:[],draft:null,done:null,filter:""};
 const dpNum=v=>{const n=Number(v);return Number.isFinite(n)?Math.round(n*100)/100:0};
 const dpCur=()=>(app.settings&&app.settings.currency)||"Rs.";
 const dpRs=n=>dpCur()+" "+(dpNum(n)===0?"00":dpNum(n).toLocaleString("en-US",{maximumFractionDigits:2}));
@@ -17,10 +17,6 @@ DP.orders.filter(o=>o.storeId===storeId&&o.status==="Delivered").forEach(o=>a.pu
 return a.sort((x,y)=>(x.date||"")<(y.date||"")?-1:1)}
 const dpDue=storeId=>dpNum(dpEntries(storeId).reduce((a,e)=>a+e.debit-e.credit,0));
 
-async function dpLoad(){
-const [s,o,l]=await Promise.all([qGetAll("diststores"),qGetAll("distorders"),qGetAll("distledger")]);
-DP.stores=s.sort((a,b)=>String(a.storeName).localeCompare(String(b.storeName)));
-DP.orders=o.sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||""));DP.ledger=l}
 
 const dpPaidOn=oid=>dpNum(DP.ledger.filter(l=>l.kind==="payment"&&l.orderId===oid||l.id==="pay_"+oid).reduce((a,l)=>a+dpNum(l.amount),0));
 /* Wasooli pehle sab se purane baqaya mein lagti hai. Is se har delivered order ka baqi nikalta hai. */
@@ -29,14 +25,15 @@ for(const e of dpEntries(o.storeId).filter(e=>e.debit>0)){const used=Math.min(cr
 function dpBadge(o){if(o.status==="Pending")return ["⏳ Pending","#fef3c7","#92400e"];if(o.status==="Cancelled")return ["✖ Cancelled","#e2e8f0","#334155"];
 const left=dpLeft(o);return left<=0?["✔ Delivered · PAID","#dcfce7","#166534"]:left<o.total?["Delivered · Baqi "+dpRs(left),"#ffedd5","#9a3412"]:["Delivered · UNPAID","#fee2e2","#991b1b"]}
 async function dpLoad(){
-const [s,o,l]=await Promise.all([qGetAll("diststores"),qGetAll("distorders"),qGetAll("distledger")]);
+const [s,o,l,m]=await Promise.all([qGetAll("diststores"),qGetAll("distorders"),qGetAll("distledger"),qGetAll("distmaster")]);DP.master=m;
 DP.stores=s.sort((a,b)=>String(a.storeName).localeCompare(String(b.storeName)));
 DP.orders=o.sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||""));DP.ledger=l}
 
-async function pageDistributor(){
+async function pageDistributor(tab){
+DP.tab=tab||"stores";DP.open="";if(tab==="book"){DP.done=null}
 $("#page").innerHTML='<div class="card" style="padding:14px">Distributor data load ho raha hai…</div>';
-try{await dpLoad()}catch(e){if(app.route!=="distributor")return;$("#page").innerHTML='<div class="card" style="padding:14px">Data load nahi hua: '+esc(e.message)+'<br>Naya server.js lagayein aur server restart karein.</div>';return}
-if(app.route==="distributor")dpRender()}
+try{await dpLoad()}catch(e){if(!/^dist/.test(app.route))return;$("#page").innerHTML='<div class="card" style="padding:14px">Data load nahi hua: '+esc(e.message)+'<br>Naya server.js lagayein aur server restart karein.</div>';return}
+if(app.route==="distributor"||app.route==="dist_order")dpRender()}
 
 
 function dpCSS(){if(document.getElementById("dp-css"))return;const st=document.createElement("style");st.id="dp-css";st.textContent=`
@@ -89,7 +86,7 @@ if(d.step===1)h='<h3>Dukan select karein</h3><div class="dp-sub">Jis dukan ka or
 else{const due=dpDue(s.id),total=dpTotal(dpUsed()),pend=DP.orders.filter(o=>o.storeId===s.id&&o.status==="Pending").reduce((a,o)=>a+o.total,0);
 const store='<div class="dp-sub"><b>'+esc(s.storeName)+'</b> · '+esc(s.clinicName)+' · '+esc(s.area)+'</div>';
 if(d.step===2)h='<h3>Order kis ne diya?</h3>'+store+'<label for="dp-by">Order dene wale ka naam *</label><input class="inp" id="dp-by" data-f="orderBy" value="'+esc(d.orderBy)+'" placeholder="Dukan par jis ne order diya"><label>Us ka mobile (optional)</label><input class="inp" data-f="orderByPhone" inputmode="tel" value="'+esc(d.orderByPhone)+'"><label>Order lene wala (Order Booker) *</label><input class="inp" data-f="booker" value="'+esc(d.booker)+'">'+dpLine("Pichla baqaya",dpRs(dpPos(due)));
-if(d.step===3){const products=Array.from(new Set(DP.orders.flatMap(o=>(o.items||[]).map(i=>i.name))));
+if(d.step===3){const products=Array.from(new Set(dmsOf("product").map(p=>p.name).concat(DP.orders.flatMap(o=>(o.items||[]).map(i=>i.name)))));
 h='<h3>Kya kya chahiye?</h3>'+store+'<datalist id="dp-products">'+products.map(p=>'<option value="'+esc(p)+'">').join("")+'</datalist><div id="dp-items"></div><button type="button" class="btn btn-neutral" id="dp-additem">＋ Aur Item</button><div class="dp-big"><span>Order Total</span><span id="dp-total"></span></div>'}
 if(d.step===4)h='<h3>Pasay ka hisaab</h3>'+store+dpLine("Pichla baqaya",dpRs(dpPos(due)))+(due<0?dpLine("Advance jama",dpRs(-due)):"")+dpLine("Ye order",dpRs(total))+'<div class="dp-big"><span>Delivery par lene hain</span><span>'+dpRs(dpPos(due+total))+'</span></div>'+(pend?'<div class="dp-sub" style="margin-top:6px">Is dukan ke pehle pending orders ('+dpRs(pend)+') is mein shamil nahi.</div>':"")+
 '<label>Abhi pasay mile?</label><div class="dp-row"><button type="button" class="btn btn-neutral grow '+(d.payNow?"":"on")+'" id="dp-later">🕒 Nahi, delivery par / baad mein</button><button type="button" class="btn btn-neutral grow '+(d.payNow?"on":"")+'" id="dp-now">💵 Haan, abhi mile</button></div>'+(d.payNow?'<label>Kitne pasay mile?</label><input class="inp" data-f="received" type="number" min="0" step="any" value="'+esc(d.received)+'">':"")+'<label>Note (optional)</label><input class="inp" data-f="note" value="'+esc(d.note)+'">';
@@ -108,7 +105,9 @@ $$("#dp-body [data-f]").forEach(x=>x.oninput=()=>d[x.dataset.f]=x.value);
 $$("[data-go]").forEach(b=>b.onclick=()=>go(+b.dataset.go));
 if(d.step===3){const total=()=>$("#dp-total").textContent=dpRs(dpTotal(d.items));
 const items=()=>{$("#dp-items").innerHTML=d.items.map((it,i)=>'<div class="dp-item"><div class="dp-row"><input class="inp grow" list="dp-products" placeholder="Item '+(i+1)+' ka naam" data-i="'+i+'" data-k="name" value="'+esc(it.name)+'"><button type="button" class="btn btn-neutral" data-dprm="'+i+'" aria-label="Item hatayein">✕</button></div><div class="dp-row" style="margin-top:6px"><input class="inp grow" style="width:30%" type="number" min="1" step="1" placeholder="Qty" data-i="'+i+'" data-k="qty" value="'+esc(it.qty)+'"><input class="inp grow" style="width:30%" type="number" min="0" step="any" placeholder="Rate" data-i="'+i+'" data-k="rate" value="'+esc(it.rate)+'"><b data-amt="'+i+'">'+dpRs(it.qty*it.rate)+'</b></div></div>').join("");
-$$("#dp-items [data-k]").forEach(x=>x.oninput=()=>{const it=d.items[+x.dataset.i];it[x.dataset.k]=x.value;$('[data-amt="'+x.dataset.i+'"]').textContent=dpRs(it.qty*it.rate);total()});
+$$("#dp-items [data-k]").forEach(x=>x.oninput=()=>{const it=d.items[+x.dataset.i];it[x.dataset.k]=x.value;
+if(x.dataset.k==="name"){const p=dmsOf("product").find(p=>p.name===x.value);if(p){it.rate=p.rate;x.closest(".dp-item").querySelector('[data-k="rate"]').value=p.rate}}
+$('[data-amt="'+x.dataset.i+'"]').textContent=dpRs(it.qty*it.rate);total()});
 $$("[data-dprm]").forEach(b=>b.onclick=()=>{d.items.splice(+b.dataset.dprm,1);if(!d.items.length)d.items.push(dpBlank());items()});total()};
 items();$("#dp-additem").onclick=()=>{d.items.push(dpBlank());items()}}
 if(d.step===4){$("#dp-later").onclick=()=>{d.payNow=false;d.received="";dpRender()};$("#dp-now").onclick=()=>{d.payNow=true;dpRender()}}
@@ -263,7 +262,7 @@ if(!(amt>0))return toast("Sahi raqam likhein","error");
 btn.disabled=true;
 try{await dpLoad();if(kind==="payment"&&amt>dpDue(sid)){btn.disabled=false;return toast("Payment baqaya se zyada nahi ho sakti","error")}
 await qPut("distledger",{id:eid,storeId:sid,kind:kind,amount:amt,note:ov.querySelector("#dpl-note").value.trim(),createdAt:new Date().toISOString(),by:dpBooker()});
-audit(app.user.username,"CREATE","distributor",eid,s.storeName+" "+kind+" "+amt);await dpLoad();ov.remove();dpRender();dpLedger(sid)}
+audit(app.user.username,"CREATE","distributor",eid,s.storeName+" "+kind+" "+amt);await dpLoad();ov.remove();if(app.route==="dist_recovery")dmsRecovery();else dpRender();dpLedger(sid)}
 catch(err){btn.disabled=false;toast("Save nahi hua: "+err.message,"error")}}}
 
 function dpStores(){
@@ -274,3 +273,73 @@ $("#dp-rows").innerHTML=L.map(s=>{const mine=DP.orders.filter(o=>o.storeId===s.i
 return '<tr><td><b>'+esc(s.storeName)+'</b><div class="hint">'+esc(s.clinicName)+'</div></td><td>'+esc(s.area)+'</td><td>'+mine.length+(p?'<div class="hint">'+p+' pending</div>':"")+'</td><td><span class="badge '+(due>0?"amber":"green")+'">'+dpRs(due)+'</span></td><td><div class="dp-row" style="gap:5px;min-width:190px">'+b("open","📂 Kholein","btn-primary")+b("order","＋ Order","btn-success")+(dpCanDel()?b("del","Delete","btn-danger"):"")+'</div></td></tr>'}).join("")||'<tr><td colspan="5">Koi store nahi mila.</td></tr>';
 $$("[data-dps]").forEach(x=>x.onclick=()=>{const sid=x.dataset.sid,a=x.dataset.dps;if(a==="order")dpPick(sid);else if(a==="del")dpDelStore(sid);else{DP.open=sid;dpRender()}})};
 $("#dp-q").oninput=draw;draw();$("#dp-newstore").onclick=()=>dpStoreForm(null,sid=>{DP.open=sid;dpRender()})}
+
+/* ===== Distribution Management: har kaam ki alag screen. Data: distmaster ===== */
+const dmsOf=k=>DP.master.filter(x=>x.kind===k);
+/* Stock = opening + purchase - delivered orders (item ka naam match hona zaroori) */
+function dmsStock(p){const n=p.name.trim().toLowerCase();
+const inQ=dmsOf("purchase").filter(x=>x.productId===p.id).reduce((a,x)=>a+Number(x.qty),0);
+const out=DP.orders.filter(o=>o.status==="Delivered").flatMap(o=>o.items).filter(i=>i.name.trim().toLowerCase()===n).reduce((a,i)=>a+Number(i.qty),0);
+return dpNum(Number(p.opening||0)+inQ-out)}
+const dmsStat=(c,i,l,v)=>'<div style="background:'+c+';color:#fff;border-radius:16px;padding:16px"><div style="font-size:24px">'+i+'</div><div style="font-size:22px;font-weight:900">'+v+'</div><div style="font-weight:700">'+l+'</div></div>';
+const dmsGrid=h=>'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:12px">'+h+'</div>';
+const dmsTable=(heads,rows)=>'<div style="overflow:auto"><table class="tbl"><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join("")+'</tr></thead><tbody>'+(rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join("")+'</tr>').join("")||'<tr><td colspan="'+heads.length+'">Abhi koi record nahi.</td></tr>')+'</tbody></table></div>';
+const dmsCard=(title,btn,body)=>'<div class="card"><div class="card-h"><h2>'+title+'</h2>'+(btn||"")+'</div><div class="card-b">'+body+'</div></div>';
+
+async function dmsPage(page){const route=app.route;dpCSS();
+$("#page").innerHTML='<div class="card dp-pad">Load ho raha hai…</div>';
+try{await dpLoad()}catch(e){if(app.route===route)$("#page").innerHTML='<div class="card dp-pad">Data load nahi hua: '+esc(e.message)+'<br>Naya server.js lagakar server restart karein.</div>';return}
+if(app.route!==route)return;
+$("#page").innerHTML='<div class="medical-store-ui dp" style="max-width:1100px" id="dms"></div>';
+({dash:dmsDash,companies:()=>dmsList("company"),products:()=>dmsList("product"),purchase:()=>dmsList("purchase"),recovery:dmsRecovery,reports:dmsReports})[page]()}
+
+function dmsDash(){
+const day=iso=>iso?new Date(iso).toLocaleDateString("en-CA"):"",t=day(new Date().toISOString());
+const sale=d=>DP.orders.filter(o=>o.status==="Delivered"&&day(o.deliveredAt)===d).reduce((a,o)=>a+o.total,0);
+const week=[6,5,4,3,2,1,0].map(n=>{const d=new Date();d.setDate(d.getDate()-n);return [d.toLocaleDateString("en-GB",{weekday:"short"}),sale(day(d.toISOString()))]}),max=Math.max(1,...week.map(w=>w[1]));
+const low=dmsOf("product").filter(p=>dmsStock(p)<=Number(p.min||0));
+$("#dms").innerHTML=dmsGrid(dmsStat("linear-gradient(135deg,#2563eb,#06b6d4)","📦","Products",dmsOf("product").length)+dmsStat("linear-gradient(135deg,#059669,#10b981)","🏪","Medical Stores",DP.stores.length)+dmsStat("linear-gradient(135deg,#7c3aed,#a855f7)","🧾","Aaj ki Sale",dpRs(sale(t)))+dmsStat("linear-gradient(135deg,#e11d48,#f97316)","💰","Pending Recovery",dpRs(DP.stores.reduce((a,s)=>a+dpPos(dpDue(s.id)),0))))+
+dmsCard("⚡ Quick Actions","",'<div class="dp-row">'+[["dist_order","🛒 New Order"],["dist_products","📦 Products"],["dist_purchase","📥 Purchase"],["dist_recovery","💰 Recovery"]].map(x=>'<button type="button" class="btn btn-primary" data-go-route="'+x[0]+'">'+x[1]+'</button>').join("")+'</div>')+
+dmsCard("📊 7 Din ki Delivered Sale","",'<div style="display:flex;gap:8px;align-items:flex-end;height:160px">'+week.map(w=>'<div style="flex:1;text-align:center;font-size:11px"><div>'+(w[1]||"")+'</div><div style="height:'+Math.round(w[1]/max*110+2)+'px;background:#4f46e5;border-radius:6px 6px 0 0"></div>'+w[0]+'</div>').join("")+'</div>')+
+dmsCard("⚠️ Attention","",'<p>Pending orders: <b>'+DP.orders.filter(o=>o.status==="Pending").length+'</b></p>'+dmsTable(["Low Stock Product","Stock"],low.map(p=>[esc(p.name),dmsStock(p)])));
+$$("[data-go-route]").forEach(b=>b.onclick=()=>go(b.dataset.goRoute))}
+
+/* Companies, Products, Purchases: [key,label,type] */
+const DMS_DEF={company:{title:"🏭 Companies",fields:[["name","Company Name *"],["phone","Phone"],["address","Address"]]},
+product:{title:"📦 Products / Stock",fields:[["name","Product Name *"],["company","Company","company"],["category","Category"],["cost","Purchase Rate","number"],["rate","Sale Rate *","number"],["opening","Opening Stock","number"],["min","Low Stock Alert","number"]]},
+purchase:{title:"📥 Purchases",fields:[["productId","Product *","product"],["qty","Qty *","number"],["cost","Purchase Rate *","number"],["invoice","Company Invoice No"],["date","Date","date"]]}};
+function dmsList(kind){const def=DMS_DEF[kind],pname=i=>(DP.master.find(p=>p.id===i)||{}).name||"-";
+const heads={company:["Company","Phone","Address"],product:["Product","Company","Category","Sale Rate","Stock"],purchase:["Date","Product","Qty","Rate","Amount","Invoice"]}[kind];
+const cells=x=>kind==="company"?[esc(x.name),esc(x.phone||"-"),esc(x.address||"-")]:kind==="product"?[esc(x.name),esc(x.company||"-"),esc(x.category||"-"),dpRs(x.rate),dmsStock(x)]:[esc(x.date),esc(pname(x.productId)),esc(x.qty),dpRs(x.cost),dpRs(x.qty*x.cost),esc(x.invoice||"-")];
+$("#dms").innerHTML=dmsCard(def.title,'<button type="button" class="btn btn-success sm" id="dms-add">＋ Add New</button>','<input class="inp" id="dms-q" placeholder="🔍 Search" style="margin-bottom:10px"><div id="dms-t"></div>');
+const draw=()=>{const q=$("#dms-q").value.toLowerCase();
+$("#dms-t").innerHTML=dmsTable(heads.concat("Action"),dmsOf(kind).sort((a,b)=>String(b.date||b.createdAt).localeCompare(String(a.date||a.createdAt))).map(x=>[x,cells(x)]).filter(r=>r[1].join(" ").toLowerCase().includes(q)).map(r=>r[1].concat('<div class="dp-row" style="gap:5px;flex-wrap:nowrap"><button type="button" class="btn btn-neutral sm" data-e="'+esc(r[0].id)+'">Edit</button>'+(dpCanDel()?'<button type="button" class="btn btn-danger sm" data-x="'+esc(r[0].id)+'">Delete</button>':"")+'</div>')));
+$$("[data-e]").forEach(b=>b.onclick=()=>dmsForm(kind,DP.master.find(x=>x.id===b.dataset.e)));
+$$("[data-x]").forEach(b=>b.onclick=async()=>{const x=DP.master.find(y=>y.id===b.dataset.x);
+if(kind==="product"&&dmsOf("purchase").some(p=>p.productId===x.id))return toast("Is product ki purchase maujood hai. Pehle wo delete karein.","error");
+if(!await confirmBox({title:"Delete",message:"Ye record delete karein?"+(kind==="purchase"?" Stock bhi kam ho jayega.":""),confirmText:"Delete",danger:true}))return;
+try{await qDel("distmaster",x.id);audit(app.user.username,"DELETE","distributor",x.id,kind+" "+(x.name||""));await dpLoad();dmsList(kind)}catch(e){toast("Delete nahi hua: "+e.message,"error")}})};
+$("#dms-q").oninput=draw;draw();$("#dms-add").onclick=()=>dmsForm(kind)}
+
+function dmsForm(kind,old){const def=DMS_DEF[kind],rid=old?old.id:id("dms"),val=k=>old&&old[k]!==undefined?old[k]:k==="date"?today():"";
+const input=f=>f[2]==="company"||f[2]==="product"?'<select class="inp" id="dmf-'+f[0]+'"><option value="">Select</option>'+dmsOf(f[2]).map(x=>{const v=f[2]==="product"?x.id:x.name;return '<option value="'+esc(v)+'"'+(val(f[0])===v?" selected":"")+'>'+esc(x.name)+'</option>'}).join("")+'</select>':'<input class="inp" id="dmf-'+f[0]+'" type="'+(f[2]||"text")+'"'+(f[2]==="number"?' min="0" step="any"':"")+' value="'+esc(val(f[0]))+'">';
+const ov=openModal(def.title,def.fields.map(f=>'<div class="field"><label>'+f[1]+'</label>'+input(f)+'</div>').join(""),'<button class="btn btn-outline" data-close>Cancel</button><button class="btn btn-primary" id="dmf-save">Save</button>');
+ov.querySelector("[data-close]").onclick=()=>ov.remove();
+ov.querySelector("#dmf-save").onclick=async e=>{const btn=e.currentTarget,rec=Object.assign({id:rid,kind:kind,createdAt:new Date().toISOString()},old||{});
+for(const f of def.fields){const v=ov.querySelector("#dmf-"+f[0]).value.trim();if(f[1].endsWith("*")&&!v)return toast(f[1].replace(" *","")+" zaroori hai","error");if(f[2]==="number"&&Number(v)<0)return toast("Minus raqam nahi ho sakti","error");rec[f[0]]=f[2]==="number"?dpNum(v):v}
+if(kind==="purchase"&&!(rec.qty>0))return toast("Qty 0 se zyada likhein","error");
+if(kind!=="purchase"&&dmsOf(kind).some(x=>x.id!==rid&&x.name.toLowerCase()===rec.name.toLowerCase()))return toast("Ye naam pehle se maujood hai","error");
+btn.disabled=true;try{await qPut("distmaster",rec);audit(app.user.username,old?"UPDATE":"CREATE","distributor",rid,kind);await dpLoad();ov.remove();dmsList(kind)}catch(err){btn.disabled=false;toast("Save nahi hua: "+err.message,"error")}}}
+
+function dmsRecovery(){const L=DP.stores.map(s=>[s,dpDue(s.id)]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
+$("#dms").innerHTML=dmsGrid(dmsStat("linear-gradient(135deg,#e11d48,#f97316)","💰","Kul Pending Recovery",dpRs(L.reduce((a,x)=>a+x[1],0)))+dmsStat("linear-gradient(135deg,#2563eb,#06b6d4)","🏪","Baqaya wali Dukanein",L.length))+dmsCard("💰 Recovery","",dmsTable(["Medical Store","Area","Baqaya","Action"],L.map(x=>[esc(x[0].storeName),esc(x[0].area),'<b>'+dpRs(x[1])+'</b>','<button type="button" class="btn btn-success sm" data-r="'+esc(x[0].id)+'">Pasay Wasool / Ledger</button>'])));
+$$("[data-r]").forEach(b=>b.onclick=()=>{dpLedger(b.dataset.r)})}
+
+function dmsReports(){const first=today().slice(0,8)+"01";
+$("#dms").innerHTML=dmsCard("📈 Distribution Reports",'<button type="button" class="btn btn-outline sm" id="dmr-print">🖨 Print A4</button>','<div class="dp-row"><div class="grow"><label>Se</label><input class="inp" type="date" id="dmr-a" value="'+first+'"></div><div class="grow"><label>Tak</label><input class="inp" type="date" id="dmr-b" value="'+today()+'"></div></div><div id="dmr-out"></div>');
+const draw=()=>{const a=$("#dmr-a").value,b=$("#dmr-b").value,inR=iso=>{if(!iso)return false;const d=new Date(iso).toLocaleDateString("en-CA");return d>=a&&d<=b};
+const booked=DP.orders.filter(o=>o.status!=="Cancelled"&&inR(o.createdAt)),sold=DP.orders.filter(o=>o.status==="Delivered"&&inR(o.deliveredAt)),pay=DP.ledger.filter(l=>l.kind==="payment"&&inR(l.createdAt)),sum=(L,k)=>dpNum(L.reduce((n,x)=>n+Number(x[k]),0));
+const names=Array.from(new Set(booked.map(o=>o.booker)));
+$("#dmr-out").innerHTML='<h3>Summary ('+esc(a)+' se '+esc(b)+')</h3>'+dmsTable(["Detail","Raqam"],[["Booked Orders ("+booked.length+")",dpRs(sum(booked,"total"))],["Delivered Sale ("+sold.length+")",dpRs(sum(sold,"total"))],["Recovery (wasooli)",dpRs(sum(pay,"amount"))],["Purchases",dpRs(dmsOf("purchase").filter(p=>p.date>=a&&p.date<=b).reduce((n,p)=>n+p.qty*p.cost,0))]])+'<h3>Order Booker Report</h3>'+dmsTable(["Booker","Orders","Booked Amount"],names.map(n=>{const m=booked.filter(o=>o.booker===n);return [esc(n),m.length,dpRs(sum(m,"total"))]}))};
+$("#dmr-a").onchange=$("#dmr-b").onchange=draw;draw();
+$("#dmr-print").onclick=()=>printHTML('<div style="font-family:Arial;color:#000"><style>.tbl{width:100%;border-collapse:collapse}.tbl th,.tbl td{border:1px solid #000;padding:5px;text-align:left}</style><h2>'+esc(app.settings.clinicName||"")+' — Distribution Report</h2>'+$("#dmr-out").innerHTML+'</div>',"A4")}

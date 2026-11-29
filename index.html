@@ -627,7 +627,7 @@ fetch() API calls ke zariye. Saara design/features wohi hain.
 ============================================================ */
 "use strict";
 /* ================= CONSTANTS ================= */
-const STORES=["patients","visits","doctors","tests","payments","expenses","users","settings","audit","counters","appointments","leads","inventory","staff","usreports","labreports","attendance","diststores","distorders","distledger"];
+const STORES=["patients","visits","doctors","tests","payments","expenses","users","settings","audit","counters","appointments","leads","inventory","staff","usreports","labreports","attendance","diststores","distorders","distledger","distmaster"];
 let CLINIC=(function(){try{return localStorage.getItem("mcms_clinic")||""}catch(e){return ""}})();let CLINIC_INFO=null;
 const ADMIN_ID="usr_faheem_admin",ADMIN_USER="Faheem";
 const ALL_PERMS=["distributor","dashboard","newvisit","patients","emr","doctors","lab","ultrasound","injection","billing","expenses","reports","appointments","leads","inventory","staff","agent","users","settings","backup","delete"];
@@ -647,7 +647,14 @@ const NAV=[
 {key:"billing",label:"Billing / Charges",icon:"🧾",perm:"billing"},
 {key:"delivery",label:"Delivery / Maternity",icon:"🤰",perm:"billing"},
 {key:"mlc",label:"MLC / Medico-Legal",icon:"⚖️",perm:"emr"},
-{key:"distributor",label:"Distributor Portal",icon:"🚚",perm:"distributor"},
+{key:"dist_dash",label:"Distributor Dashboard",icon:"📊",perm:"distributor"},
+{key:"dist_order",label:"New Order",icon:"🛒",perm:"distributor"},
+{key:"distributor",label:"Medical Stores / Orders",icon:"🏪",perm:"distributor"},
+{key:"dist_companies",label:"Companies",icon:"🏭",perm:"distributor"},
+{key:"dist_products",label:"Products / Stock",icon:"📦",perm:"distributor"},
+{key:"dist_purchase",label:"Purchases",icon:"📥",perm:"distributor"},
+{key:"dist_recovery",label:"Recovery",icon:"💰",perm:"distributor"},
+{key:"dist_reports",label:"Distribution Reports",icon:"📈",perm:"distributor"},
 {key:"ms_dashboard",label:"Dashboard",icon:"🏪",perm:"inventory",grp:"ms"},
 {key:"ms_stock",label:"Stock",icon:"📦",perm:"inventory",grp:"ms"},
 {key:"ms_purchase",label:"Purchase",icon:"🛒",perm:"inventory",grp:"ms"},
@@ -775,7 +782,7 @@ document.addEventListener("zm-install",()=>{if(document.getElementById("zm-dock"
 function renderBnav(){
 let el=document.getElementById("zm-bnav");if(!el){el=document.createElement("nav");el.id="zm-bnav";document.body.appendChild(el)}
 const role=app.user&&app.user.role;
-const pref=role==="medicalstore"?["ms_dashboard","ms_sale","ms_stock","ms_purchase"]:role==="lab"?["lab"]:["dashboard","newvisit","patients","billing"];
+const pref=role==="medicalstore"?["ms_dashboard","ms_sale","ms_stock","ms_purchase"]:role==="lab"?["lab"]:role==="distributor"?["distributor"]:["dashboard","newvisit","patients","billing"];
 const short={newvisit:"Visit",ms_dashboard:"Home",ms_sale:"Sale",ms_stock:"Stock",ms_purchase:"Purchase",dashboard:"Home",patients:"Patients",billing:"Billing",lab:"Lab"};
 const items=NAV.filter(n=>pref.indexOf(n.key)>=0&&can(n.perm)).sort((a,b)=>pref.indexOf(a.key)-pref.indexOf(b.key)).slice(0,4);
 el.innerHTML=items.map(n=>'<button data-bn="'+n.key+'" class="'+(app.route===n.key?"on":"")+'"><span>'+n.icon+'</span><span>'+(short[n.key]||n.label)+'</span></button>').join("")+'<button data-bn="__more"><span>☰</span><span>Menu</span></button>';
@@ -1096,7 +1103,9 @@ if(/^[＋➕]/.test(txt)||/^\+\s/.test(txt)||/-(add|new)$/.test(b.id||""))return
 const m=curModule();if(m==="settings"||m==="backup"||m==="agent"){if(/delete|remove|clear|reset|✕/i.test(txt))return"delete";if(/save|💾|upload|import|restore|apply|update|change|set\b|🖼|📷|logo|picture/i.test(txt)||/(save|upload|import|restore)/i.test(b.id||""))return"edit"}return""}
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("button");if(!b||!app.user||b.hasAttribute("data-close"))return;const a=btnAct(b);if(a&&!canAct(a)){e.stopImmediatePropagation();e.preventDefault();toast("Aap ko is kaam ("+({add:"Add",edit:"Edit",delete:"Delete"})[a]+") ki ijazat nahi hai","error")}},true);
 let _actT=null;new MutationObserver(()=>{clearTimeout(_actT);_actT=setTimeout(()=>{const u=app.user;if(!u||!(u.denied||[]).length||(u.role==="admin"&&!u.custom)||u.role==="owner")return;document.querySelectorAll("button").forEach(b=>{if(b.dataset.zact===undefined){b.dataset.zact=btnAct(b)}const a=b.dataset.zact;if(a&&!canAct(a))b.style.display="none"})},120)}).observe(document.documentElement,{childList:true,subtree:true});
-function can(perm){if(!app.user)return false;if(app.user.role==="owner")return true;if(perm==="users")return false;if(app.user.role==="medicalstore")return perm==="inventory";if(app.user.role==="lab")return perm==="lab";if(app.user.role==="admin"&&!app.user.custom)return true;return (app.user.permissions||[]).indexOf(perm)>=0}
+function isDistAccount(){return !!(CLINIC_INFO&&CLINIC_INFO.type==="distributor")}
+function can(perm){if(!app.user)return false;
+if(isDistAccount()){const u=app.user;if(["distributor","settings","backup","delete","users"].indexOf(perm)<0)return false;if(u.role==="owner")return true;if(perm==="users")return false;if(u.role==="admin"&&!u.custom)return true;if(u.role==="distributor"&&perm==="distributor")return true;return (u.permissions||[]).indexOf(perm)>=0}if(app.user.role==="owner")return true;if(perm==="users")return false;if(app.user.role==="medicalstore")return perm==="inventory";if(app.user.role==="lab")return perm==="lab";if(app.user.role==="distributor")return perm==="distributor"||(perm==="delete"&&(app.user.permissions||[]).indexOf("delete")>=0);if(app.user.role==="admin"&&!app.user.custom)return true;return (app.user.permissions||[]).indexOf(perm)>=0}
 function backupDue(){const s=app.settings;if(!s.backupReminderDays)return false;
 if(!s.lastBackupAt)return app.visits.length>0;
 return daysBetween(s.lastBackupAt.slice(0,10),today())>=s.backupReminderDays}
@@ -1316,7 +1325,7 @@ $("#app").innerHTML=html;
 /* ---------------- LOGIN ---------------- */
 function renderLogin(msg){
 removeChrome();
-const s=app.settings;const hasC=!!CLINIC_INFO;const cname=hasC?s.clinicName:"ZainMed";const caddr=hasC?s.address:"Smart Clinic Management System";const clinicField=CLINIC?'<input type="hidden" id="lg-clinic" value="'+esc(CLINIC)+'">':'<div class="field"><label>Clinic ID <span class="req">*</span></label><input class="inp" id="lg-clinic" value="" placeholder="e.g. cityclinic" required autocapitalize="off" style="font-weight:700;text-transform:lowercase"></div>';const loginTitle=CLINIC_INFO&&CLINIC_INFO.type==="medicalstore"?"Medical Store Staff Login":"Staff Login";document.title=(hasC?s.clinicName+" • ":"")+"ZainMed";
+const s=app.settings;const hasC=!!CLINIC_INFO;const cname=hasC?s.clinicName:"ZainMed";const caddr=hasC?s.address:"Smart Clinic Management System";const clinicField=CLINIC?'<input type="hidden" id="lg-clinic" value="'+esc(CLINIC)+'">':'<div class="field"><label>Clinic ID <span class="req">*</span></label><input class="inp" id="lg-clinic" value="" placeholder="e.g. cityclinic" required autocapitalize="off" style="font-weight:700;text-transform:lowercase"></div>';const loginTitle=CLINIC_INFO&&CLINIC_INFO.type==="medicalstore"?"Medical Store Staff Login":CLINIC_INFO&&CLINIC_INFO.type==="distributor"?"Distributor Login":"Staff Login";document.title=(hasC?s.clinicName+" • ":"")+"ZainMed";
 mount('<div class="login-wrap"><div class="login-card">'+
 '<div class="login-left"><div><div class="shield">'+shieldSVG(56,"#1d4ed8")+"</div>"+
 "<div class=\"brand-tag\">ZAINMED</div><h1 class=\"lg-cname\">"+esc(cname)+"</h1><p class=\"lg-caddr\" style=\"margin-top:8px;font-size:13px;color:#bfdbfe\">"+esc(caddr)+"</p>"+
@@ -1325,7 +1334,7 @@ mount('<div class="login-wrap"><div class="login-card">'+
 '<div class="login-right"><div style="margin-bottom:20px" class="mob-brand"><h1 class="lg-cname" style="font-size:20px;font-weight:800">'+esc(cname)+"</h1>"+
 '<p class="lg-caddr" style="font-size:11px;color:var(--slate-500)">'+esc(caddr)+"</p></div>"+
 '<h2 style="font-size:24px;font-weight:800">'+loginTitle+'</h2><p style="font-size:13px;color:var(--slate-500);margin:6px 0 20px">Sign in with your username and password.</p>'+
-'<form id="login-form">'+clinicField+'<div class="field"><label>Login As</label><select class="inp" id="lg-role"><option value="admin">Admin</option><option value="reception">Receptionist</option><option value="doctor">Doctor</option><option value="medicalstore">Medical Store</option><option value="lab">Lab</option></select></div><div class="field"><label>Username <span class="req">*</span></label><input class="inp" id="lg-user" required autocomplete="username"></div>'+
+'<form id="login-form">'+clinicField+'<div class="field"><label>Login As</label><select class="inp" id="lg-role"><option value="admin">Admin</option><option value="reception">Receptionist</option><option value="doctor">Doctor</option><option value="medicalstore">Medical Store</option><option value="lab">Lab</option><option value="distributor">Distributor</option></select></div><div class="field"><label>Username <span class="req">*</span></label><input class="inp" id="lg-user" required autocomplete="username"></div>'+
 '<div class="field"><label>Password <span class="req">*</span></label><input class="inp" type="password" id="lg-pass" placeholder="••••••••" required></div>'+
 '<div id="lg-err" style="display:none;background:var(--red-bg);border:1px solid var(--red-bd);color:#9f1239;border-radius:8px;padding:9px 12px;font-size:13px;font-weight:600;margin-bottom:12px"></div>'+
 '<button class="btn btn-primary lg block" id="lg-btn">SIGN IN</button></form>'+
@@ -1415,13 +1424,15 @@ function go(route){
 if(route==="medicalstore")route="ms_dashboard";
 if(app.user&&app.user.role==="medicalstore"&&String(route).indexOf("ms_")!==0)route="ms_dashboard";
 if(app.user&&app.user.role==="lab")route="lab";
+if(app.user&&app.user.role==="distributor"&&!/^dist/.test(route))route="dist_dash";
+if(isDistAccount()&&!can((NAV.find(n=>n.key===route)||{}).perm||"dashboard"))route="dist_dash";
 app.route=route;
 if(!can((NAV.find(n=>n.key===route)||{}).perm||"dashboard")&&route!=="dashboard"){route="dashboard";app.route=route}
 renderShell();
 const t=NAV.find(n=>n.key===route);
 $("#page-title").textContent=t?(t.grp==="ms"?"Medical Store • "+t.label:t.label):"Dashboard";
 const PAGES={dashboard:pageDashboard,newvisit:pageNewVisit,patients:pagePatients,emr:pageEMR,doctors:pageDoctors,
-lab:()=>pageTestModule("lab"),ultrasound:()=>pageTestModule("ultrasound"),injection:()=>pageTestModule("injection"),billing:pageBilling,delivery:pageDelivery,mlc:pageMLC,distributor:()=>pageDistributor(),ms_dashboard:()=>{app.msTab="dashboard";pageMedicalStore()},ms_stock:()=>{app.msTab="stock";pageMedicalStore()},ms_purchase:()=>{app.msTab="purchase";pageMedicalStore()},ms_sale:()=>{app.msTab="sale";pageMedicalStore()},ms_customers:()=>{app.msTab="customers";pageMedicalStore()},ms_reports:()=>{app.msTab="reports";pageMedicalStore()},expenses:pageExpenses,
+lab:()=>pageTestModule("lab"),ultrasound:()=>pageTestModule("ultrasound"),injection:()=>pageTestModule("injection"),billing:pageBilling,delivery:pageDelivery,mlc:pageMLC,distributor:()=>pageDistributor(),dist_order:()=>pageDistributor("book"),dist_dash:()=>dmsPage("dash"),dist_companies:()=>dmsPage("companies"),dist_products:()=>dmsPage("products"),dist_purchase:()=>dmsPage("purchase"),dist_recovery:()=>dmsPage("recovery"),dist_reports:()=>dmsPage("reports"),ms_dashboard:()=>{app.msTab="dashboard";pageMedicalStore()},ms_stock:()=>{app.msTab="stock";pageMedicalStore()},ms_purchase:()=>{app.msTab="purchase";pageMedicalStore()},ms_sale:()=>{app.msTab="sale";pageMedicalStore()},ms_customers:()=>{app.msTab="customers";pageMedicalStore()},ms_reports:()=>{app.msTab="reports";pageMedicalStore()},expenses:pageExpenses,
 reports:pageReports,agent:pageAgent,staff:pageStaff,users:pageUsers,settings:pageSettings,backup:pageBackup};
 (PAGES[route]||pageDashboard)();
 showBanner();
@@ -5307,6 +5318,28 @@ await loadData();toast(st.id?"Staff updated":"Staff added — ID "+staffId);ov.r
 /* ============================================================
 USERS
 ============================================================ */
+/* ---- Settings ke har card / slip ki alag ijazat ---- */
+const SET_PARTS=[["clinic","🏥 Clinic Information",["clinicName","tagline","address","phone","phone2","email","timing","slipTitle","currency","footerText"]],
+["print","🖨 Logo & Print Settings",["logoDataUrl","printSize","defaultOpdFee","patientIdPrefix","slipFontSize","reportFontSize","logoSize","usThermalSize","dutyStaffName","showMrOnSlip","backupReminderDays"]],
+["bg","🖼 Background / Sidebar Picture",["bgImage","bgDim","sbImage","sbDim"]],
+["ms","🏪 Medical Store Slip",["msName","msAddress","msPhone","msFooter"]],
+["dev","🧾 Developer Footer",["devFooter"]],
+["token","🎟 Token Number Settings",["tokenMode"]],
+["lists","📋 Counter Lists",["shifts","paymentMethods","expenseCategories"]]];
+const allSetKeys=()=>SET_PARTS.map(p=>p[0]).concat(SLIP_KINDS.map(k=>"sl:"+k[0]));
+function setOK(k){const u=app.user;if(!u||u.role==="owner"||(u.role==="admin"&&!u.custom))return true;return !Array.isArray(u.setAllow)||u.setAllow.indexOf(k)>=0}
+/* Jis hisse ki ijazat nahi, us ki purani value hi save hoti hai */
+function keepLockedSettings(obj){const cur=app.settings;
+const keep=(t,src,k)=>{if(src&&src[k]!==undefined)t[k]=src[k];else delete t[k]};
+SET_PARTS.forEach(p=>{if(!setOK(p[0]))p[2].forEach(k=>keep(obj,cur,k))});
+const sl=Object.assign({},obj.slipLogos);SLIP_KINDS.forEach(k=>{if(!setOK("sl:"+k[0]))keep(sl,cur.slipLogos,k[0])});obj.slipLogos=sl;return obj}
+function applySettingsAccess(){
+const hide=e=>{if(e)e.style.display="none"};
+const marks={clinic:"#st-name",print:"#st-size",bg:"#bg-rm",ms:"#st-msname",dev:"#st-dev",token:"#st-tokmode",lists:"#st-shifts"};
+SET_PARTS.forEach(p=>{if(!setOK(p[0])){const e=document.querySelector("#page "+marks[p[0]]);hide(e&&e.closest(".card"))}});
+let any=false,box=null;SLIP_KINDS.forEach(k=>{const e=document.getElementById("sl-prev-"+k[0]);if(!e)return;box=e.closest(".card");if(setOK("sl:"+k[0]))any=true;else hide(e.closest(".sl-box"))});
+if(!any)hide(box);
+if(!allSetKeys().some(setOK))hide(document.getElementById("st-save"))}
 function pageUsers(){
 const PERM_LABELS={distributor:"Distributor Portal",dashboard:"Dashboard",newvisit:"New Visit",patients:"Patients",emr:"EMR",doctors:"Doctors",lab:"Lab",ultrasound:"Ultrasound",injection:"Injections / Drips",billing:"Billing",expenses:"Expenses",reports:"Reports",agent:"AI Agent",appointments:"Appointments",leads:"WhatsApp Leads",inventory:"Inventory",staff:"Staff & Payroll",users:"Users",settings:"Settings",backup:"Backup",delete:"Delete Records (dangerous)"};
 const draw=()=>{
@@ -5341,26 +5374,36 @@ const ov=openModal(u.id?"Edit User — "+u.username:"Add New User",
 '<div class="field"><label>Username <span class="req">*</span></label><input class="inp" id="um-user" value="'+esc(u.username)+'" autocomplete="off'+(u.id===ADMIN_ID?'" readonly title="Username/password clinic setup se control hote hain':'')+'"></div>'+
 '<div class="field"><label>Password <span class="req">*</span></label><input class="inp" id="um-pass" value="'+esc(u.password)+'" autocomplete="new-password'+(u.id===ADMIN_ID?'" readonly title="Username/password clinic setup se control hote hain':'')+'"></div>'+
 '<div class="field"><label>Full Name</label><input class="inp" id="um-name" value="'+esc(u.fullName)+'"></div>'+
-'<div class="field"><label>Role</label><select class="inp" id="um-role"'+(u.id===ADMIN_ID?' disabled':'')+'><option value="admin" '+(u.role==="admin"?"selected":"")+">Admin — full access</option><option value=\"reception\" "+(u.role==="reception"?"selected":"")+">Reception — counter operations</option><option value=\"doctor\" "+(u.role==="doctor"?"selected":"")+">Doctor — patient records</option><option value=\"medicalstore\" "+(u.role==="medicalstore"?"selected":"")+">Medical Store — Medical Store only</option><option value=\"lab\" "+(u.role==="lab"?"selected":"")+">Lab — Lab module only</option></select></div></div>"+
+'<div class="field"><label>Role</label><select class="inp" id="um-role"'+(u.id===ADMIN_ID?' disabled':'')+'><option value="admin" '+(u.role==="admin"?"selected":"")+">Admin — full access</option><option value=\"reception\" "+(u.role==="reception"?"selected":"")+">Reception — counter operations</option><option value=\"doctor\" "+(u.role==="doctor"?"selected":"")+">Doctor — patient records</option><option value=\"medicalstore\" "+(u.role==="medicalstore"?"selected":"")+">Medical Store — Medical Store only</option><option value=\"lab\" "+(u.role==="lab"?"selected":"")+">Lab — Lab module only</option><option value=\"distributor\" "+(u.role==="distributor"?"selected":"")+">Distributor — Distributor Portal only</option></select></div></div>"+
 '<div><p style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--slate-600);margin-bottom:8px">Module Permissions</p><div id="um-perms"></div></div>',
 '<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="um-save">💾 SAVE USER</button>');
 let role=u.role,perms=(u.id===ADMIN_ID&&!u.custom?ALL_PERMS.slice():u.permissions.slice()),denied=(u.denied||[]).slice();
+let setAllow=Array.isArray(u.setAllow)?u.setAllow.slice():((u.permissions||[]).indexOf("settings")>=0?allSetKeys():[]);
 const drawPerms=()=>{
 const box=$("#um-perms",ov);
 if(role==="medicalstore"){perms=MEDICAL_STORE_PERMS.slice();box.innerHTML='<p style="background:rgba(219,234,254,.65);border:1px solid #bfdbfe;border-radius:10px;padding:12px;font-size:13px;color:#1e40af">This account can access Medical Store only. All clinic modules, users and settings remain hidden.</p>';return}
+if(role==="distributor"){const del=perms.indexOf("delete")>=0;perms=del?["distributor","delete"]:["distributor"];box.innerHTML='<p style="background:rgba(219,234,254,.65);border:1px solid #bfdbfe;border-radius:10px;padding:12px;font-size:13px;color:#1e40af">Is account ko sirf Distributor Portal milega.</p><label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px"><input type="checkbox" id="um-dpdel" '+(del?"checked":"")+'> 🗑 Order / Store delete karne ki ijazat</label>';$("#um-dpdel",ov).onchange=e=>{perms=e.target.checked?["distributor","delete"]:["distributor"]};return}
 if(role==="lab"){perms=LAB_PERMS.slice();box.innerHTML='<p style="background:rgba(219,234,254,.65);border:1px solid #bfdbfe;border-radius:10px;padding:12px;font-size:13px;color:#1e40af">Is account ko sirf Lab module ka access milega (Lab work list, lab reports, test list). Baaki modules, users aur settings hidden rahenge.</p>';return}
 if(role==="admin"&&u.id!==ADMIN_ID){box.innerHTML='<p style="background:var(--violet-bg);border:1px solid #ddd6fe;border-radius:8px;padding:12px;font-size:13px;color:#5b21b6">Administrators automatically have full access to every module including delete and backup.</p>';return}
 box.innerHTML='<div class="grid g2">'+ALL_PERMS.map(p=>
 '<label style="display:flex;align-items:center;gap:8px;border:1px solid var(--slate-200);border-radius:8px;padding:9px 12px;font-size:13px;cursor:pointer"><input type="checkbox" data-perm="'+p+'" '+(perms.indexOf(p)>=0?"checked":"")+' style="width:16px;height:16px"><span'+(p==="delete"?' style="font-weight:600;color:#be123c"':"")+">"+(PERM_LABELS[p]||p)+"</span>"+(["delete","users"].indexOf(p)<0?'<span class="uacts" style="margin-left:auto;display:flex;gap:8px;font-size:11px;'+(perms.indexOf(p)>=0?"":"opacity:.35;pointer-events:none")+'">'+[["add","➕ Add"],["edit","✏️ Edit"],["delete","🗑 Delete"]].map(a=>'<label style="display:flex;align-items:center;gap:3px;cursor:pointer"><input type="checkbox" data-act="'+a[0]+":"+p+'" '+(denied.indexOf(a[0]+":"+p)<0?"checked":"")+' style="width:14px;height:14px">'+a[1]+"</label>").join("")+"</span>":"")+"</label>").join("")+"</div><p style=\"font-size:11px;color:var(--slate-600);margin-top:8px\">Module ke saath ➕ Add / ✏️ Edit / 🗑 Delete alag alag de ya band kar sakte hain. Tick hataya to wo button us user ko nazar nahi aayega.</p>";
+const items=SET_PARTS.map(p=>[p[0],p[1]]).concat(SLIP_KINDS.map(k=>["sl:"+k[0],k[1]]));
+const tick=x=>'<label style="display:flex;gap:8px;align-items:center;border:1px solid var(--slate-200);border-radius:8px;padding:8px 10px;font-size:13px;cursor:pointer"><input type="checkbox" data-setk="'+x[0]+'" '+(setAllow.indexOf(x[0])>=0?"checked":"")+'> '+x[1]+'</label>';
+box.insertAdjacentHTML("beforeend",'<div id="um-setbox" style="margin-top:12px;border:2px solid #2563eb;border-radius:10px;padding:10px;'+(perms.indexOf("settings")>=0?"":"display:none")+'"><b>⚙️ Settings ke andar kya kya de?</b><div style="font-size:12px;margin:4px 0 8px">Sirf tick wale hisse is user ko nazar aayenge.</div><div style="display:flex;gap:8px;margin-bottom:8px"><button type="button" class="btn btn-neutral sm" id="um-setall">Sab tick</button><button type="button" class="btn btn-neutral sm" id="um-setnone">Sab hatayein</button></div><div class="grid g2">'+items.slice(0,SET_PARTS.length).map(tick).join("")+'</div><div style="font-weight:700;margin:10px 0 6px">🖼 Har Slip ka Alag Logo &amp; Text</div><div class="grid g2">'+items.slice(SET_PARTS.length).map(tick).join("")+'</div></div>');
+const ticks=()=>$$("[data-setk]",ov);
+const read=()=>setAllow=Array.from(ticks()).filter(c=>c.checked).map(c=>c.dataset.setk);
+ticks().forEach(c=>c.onchange=read);
+$("#um-setall",ov).onclick=()=>{ticks().forEach(c=>c.checked=true);read()};
+$("#um-setnone",ov).onclick=()=>{ticks().forEach(c=>c.checked=false);read()};
 $$("[data-act]",ov).forEach(cb=>cb.addEventListener("change",()=>{const k=cb.dataset.act;denied=denied.filter(x=>x!==k);if(!cb.checked)denied.push(k)}));
 $$("[data-perm]",ov).forEach(cb=>cb.addEventListener("change",()=>{
-const p=cb.dataset.perm;if(cb.checked){if(perms.indexOf(p)<0)perms.push(p)}else perms=perms.filter(x=>x!==p);const ua=cb.closest("label").querySelector(".uacts");if(ua){ua.style.opacity=cb.checked?"":".35";ua.style.pointerEvents=cb.checked?"":"none"}}));
+const p=cb.dataset.perm;if(p==="settings")$("#um-setbox",ov).style.display=cb.checked?"":"none";if(cb.checked){if(perms.indexOf(p)<0)perms.push(p)}else perms=perms.filter(x=>x!==p);const ua=cb.closest("label").querySelector(".uacts");if(ua){ua.style.opacity=cb.checked?"":".35";ua.style.pointerEvents=cb.checked?"":"none"}}));
 };
 $("#um-role",ov).addEventListener("change",e=>{role=e.target.value;
-perms=role==="admin"?ALL_PERMS.slice():role==="doctor"?DOCTOR_PERMS.slice():role==="medicalstore"?MEDICAL_STORE_PERMS.slice():role==="lab"?LAB_PERMS.slice():RECEPTION_PERMS.slice();drawPerms()});
+perms=role==="admin"?ALL_PERMS.slice():role==="doctor"?DOCTOR_PERMS.slice():role==="medicalstore"?MEDICAL_STORE_PERMS.slice():role==="lab"?LAB_PERMS.slice():role==="distributor"?["distributor"]:RECEPTION_PERMS.slice();drawPerms()});
 ov.querySelector("[data-close]").onclick=()=>ov.remove();
 ov.querySelector("#um-save").onclick=async()=>{
-if(u.id===ADMIN_ID){const ao=Object.assign({},u,{permissions:perms.slice(),denied:denied.filter(k=>perms.indexOf(k.split(":")[1])>=0),custom:true,fullName:$("#um-name",ov).value.trim()||u.fullName});await qPut("users",ao);await audit(app.user.username,"UPDATE","users",ao.id,u.username+" (admin permissions)");await loadData();toast("Administrator access updated");ov.remove();pageUsers();return}
+if(u.id===ADMIN_ID){const ao=Object.assign({},u,{permissions:perms.slice(),denied:denied.filter(k=>perms.indexOf(k.split(":")[1])>=0),custom:true,setAllow:setAllow.slice(),fullName:$("#um-name",ov).value.trim()||u.fullName});await qPut("users",ao);await audit(app.user.username,"UPDATE","users",ao.id,u.username+" (admin permissions)");await loadData();toast("Administrator access updated");ov.remove();pageUsers();return}
 const un=$("#um-user",ov).value.trim(),pw=$("#um-pass",ov).value.trim();
 if(un.toLowerCase()===ADMIN_USER.toLowerCase()){toast("That username is reserved for the fixed administrator account","error");return}
 if(!un){toast("Username is required","error");return}
@@ -5368,6 +5411,7 @@ if(!pw){toast("Password is required","error");return}
 if(app.users.some(x=>x.username.toLowerCase()===un.toLowerCase()&&x.id!==u.id)){toast("That username already exists","error");return}
 const obj={id:u.id||id("usr"),username:un,password:pw,fullName:$("#um-name",ov).value.trim()||un,role:role,
 denied:(role==="admin"?[]:denied.filter(k=>perms.indexOf(k.split(":")[1])>=0)),permissions:role==="admin"?ALL_PERMS.slice():role==="medicalstore"?MEDICAL_STORE_PERMS.slice():role==="lab"?LAB_PERMS.slice():perms,active:u.active!==undefined?u.active:true,createdAt:u.createdAt||new Date().toISOString()};
+if(role!=="admin"&&perms.indexOf("settings")>=0)obj.setAllow=setAllow.slice();
 await qPut("users",obj);await audit(app.user.username,u.id?"UPDATE":"CREATE","users",obj.id,un+" ("+role+")");
 await loadData();toast(u.id?"User updated":"User created");ov.remove();pageUsers();
 };
@@ -5467,6 +5511,7 @@ items:[{id:"c1",description:"OPD Fees",category:"opd",rate:500,qty:1,amount:500}
 subTotal:2500,discount:0,total:2500,received:2000,due:500,createdBy:"Reception"});
 $$("[data-demo]").forEach(b=>b.onclick=()=>printSlip(demo(),b.dataset.demo));
 $$("[data-usdemo]").forEach(b=>b.onclick=()=>{const z=b.dataset.usdemo;printHTML(usReportHTML(usSampleReport(),z),z)});
+applySettingsAccess();
 $("#st-save").onclick=async()=>{
 const lines=v=>v.split("\n").map(x=>x.trim()).filter(Boolean);
 const obj=Object.assign({},s,{clinicName:$("#st-name").value.trim()||s.clinicName,tagline:$("#st-tag").value,address:$("#st-addr").value,
@@ -5475,6 +5520,7 @@ slipTitle:$("#st-slip").value,currency:$("#st-cur").value||"Rs.",footerText:$("#
 bgImage:bgImg,bgDim:bgDim,sbImage:sbImg,sbDim:sbDim,logoDataUrl:logo,printSize:$("#st-size").value,defaultOpdFee:num($("#st-opd").value),patientIdPrefix:$("#st-prefix").value,
 slipFontSize:parseFloat($("#st-font").value),reportFontSize:parseFloat($("#st-rfont").value),logoSize:parseInt($("#st-logosize").value,10),usThermalSize:$("#st-usth").value,dutyStaffName:$("#st-duty").value,showMrOnSlip:showMr,
 tokenMode:$("#st-tokmode").value,backupReminderDays:num($("#st-bk").value),shifts:lines($("#st-shifts").value),paymentMethods:lines($("#st-pays").value),expenseCategories:lines($("#st-excats").value)});
+keepLockedSettings(obj);
 await saveSettingsObj(obj);
 await audit(app.user.username,"UPDATE","settings","app","Clinic settings updated");
 toast("Settings saved to the server database");
