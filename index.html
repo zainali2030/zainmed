@@ -784,7 +784,7 @@ let el=document.getElementById("zm-bnav");if(!el){el=document.createElement("nav
 const role=app.user&&app.user.role;
 const pref=role==="medicalstore"?["ms_dashboard","ms_sale","ms_stock","ms_purchase"]:role==="lab"?["lab"]:role==="distributor"?["distributor"]:["dashboard","newvisit","patients","billing"];
 const short={newvisit:"Visit",ms_dashboard:"Home",ms_sale:"Sale",ms_stock:"Stock",ms_purchase:"Purchase",dashboard:"Home",patients:"Patients",billing:"Billing",lab:"Lab"};
-const items=NAV.filter(n=>pref.indexOf(n.key)>=0&&can(n.perm)).sort((a,b)=>pref.indexOf(a.key)-pref.indexOf(b.key)).slice(0,4);
+const items=NAV.filter(n=>pref.indexOf(n.key)>=0&&can(n.perm)&&subOK(n)).sort((a,b)=>pref.indexOf(a.key)-pref.indexOf(b.key)).slice(0,4);
 el.innerHTML=items.map(n=>'<button data-bn="'+n.key+'" class="'+(app.route===n.key?"on":"")+'"><span>'+n.icon+'</span><span>'+(short[n.key]||n.label)+'</span></button>').join("")+'<button data-bn="__more"><span>☰</span><span>Menu</span></button>';
 document.body.classList.add("has-bnav");
 el.querySelectorAll("[data-bn]").forEach(b=>b.onclick=()=>{if(b.dataset.bn==="__more"){document.getElementById("sidebar").classList.toggle("hidden-m");document.getElementById("backdrop").classList.toggle("show")}else go(b.dataset.bn)})}
@@ -1113,7 +1113,8 @@ async function removeRecord(store,key){await qDel(store,key);upsertLocal(store,{
 async function saveSettingsObj(obj){await qPut("settings",Object.assign({},obj,{key:"app"}));app.settings=Object.assign({},DEFAULT_SETTINGS,obj,{key:"app"})}
 /* ---- Per-module action permissions: Add / Edit / Delete (user.denied = ["edit:lab","delete:ultrasound"]) ---- */
 function curModule(){const r=app.route||"dashboard";const n=NAV.find(x=>x.key===r);return n?n.perm:r}
-function canAct(act,mod){const u=app.user;if(!u||u.role==="owner"||(u.role==="admin"&&!u.custom))return true;mod=mod||curModule();return (u.denied||[]).indexOf(act+":"+mod)<0}
+function subOK(n){const u=app.user;if(!n||!n.grp||!u||u.role==="owner"||(u.role==="admin"&&!u.custom))return true;return !Array.isArray(u.subAllow)||u.subAllow.indexOf(n.key)>=0}
+function canAct(act,mod){const u=app.user;if(!u||u.role==="owner"||(u.role==="admin"&&!u.custom))return true;const den=u.denied||[];if(mod)return den.indexOf(act+":"+mod)<0;mod=curModule();const n=NAV.find(x=>x.key===app.route);return den.indexOf(act+":"+mod)<0&&!(n&&n.grp&&den.indexOf(act+":"+n.key)>=0)}
 function btnAct(b){const attrs=Array.prototype.map.call(b.attributes,a=>a.name),vals=Array.prototype.map.call(b.attributes,a=>String(a.value)),txt=(b.textContent||"").trim();
 if(attrs.some(n=>/^data-[a-z-]*(del|delete|remove)/.test(n))||vals.some(v=>/^(del|delete|remove)$/i.test(v))||/🗑/.test(txt)||/^delete$/i.test(txt))return"delete";
 if(attrs.some(n=>/^data-[a-z-]*edit/.test(n))||vals.some(v=>/^edit$/i.test(v))||/^✏/.test(txt)||/^edit$/i.test(txt))return"edit";
@@ -1460,7 +1461,7 @@ let _clockTimer=null;
 function renderShell(){
 const s=app.settings;
 const navBtn=n=>'<button class="nav-item'+(app.route===n.key?" active":"")+'" data-nav="'+n.key+'"><span style="font-size:16px">'+n.icon+"</span><span>"+esc(n.label)+"</span></button>";
-const visNav=NAV.filter(n=>can(n.perm)),flatMs=!!(app.user&&app.user.role==="medicalstore");
+const visNav=NAV.filter(n=>can(n.perm)&&subOK(n)),flatMs=!!(app.user&&app.user.role==="medicalstore");
 const flatDist=!!(isDistAccount()||(app.user&&app.user.role==="distributor"));
 const GRPS={ms:{icon:"💊",label:"Medical Store",pre:"ms_",flat:flatMs},dist:{icon:"🚚",label:"Distributor",pre:"dist",flat:flatDist}};
 app.grpOpen=app.grpOpen||{};const grpDone={};
@@ -1514,6 +1515,7 @@ if(app.user&&app.user.role==="distributor"&&!/^dist/.test(route))route="dist_das
 if(isDistAccount()&&!can((NAV.find(n=>n.key===route)||{}).perm||"dashboard"))route="dist_dash";
 app.route=route;
 if(!can((NAV.find(n=>n.key===route)||{}).perm||"dashboard")&&route!=="dashboard"){route="dashboard";app.route=route}
+{const tn=NAV.find(n=>n.key===route);if(tn&&!subOK(tn)){const alt=NAV.find(n=>n.grp===tn.grp&&can(n.perm)&&subOK(n));route=alt?alt.key:"dashboard";app.route=route}}
 renderShell();
 const t=NAV.find(n=>n.key===route);
 $("#page-title").textContent=t?(t.grp==="ms"?"Medical Store • "+t.label:t.grp==="dist"?"Distributor • "+t.label:t.label):"Dashboard";
@@ -5472,15 +5474,26 @@ const ov=openModal(u.id?"Edit User — "+u.username:"Add New User",
 '<div><p style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--slate-600);margin-bottom:8px">Module Permissions</p><div id="um-perms"></div></div>',
 '<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="um-save">💾 SAVE USER</button>');
 let role=u.role,perms=(u.id===ADMIN_ID&&!u.custom?ALL_PERMS.slice():u.permissions.slice()),denied=(u.denied||[]).slice();
+let subAllow=Array.isArray(u.subAllow)?u.subAllow.slice():null;
+const ALLSUB=NAV.filter(n=>n.grp).map(n=>n.key);
+const subOn=k=>!subAllow||subAllow.indexOf(k)>=0;
+const SUBG=[["dist","distributor","🚚 Distributor ke andar kya kya de?"],["ms","inventory","💊 Medical Store ke andar kya kya de?"]];
+const actRow=(key,on)=>'<span class="uacts" style="display:flex;gap:8px;font-size:11px;'+(on?"":"opacity:.35;pointer-events:none")+'">'+[["add","➕ Add"],["edit","✏️ Edit"],["delete","🗑 Delete"]].map(a=>'<label style="display:flex;align-items:center;gap:3px;cursor:pointer"><input type="checkbox" data-act="'+a[0]+":"+key+'" '+(denied.indexOf(a[0]+":"+key)<0?"checked":"")+' style="width:14px;height:14px">'+a[1]+"</label>").join("")+"</span>";
+const subHTML=gs=>SUBG.filter(g=>gs.indexOf(g[0])>=0).map(g=>'<div data-subgrp="'+g[0]+'" data-subperm="'+g[1]+'" style="margin-top:12px;border:2px solid #7c3aed;border-radius:10px;padding:10px;'+(perms.indexOf(g[1])>=0?"":"display:none")+'"><b>'+g[2]+'</b><div style="font-size:12px;margin:4px 0 8px">Sirf tick wale hisse is user ko nazar aayenge. Har hisse ke saath ➕ Add / ✏️ Edit / 🗑 Delete alag band ya chalu kar sakte hain.</div>'+NAV.filter(n=>n.grp===g[0]).map(n=>'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;border:1px solid var(--slate-200);border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:13px"><label style="display:flex;gap:8px;align-items:center;cursor:pointer;flex:1;min-width:150px"><input type="checkbox" data-sub="'+n.key+'" '+(subOn(n.key)?"checked":"")+'><span>'+n.icon+" "+esc(n.label)+"</span></label>"+actRow(n.key,subOn(n.key))+"</div>").join("")+"</div>").join("");
+const wireActs=()=>$$("[data-act]",ov).forEach(cb=>cb.onchange=()=>{const k=cb.dataset.act;denied=denied.filter(x=>x!==k);if(!cb.checked)denied.push(k)});
+const wireSub=()=>$$("[data-sub]",ov).forEach(cb=>cb.onchange=()=>{if(!subAllow)subAllow=ALLSUB.slice();const k=cb.dataset.sub;subAllow=subAllow.filter(x=>x!==k);if(cb.checked)subAllow.push(k);const ua=cb.closest("div").querySelector(".uacts");if(ua){ua.style.opacity=cb.checked?"":".35";ua.style.pointerEvents=cb.checked?"":"none"}});
+const keepDen=()=>denied.filter(k=>{const m=k.split(":")[1],n=NAV.find(x=>x.key===m&&x.grp);return perms.indexOf(m)>=0||(n&&perms.indexOf(n.perm)>=0)});
+const subSave=()=>subAllow&&ALLSUB.every(k=>subAllow.indexOf(k)>=0)?null:subAllow;
 let setAllow=Array.isArray(u.setAllow)?u.setAllow.slice():((u.permissions||[]).indexOf("settings")>=0?allSetKeys():[]);
 const drawPerms=()=>{
 const box=$("#um-perms",ov);
-if(role==="medicalstore"){perms=MEDICAL_STORE_PERMS.slice();box.innerHTML='<p style="background:rgba(219,234,254,.65);border:1px solid #bfdbfe;border-radius:10px;padding:12px;font-size:13px;color:#1e40af">This account can access Medical Store only. All clinic modules, users and settings remain hidden.</p>';return}
-if(role==="distributor"){const del=perms.indexOf("delete")>=0;perms=del?["distributor","delete"]:["distributor"];box.innerHTML='<p style="background:rgba(219,234,254,.65);border:1px solid #bfdbfe;border-radius:10px;padding:12px;font-size:13px;color:#1e40af">Is account ko sirf Distributor Portal milega.</p><label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px"><input type="checkbox" id="um-dpdel" '+(del?"checked":"")+'> 🗑 Order / Store delete karne ki ijazat</label>';$("#um-dpdel",ov).onchange=e=>{perms=e.target.checked?["distributor","delete"]:["distributor"]};return}
-if(role==="lab"){perms=LAB_PERMS.slice();box.innerHTML='<p style="background:rgba(219,234,254,.65);border:1px solid #bfdbfe;border-radius:10px;padding:12px;font-size:13px;color:#1e40af">Is account ko sirf Lab module ka access milega (Lab work list, lab reports, test list). Baaki modules, users aur settings hidden rahenge.</p>';return}
+if(role==="medicalstore"){perms=MEDICAL_STORE_PERMS.slice();box.innerHTML='<p style="background:rgba(219,234,254,.65);border:1px solid #bfdbfe;border-radius:10px;padding:12px;font-size:13px;color:#1e40af">This account can access Medical Store only. All clinic modules, users and settings remain hidden.</p>'+subHTML(["ms"]);wireSub();wireActs();return}
+if(role==="distributor"){const del=perms.indexOf("delete")>=0;perms=del?["distributor","delete"]:["distributor"];box.innerHTML='<p style="background:rgba(219,234,254,.65);border:1px solid #bfdbfe;border-radius:10px;padding:12px;font-size:13px;color:#1e40af">Is account ko sirf Distributor Portal milega.</p><label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px"><input type="checkbox" id="um-dpdel" '+(del?"checked":"")+'> 🗑 Order / Store delete karne ki ijazat</label>'+subHTML(["dist"]);$("#um-dpdel",ov).onchange=e=>{perms=e.target.checked?["distributor","delete"]:["distributor"]};wireSub();wireActs();return}
+if(role==="lab"){perms=LAB_PERMS.slice();box.innerHTML='<p style="background:rgba(219,234,254,.65);border:1px solid #bfdbfe;border-radius:10px;padding:12px;font-size:13px;color:#1e40af">Is account ko sirf Lab module ka access milega (Lab work list, lab reports, test list). Baaki modules, users aur settings hidden rahenge.</p><div style="margin-top:10px;border:1px solid var(--slate-200);border-radius:8px;padding:9px 12px;font-size:13px;display:flex;flex-wrap:wrap;align-items:center;gap:8px"><b>🧪 Lab</b>'+actRow("lab",true)+'</div>';wireActs();return}
 if(role==="admin"&&u.id!==ADMIN_ID){box.innerHTML='<p style="background:var(--violet-bg);border:1px solid #ddd6fe;border-radius:8px;padding:12px;font-size:13px;color:#5b21b6">Administrators automatically have full access to every module including delete and backup.</p>';return}
 box.innerHTML='<div class="grid g2">'+ALL_PERMS.map(p=>
 '<label style="display:flex;align-items:center;gap:8px;border:1px solid var(--slate-200);border-radius:8px;padding:9px 12px;font-size:13px;cursor:pointer"><input type="checkbox" data-perm="'+p+'" '+(perms.indexOf(p)>=0?"checked":"")+' style="width:16px;height:16px"><span'+(p==="delete"?' style="font-weight:600;color:#be123c"':"")+">"+(PERM_LABELS[p]||p)+"</span>"+(["delete","users"].indexOf(p)<0?'<span class="uacts" style="margin-left:auto;display:flex;gap:8px;font-size:11px;'+(perms.indexOf(p)>=0?"":"opacity:.35;pointer-events:none")+'">'+[["add","➕ Add"],["edit","✏️ Edit"],["delete","🗑 Delete"]].map(a=>'<label style="display:flex;align-items:center;gap:3px;cursor:pointer"><input type="checkbox" data-act="'+a[0]+":"+p+'" '+(denied.indexOf(a[0]+":"+p)<0?"checked":"")+' style="width:14px;height:14px">'+a[1]+"</label>").join("")+"</span>":"")+"</label>").join("")+"</div><p style=\"font-size:11px;color:var(--slate-600);margin-top:8px\">Module ke saath ➕ Add / ✏️ Edit / 🗑 Delete alag alag de ya band kar sakte hain. Tick hataya to wo button us user ko nazar nahi aayega.</p>";
+box.insertAdjacentHTML("beforeend",subHTML(["dist","ms"]));wireSub();
 const items=SET_PARTS.map(p=>[p[0],p[1]]).concat(SLIP_KINDS.map(k=>["sl:"+k[0],k[1]]));
 const tick=x=>'<label style="display:flex;gap:8px;align-items:center;border:1px solid var(--slate-200);border-radius:8px;padding:8px 10px;font-size:13px;cursor:pointer"><input type="checkbox" data-setk="'+x[0]+'" '+(setAllow.indexOf(x[0])>=0?"checked":"")+'> '+x[1]+'</label>';
 box.insertAdjacentHTML("beforeend",'<div id="um-setbox" style="margin-top:12px;border:2px solid #2563eb;border-radius:10px;padding:10px;'+(perms.indexOf("settings")>=0?"":"display:none")+'"><b>⚙️ Settings ke andar kya kya de?</b><div style="font-size:12px;margin:4px 0 8px">Sirf tick wale hisse is user ko nazar aayenge.</div><div style="display:flex;gap:8px;margin-bottom:8px"><button type="button" class="btn btn-neutral sm" id="um-setall">Sab tick</button><button type="button" class="btn btn-neutral sm" id="um-setnone">Sab hatayein</button></div><div class="grid g2">'+items.slice(0,SET_PARTS.length).map(tick).join("")+'</div><div style="font-weight:700;margin:10px 0 6px">🖼 Har Slip ka Alag Logo &amp; Text</div><div class="grid g2">'+items.slice(SET_PARTS.length).map(tick).join("")+'</div></div>');
@@ -5491,13 +5504,13 @@ $("#um-setall",ov).onclick=()=>{ticks().forEach(c=>c.checked=true);read()};
 $("#um-setnone",ov).onclick=()=>{ticks().forEach(c=>c.checked=false);read()};
 $$("[data-act]",ov).forEach(cb=>cb.addEventListener("change",()=>{const k=cb.dataset.act;denied=denied.filter(x=>x!==k);if(!cb.checked)denied.push(k)}));
 $$("[data-perm]",ov).forEach(cb=>cb.addEventListener("change",()=>{
-const p=cb.dataset.perm;if(p==="settings")$("#um-setbox",ov).style.display=cb.checked?"":"none";if(cb.checked){if(perms.indexOf(p)<0)perms.push(p)}else perms=perms.filter(x=>x!==p);const ua=cb.closest("label").querySelector(".uacts");if(ua){ua.style.opacity=cb.checked?"":".35";ua.style.pointerEvents=cb.checked?"":"none"}}));
+const p=cb.dataset.perm;if(p==="settings")$("#um-setbox",ov).style.display=cb.checked?"":"none";$$("[data-subperm]",ov).forEach(sb=>{if(sb.dataset.subperm===p)sb.style.display=cb.checked?"":"none"});if(cb.checked){if(perms.indexOf(p)<0)perms.push(p)}else perms=perms.filter(x=>x!==p);const ua=cb.closest("label").querySelector(".uacts");if(ua){ua.style.opacity=cb.checked?"":".35";ua.style.pointerEvents=cb.checked?"":"none"}}));
 };
 $("#um-role",ov).addEventListener("change",e=>{role=e.target.value;
 perms=role==="admin"?ALL_PERMS.slice():role==="doctor"?DOCTOR_PERMS.slice():role==="medicalstore"?MEDICAL_STORE_PERMS.slice():role==="lab"?LAB_PERMS.slice():role==="distributor"?["distributor"]:RECEPTION_PERMS.slice();drawPerms()});
 ov.querySelector("[data-close]").onclick=()=>ov.remove();
 ov.querySelector("#um-save").onclick=async()=>{
-if(u.id===ADMIN_ID){const ao=Object.assign({},u,{permissions:perms.slice(),denied:denied.filter(k=>perms.indexOf(k.split(":")[1])>=0),custom:true,setAllow:setAllow.slice(),fullName:$("#um-name",ov).value.trim()||u.fullName});await qPut("users",ao);await audit(app.user.username,"UPDATE","users",ao.id,u.username+" (admin permissions)");await loadData();toast("Administrator access updated");ov.remove();pageUsers();return}
+if(u.id===ADMIN_ID){const ao=Object.assign({},u,{permissions:perms.slice(),denied:keepDen(),subAllow:subSave(),custom:true,setAllow:setAllow.slice(),fullName:$("#um-name",ov).value.trim()||u.fullName});await qPut("users",ao);await audit(app.user.username,"UPDATE","users",ao.id,u.username+" (admin permissions)");await loadData();toast("Administrator access updated");ov.remove();pageUsers();return}
 const un=$("#um-user",ov).value.trim(),pw=$("#um-pass",ov).value.trim();
 if(un.toLowerCase()===ADMIN_USER.toLowerCase()){toast("That username is reserved for the fixed administrator account","error");return}
 if(!un){toast("Username is required","error");return}
@@ -5505,7 +5518,7 @@ if(!pw&&!u.id){toast("Password is required","error");return}
 if(pw&&pw.length<6){toast("Password kam az kam 6 harf ka rakhein","error");return}
 if(app.users.some(x=>x.username.toLowerCase()===un.toLowerCase()&&x.id!==u.id)){toast("That username already exists","error");return}
 const obj={id:u.id||id("usr"),username:un,password:pw,fullName:$("#um-name",ov).value.trim()||un,role:role,
-denied:(role==="admin"?[]:denied.filter(k=>perms.indexOf(k.split(":")[1])>=0)),permissions:role==="admin"?ALL_PERMS.slice():role==="medicalstore"?MEDICAL_STORE_PERMS.slice():role==="lab"?LAB_PERMS.slice():perms,active:u.active!==undefined?u.active:true,createdAt:u.createdAt||new Date().toISOString()};
+denied:(role==="admin"?[]:keepDen()),subAllow:(role==="admin"?null:subSave()),permissions:role==="admin"?ALL_PERMS.slice():role==="medicalstore"?MEDICAL_STORE_PERMS.slice():role==="lab"?LAB_PERMS.slice():perms,active:u.active!==undefined?u.active:true,createdAt:u.createdAt||new Date().toISOString()};
 if(role!=="admin"&&perms.indexOf("settings")>=0)obj.setAllow=setAllow.slice();
 await qPut("users",obj);await audit(app.user.username,u.id?"UPDATE":"CREATE","users",obj.id,un+" ("+role+")");
 await loadData();toast(u.id?"User updated":"User created");ov.remove();pageUsers();
