@@ -667,7 +667,52 @@ const NAV=[
 {key:"users",label:"Users",icon:"🔐",perm:"users"},
 {key:"settings",label:"Settings",icon:"⚙️",perm:"settings"},
 {key:"staff",label:"Staff & Roster",icon:"🧑‍💼",perm:"staff"},
-{key:"backup",label:"Backup & Restore",icon:"💾",perm:"backup"}];
+{key:"backup",label:"Backup & Restore",icon:"💾",perm:"backup"},
+{key:"trash",label:"Recycle Bin",icon:"🗑️",perm:"delete"}];
+
+
+/* ===== LANGUAGE: dropdown se poori app ki zaban (English / اردو). Naye alfaz neeche ZM_DICT mein add hote hain ===== */
+const ZM_LANGS=[["en","English"],["ur","اردو (Urdu)"]];
+const ZM_DICT={ur:{"dashboard":"ڈیش بورڈ","new visit / patient":"نیا وزٹ / مریض","new visit":"نیا وزٹ","patients":"مریض","patient":"مریض","patient history / emr":"مریض کی ہسٹری / EMR","emr":"مریض ریکارڈ","doctors":"ڈاکٹرز","doctor":"ڈاکٹر","lab / tests":"لیب / ٹیسٹ","lab":"لیب","ultrasound":"الٹراساؤنڈ","injections / drips":"انجکشن / ڈرپس","billing / charges":"بلنگ / چارجز","billing":"بلنگ","delivery / maternity":"ڈیلیوری / زچگی","mlc / medico-legal":"ایم ایل سی / میڈیکو لیگل","distributor dashboard":"ڈسٹری بیوٹر ڈیش بورڈ","distributor":"ڈسٹری بیوٹر","new order":"نیا آرڈر","medical stores / orders":"میڈیکل اسٹورز / آرڈرز","companies":"کمپنیاں","company":"کمپنی","products / stock":"پروڈکٹس / اسٹاک","purchases":"خریداری","purchase":"خریداری","recovery":"وصولی","distribution reports":"ڈسٹری بیوشن رپورٹس","medical store":"میڈیکل اسٹور","stock":"اسٹاک","new sale / bill":"نئی سیل / بل","customers":"گاہک","customer":"گاہک","reports":"رپورٹس","report":"رپورٹ","expenses":"اخراجات","ai agent":"اے آئی ایجنٹ","users":"صارفین","settings":"سیٹنگز","staff & roster":"اسٹاف اور روسٹر","staff":"اسٹاف","backup & restore":"بیک اپ اور ریسٹور","backup":"بیک اپ","recycle bin":"ری سائیکل بن","menu":"مینو","home":"ہوم","visit":"وزٹ","cancel":"منسوخ","close":"بند کریں","save":"محفوظ کریں","delete":"حذف کریں","edit":"ترمیم","add":"شامل کریں","print":"پرنٹ","search":"تلاش","status":"اسٹیٹس","date":"تاریخ","time":"وقت","date / time":"تاریخ / وقت","actions":"اعمال","action":"عمل","due":"بقایا","amount":"رقم","total":"کل","mobile":"موبائل","medicine":"دوا","paid":"ادا شدہ","category":"زمرہ","token":"ٹوکن","rate":"ریٹ","patient name":"مریض کا نام","gender":"جنس","qty":"مقدار","name":"نام","unit":"یونٹ","type":"قسم","age":"عمر","address":"پتہ","description":"تفصیل","expiry":"ایکسپائری","left":"باقی","username":"یوزر نیم","password":"پاسورڈ","shift":"شفٹ","payment method":"ادائیگی کا طریقہ","discount":"رعایت","notes":"نوٹس","received":"وصول شدہ","active":"فعال","inactive":"غیر فعال","details":"تفصیلات","history":"ہسٹری","view":"دیکھیں","default":"ڈیفالٹ","message":"پیغام","cancelled":"منسوخ شدہ","diagnosis":"تشخیص","prescription":"نسخہ","opd fee":"او پی ڈی فیس","amount received":"وصول شدہ رقم","clear":"صاف کریں","total bill":"کل بل","age / gender":"عمر / جنس","last visit":"آخری وزٹ","export csv":"CSV ایکسپورٹ","csv":"CSV","blood group":"بلڈ گروپ","all":"سب","specialization":"مہارت","duty shift":"ڈیوٹی شفٹ","full day":"پورا دن","new report":"نئی رپورٹ","price":"قیمت","result":"نتیجہ","laboratory report":"لیبارٹری رپورٹ","parameter":"پیرامیٹر","normal range":"نارمل رینج","paid to":"ادا کیا گیا","recent bills":"حالیہ بلز","bill no.":"بل نمبر","all categories":"تمام زمرے","outstanding":"بقایا رقم","customer name":"گاہک کا نام","supplier":"سپلائر","designation":"عہدہ","phone":"فون","monthly salary":"ماہانہ تنخواہ","role":"کردار","loading…":"لوڈ ہو رہا ہے…","sign in with your username and password.":"اپنے یوزر نیم اور پاسورڈ سے لاگ اِن کریں۔","login as":"بطور لاگ اِن","admin":"ایڈمن","receptionist":"ریسپشنسٹ","sign in":"لاگ اِن","staff login":"اسٹاف لاگ اِن","clinic id":"کلینک آئی ڈی","server records":"سرور ریکارڈز","online":"آن لائن","offline":"آف لائن","backup now":"ابھی بیک اپ لیں","welcome back 👋":"خوش آمدید 👋","new patient / visit":"نیا مریض / وزٹ","collection — last 7 days":"وصولی — پچھلے 7 دن","income split":"آمدنی کی تقسیم","last 7 days":"پچھلے 7 دن","patient visits":"مریضوں کے وزٹ","all doctors":"تمام ڈاکٹرز","today only":"صرف آج","all dates":"تمام تاریخیں","reset filters":"فلٹر ری سیٹ","payment":"ادائیگی","recent patients":"حالیہ مریض","no visits yet":"ابھی کوئی وزٹ نہیں","counter user":"کاؤنٹر یوزر","mobile number":"موبائل نمبر","referred by":"ریفر کنندہ","select opd doctor":"او پی ڈی ڈاکٹر منتخب کریں","add lab tests / ultrasound":"لیب ٹیسٹ / الٹراساؤنڈ شامل کریں","add charge":"چارج شامل کریں","remarks / notes":"ریمارکس / نوٹس","bill / charges":"بل / چارجز","auto-calculated":"خودکار حساب","remaining / due":"باقی / بقایا","full payment":"مکمل ادائیگی","no payment":"کوئی ادائیگی نہیں","save visit":"وزٹ محفوظ کریں","save & print slip":"محفوظ کریں اور پرچی پرنٹ کریں","print slip":"پرچی پرنٹ کریں","print lab slip":"لیب پرچی پرنٹ کریں","live slip preview":"پرچی کا پیش منظر","no patients found":"کوئی مریض نہیں ملا","no records found":"کوئی ریکارڈ نہیں ملا","patient directory":"مریضوں کی فہرست","print list":"فہرست پرنٹ کریں","all genders":"تمام جنس","male":"مرد","female":"عورت","other":"دیگر","visits":"وزٹس","total billed":"کل بل شدہ","save changes":"تبدیلیاں محفوظ کریں","patient card":"مریض کارڈ","visit history / emr":"وزٹ ہسٹری / EMR","print history":"ہسٹری پرنٹ کریں","charges":"چارجز","slip":"پرچی","no visits found":"کوئی وزٹ نہیں ملا","save notes":"نوٹس محفوظ کریں","find patient":"مریض تلاش کریں","load record":"ریکارڈ لوڈ کریں","browse list":"فہرست دیکھیں","provisional":"عبوری","final":"حتمی","reset":"ری سیٹ","new mlc":"نیا ایم ایل سی","police station / fir":"تھانہ / ایف آئی آر","injuries":"زخم","admitted":"داخل","discharged":"ڈسچارج","new delivery case":"نیا ڈیلیوری کیس","mother":"ماں","admit":"داخلہ","balance":"بیلنس","bill":"بل","baby":"بچہ","weight":"وزن","cashier":"کیشیئر","disabled":"غیر فعال","no doctors":"کوئی ڈاکٹر نہیں","doctor management":"ڈاکٹر مینجمنٹ","add doctor":"ڈاکٹر شامل کریں","collection":"وصولی","commission":"کمیشن","doctor name":"ڈاکٹر کا نام","qualification":"قابلیت","consultation / opd fee":"کنسلٹیشن / او پی ڈی فیس","save doctor":"ڈاکٹر محفوظ کریں","pending":"زیر التوا","reported":"رپورٹ شدہ","remarks":"ریمارکس","report type":"رپورٹ کی قسم","ultrasound reports":"الٹراساؤنڈ رپورٹس","lab reports":"لیب رپورٹس","add test":"ٹیسٹ شامل کریں","test":"ٹیسٹ","tests":"ٹیسٹس","sync now":"ابھی سنک کریں","discard":"رد کریں","server:":"سرور:","cancel order":"آرڈر منسوخ کریں","add new":"نیا شامل کریں","products":"پروڈکٹس","product name":"پروڈکٹ کا نام","product":"پروڈکٹ","purchase rate":"خرید ریٹ","sale rate":"فروخت ریٹ","opening stock":"ابتدائی اسٹاک","low stock alert":"کم اسٹاک الرٹ","quick actions":"فوری اعمال","attention":"توجہ","medical stores":"میڈیکل اسٹورز","pending recovery":"زیر التوا وصولی","order total":"آرڈر کا کل","items":"آئٹمز","item":"آئٹم","add item":"آئٹم شامل کریں","review":"جائزہ","next":"اگلا","back":"واپس","confirm":"تصدیق کریں","delivered":"ڈیلیور شدہ","order":"آرڈر","orders":"آرڈرز","store":"اسٹور","area":"علاقہ","ledger":"لیجر","slip view":"پرچی دیکھیں","thermal":"تھرمل","whatsapp":"واٹس ایپ","language":"زبان","logout":"لاگ آؤٹ","refresh data":"ڈیٹا ریفریش","users & permissions":"صارفین اور اجازتیں","add new user":"نیا صارف شامل کریں","edit user":"صارف میں ترمیم","module permissions":"ماڈیول کی اجازتیں","save user":"صارف محفوظ کریں","full name":"پورا نام","clinic information":"کلینک کی معلومات","theme & colors":"تھیم اور رنگ","save settings":"سیٹنگز محفوظ کریں","restore":"واپس لائیں","delete forever":"ہمیشہ کے لیے حذف","empty bin":"بن خالی کریں","deleted":"حذف شدہ","deleted by":"حذف کنندہ","deleted on":"حذف کی تاریخ","record":"ریکارڈ"}};
+let ZM_LANG="en";try{ZM_LANG=localStorage.getItem("zm_lang")||"en"}catch(e){}
+if(!ZM_DICT[ZM_LANG])ZM_LANG="en";
+const zmNorm=t=>String(t).toLowerCase().replace(/\s+/g," ").trim();
+function zmTr(raw){const d=ZM_DICT[ZM_LANG];if(!d)return null;const t=raw.trim();if(!t||t.length>80)return null;
+const k=d[zmNorm(t)];if(k!==undefined)return raw.replace(t,k);
+const m=raw.match(/^([^A-Za-z0-9]*)([\s\S]*?)([\s:*]*)$/);if(!m||!m[2])return null;const c=d[zmNorm(m[2])];return c===undefined?null:m[1]+c+m[3]}
+function zmOrigText(el){let o="";const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n;while((n=w.nextNode()))o+=(n.__zo!==undefined?n.__zo:n.nodeValue);return o}
+const ZM_SKIP={SCRIPT:1,STYLE:1,TEXTAREA:1,CODE:1,NOSCRIPT:1};
+function zmWalk(root){if(ZM_LANG==="en"||!root)return;
+if(root.nodeType===3){zmText(root);return}
+if(root.nodeType!==1||ZM_SKIP[root.tagName])return;
+const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;const L=[];while((n=w.nextNode()))L.push(n);L.forEach(zmText);
+const els=root.querySelectorAll?root.querySelectorAll("[placeholder],[title]"):[];
+[root].concat(Array.prototype.slice.call(els)).forEach(e=>{["placeholder","title"].forEach(a=>{if(e.getAttribute&&e.getAttribute(a)){const r=zmTr(e.getAttribute(a));if(r!==null)e.setAttribute(a,r)}})})}
+function zmText(n){const p=n.parentNode;if(!p||ZM_SKIP[p.tagName]||(p.closest&&p.closest("[data-notr]")))return;const o=n.__zo!==undefined?n.__zo:n.nodeValue;const r=zmTr(o);
+if(r!==null&&r!==n.nodeValue){if(p.tagName==="OPTION"&&!p.hasAttribute("value"))p.setAttribute("value",String(o).trim());n.__zo=o;n.nodeValue=r}}
+let _zmObs=null;
+function zmStart(){document.documentElement.setAttribute("lang",ZM_LANG);document.body&&document.body.setAttribute("data-lang",ZM_LANG);
+if(ZM_LANG==="en"||!document.body)return;
+zmWalk(document.body);
+if(!_zmObs){_zmObs=new MutationObserver(ms=>{ms.forEach(m=>m.addedNodes.forEach(zmWalk))});_zmObs.observe(document.body,{childList:true,subtree:true})}}
+function zmLangSelect(id){return '<select class="inp" id="'+id+'" style="width:auto;padding:6px 8px;font-size:13px" data-notr="1" title="Language / زبان">'+ZM_LANGS.map(l=>'<option value="'+l[0]+'"'+(l[0]===ZM_LANG?" selected":"")+">"+l[1]+"</option>").join("")+"</select>"}
+document.addEventListener("change",e=>{const t=e.target;if(!t||(t.id!=="zm-lang"&&t.id!=="zm-lang-l"))return;
+try{localStorage.setItem("zm_lang",t.value)}catch(x){}
+if(app&&app.user){ZM_LANG=t.value;if(!_zmObs&&ZM_LANG!=="en")zmStart();document.body.setAttribute("data-lang",ZM_LANG);document.documentElement.setAttribute("lang",ZM_LANG);go(app.route)}else location.reload()});
+(function(){const st=document.createElement("style");st.textContent='body[data-lang="ur"]{font-family:"Noto Naskh Arabic","Geeza Pro","Segoe UI",Tahoma,system-ui,sans-serif}body[data-lang="ur"] .nav-item span,body[data-lang="ur"] .btn{line-height:1.5}';document.head.appendChild(st)})();
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",zmStart);else zmStart();
+/* ===== THEME: rang badalna (Settings > Theme & Colors). Sab rang --blue-* variables se chalte hain ===== */
+const ZM_THEMES=[{id:"blue",n:"Blue (Default)",c:"#1d4ed8"},{id:"emerald",n:"Green",c:"#059669"},{id:"teal",n:"Teal",c:"#0d9488"},{id:"purple",n:"Purple",c:"#7c3aed"},{id:"rose",n:"Rose",c:"#e11d48"},{id:"orange",n:"Orange",c:"#ea580c"},{id:"slate",n:"Graphite",c:"#334155"},{id:"vip",n:"👑 VIP Gold",c:"#c9971c",vip:true}];
+function zmHsl(hex){let h=String(hex||"").replace("#","");if(h.length===3)h=h.split("").map(x=>x+x).join("");if(!/^[0-9a-f]{6}$/i.test(h))return null;const r=parseInt(h.slice(0,2),16)/255,g=parseInt(h.slice(2,4),16)/255,b=parseInt(h.slice(4,6),16)/255,mx=Math.max(r,g,b),mn=Math.min(r,g,b),l=(mx+mn)/2;let hh=0,ss=0;if(mx!==mn){const d=mx-mn;ss=l>.5?d/(2-mx-mn):d/(mx+mn);hh=mx===r?(g-b)/d+(g<b?6:0):mx===g?(b-r)/d+2:(r-g)/d+4;hh*=60}return[hh,ss*100,l*100]}
+function zmThemeCSS(t){if(!t||!t.id||t.id==="blue")return "";
+let v;
+if(t.id==="vip"){v={900:"#1c1503",800:"#3d2e07",700:"#a47a12",600:"#c9971c",500:"#e0b13a",200:"#f3e2a6",100:"#faf0c8",50:"#fffbea",deep:"#0b0802"}}
+else{const c=zmHsl(t.color||(ZM_THEMES.find(x=>x.id===t.id)||{}).c);if(!c)return "";const h=Math.round(c[0]),sa=Math.max(35,Math.min(c[1],75)),f=(l,k)=>"hsl("+h+","+Math.round(sa*(k||1))+"%,"+l+"%)";v={900:f(20),800:f(27),700:f(35),600:f(44),500:f(54),200:f(82,.6),100:f(91,.55),50:f(96,.5),deep:f(12)}}
+let css=":root{--blue-900:"+v[900]+";--blue-800:"+v[800]+";--blue-700:"+v[700]+";--blue-600:"+v[600]+";--blue-500:"+v[500]+";--blue-200:"+v[200]+";--blue-100:"+v[100]+";--blue-50:"+v[50]+"}.sidebar{background:linear-gradient(to bottom,var(--blue-900),"+v.deep+")}";
+if(t.id==="vip")css+=".sb-name{color:#f3d27a}.topbar{border-bottom:2px solid #c9971c}.btn-primary{background:linear-gradient(135deg,#d6a52a,#a47a12);border-color:#a47a12}.nav-item.active{background:#fff3cf;color:#3d2e07}";
+return css+"/*"+v[700]+"*/"}
+function zmApplyTheme(t){try{let st=document.getElementById("zm-theme");if(!st){st=document.createElement("style");st.id="zm-theme";document.head.appendChild(st)}const css=zmThemeCSS(t);st.textContent=css;const m=document.querySelector('meta[name="theme-color"]');if(m){const mm=css.match(/--blue-900:([^;]+);/);m.setAttribute("content",mm&&mm[1].charAt(0)==="#"?mm[1]:"#1e3a8a")}}catch(e){}}
+try{zmApplyTheme(JSON.parse(localStorage.getItem("zm_theme")||"null"))}catch(e){}
 const DEFAULT_SETTINGS={key:"app",tokenMode:"continuous",clinicName:"ZainMed Clinic",tagline:"General Practice • Laboratory • Ultrasound",
 address:"",phone:"",phone2:"",email:"",
 timing:"Open 24/7",logoDataUrl:"",slipTitle:"",footerText:"Thank you for visiting us.",
@@ -1016,9 +1061,16 @@ await cPut(store,obj);await obAdd({op:"put",store:store,obj:obj});flushSoon();re
 async function qBulk(store,arr){if(!arr||!arr.length)return {saved:0};
 if(!OB.length&&netOK()){try{const r=await api("POST","/api/"+store+"/bulk",arr,{timeout:90000});await cPutMany(store,arr);return r}catch(e){if(!e.net)throw e}}
 await cPutMany(store,arr);await obAdd({op:"bulk",store:store,arr:arr});flushSoon();return {saved:arr.length}}
-async function qDel(store,key){
+async function _qDelRaw(store,key){
 if(!OB.length&&netOK()){try{const r=await api("DELETE","/api/"+store+"/"+encodeURIComponent(key));await cDel(store,key);return r}catch(e){if(!e.net)throw e}}
 await cDel(store,key);await obAdd({op:"del",store:store,key:String(key)});flushSoon();return {deleted:true}}
+/* Recycle Bin: delete se pehle record "trash" store mein chala jata hai (wahan se wapis aa sakta hai) */
+const TRASHABLE=new Set(["patients","visits","doctors","tests","payments","expenses","appointments","leads","inventory","staff","attendance","usreports","labreports","diststores","distorders","distledger","distmaster"]);
+async function qDel(store,key){
+if(TRASHABLE.has(store)){try{const rec=await qGet(store,key);
+if(rec&&!(store==="inventory"&&rec.billNo)){   /* sale bill delete par stock wapis hota hai, isliye wo bin mein nahi jata */
+await qPut("trash",{id:"tr_"+Date.now().toString(36)+Math.random().toString(36).slice(2,6),store:store,key:String(key),data:rec,label:String(rec.name||rec.patientName||rec.orderNo||rec.storeName||rec.billNo||rec.description||rec.title||rec.mlcNo||key),deletedAt:new Date().toISOString(),deletedBy:(app.user&&app.user.username)||""})}}catch(e){console.error("trash",e)}}
+return _qDelRaw(store,key)}
 async function qClear(store){await flushOutbox();const r=await api("DELETE","/api/"+store,undefined,{timeout:60000});await cReplace(store,[],Date.now()+1);return r}
 /* ---- MR / token numbers: offline mein local counter, online aate hi server counter ko aage badha diya jata hai ---- */
 async function nextSeq(key,start){
@@ -1115,7 +1167,7 @@ async function saveSettingsObj(obj){await qPut("settings",Object.assign({},obj,{
 function curModule(){const r=app.route||"dashboard";const n=NAV.find(x=>x.key===r);return n?n.perm:r}
 function subOK(n){const u=app.user;if(!n||!n.grp||!u||u.role==="owner"||(u.role==="admin"&&!u.custom))return true;return !Array.isArray(u.subAllow)||u.subAllow.indexOf(n.key)>=0}
 function canAct(act,mod){const u=app.user;if(!u||u.role==="owner"||(u.role==="admin"&&!u.custom))return true;const den=u.denied||[];if(mod)return den.indexOf(act+":"+mod)<0;mod=curModule();const n=NAV.find(x=>x.key===app.route);return den.indexOf(act+":"+mod)<0&&!(n&&n.grp&&den.indexOf(act+":"+n.key)>=0)}
-function btnAct(b){const attrs=Array.prototype.map.call(b.attributes,a=>a.name),vals=Array.prototype.map.call(b.attributes,a=>String(a.value)),txt=(b.textContent||"").trim();
+function btnAct(b){const attrs=Array.prototype.map.call(b.attributes,a=>a.name),vals=Array.prototype.map.call(b.attributes,a=>String(a.value)),txt=zmOrigText(b).trim();
 if(attrs.some(n=>/^data-[a-z-]*(del|delete|remove)/.test(n))||vals.some(v=>/^(del|delete|remove)$/i.test(v))||/🗑/.test(txt)||/^delete$/i.test(txt))return"delete";
 if(attrs.some(n=>/^data-[a-z-]*edit/.test(n))||vals.some(v=>/^edit$/i.test(v))||/^✏/.test(txt)||/^edit$/i.test(txt))return"edit";
 if(/^[＋➕]/.test(txt)||/^\+\s/.test(txt)||/-(add|new)$/.test(b.id||""))return"add";
@@ -1421,7 +1473,7 @@ mount('<div class="login-wrap"><div class="login-card">'+
 '<div class="login-right"><div style="margin-bottom:20px" class="mob-brand"><h1 class="lg-cname" style="font-size:20px;font-weight:800">'+esc(cname)+"</h1>"+
 '<p class="lg-caddr" style="font-size:11px;color:var(--slate-500)">'+esc(caddr)+"</p></div>"+
 '<h2 style="font-size:24px;font-weight:800">'+loginTitle+'</h2><p style="font-size:13px;color:var(--slate-500);margin:6px 0 20px">Sign in with your username and password.</p>'+
-'<form id="login-form">'+clinicField+'<div class="field"><label>Login As</label><select class="inp" id="lg-role"><option value="admin">Admin</option><option value="reception">Receptionist</option><option value="doctor">Doctor</option><option value="medicalstore">Medical Store</option><option value="lab">Lab</option><option value="distributor">Distributor</option></select></div><div class="field"><label>Username <span class="req">*</span></label><input class="inp" id="lg-user" required autocomplete="username"></div>'+
+'<form id="login-form">'+clinicField+'<div class="field"><label>Language / زبان</label>'+zmLangSelect("zm-lang-l")+'</div><div class="field"><label>Login As</label><select class="inp" id="lg-role"><option value="admin">Admin</option><option value="reception">Receptionist</option><option value="doctor">Doctor</option><option value="medicalstore">Medical Store</option><option value="lab">Lab</option><option value="distributor">Distributor</option></select></div><div class="field"><label>Username <span class="req">*</span></label><input class="inp" id="lg-user" required autocomplete="username"></div>'+
 '<div class="field"><label>Password <span class="req">*</span></label><input class="inp" type="password" id="lg-pass" placeholder="••••••••" required></div>'+
 '<div id="lg-err" style="display:none;background:var(--red-bg);border:1px solid var(--red-bd);color:#9f1239;border-radius:8px;padding:9px 12px;font-size:13px;font-weight:600;margin-bottom:12px"></div>'+
 '<button class="btn btn-primary lg block" id="lg-btn">SIGN IN</button></form>'+
@@ -1459,7 +1511,7 @@ go("dashboard");
 /* ---------------- SHELL ---------------- */
 let _clockTimer=null;
 function renderShell(){
-const s=app.settings;
+const s=app.settings;try{if(s.theme){zmApplyTheme(s.theme);localStorage.setItem("zm_theme",JSON.stringify(s.theme))}}catch(e){}
 const navBtn=n=>'<button class="nav-item'+(app.route===n.key?" active":"")+'" data-nav="'+n.key+'"><span style="font-size:16px">'+n.icon+"</span><span>"+esc(n.label)+"</span></button>";
 const visNav=NAV.filter(n=>can(n.perm)&&subOK(n)),flatMs=!!(app.user&&app.user.role==="medicalstore");
 const flatDist=!!(isDistAccount()||(app.user&&app.user.role==="distributor"));
@@ -1480,7 +1532,7 @@ mount('<aside class="sidebar hidden-m" id="sidebar">'+
 '<div class="main-wrap">'+
 '<header class="topbar"><button class="hamburger" id="hbtn">☰</button>'+
 '<div style="min-width:0;flex:1"><h1 id="page-title">Dashboard</h1><p class="sub">'+esc(s.clinicName)+" • "+esc(s.address)+"</p></div>"+
-'<button class="net-pill on" id="net-pill" title="Sync status">● Online</button><div class="clock" id="clock"></div>'+(can("agent")?'<button class="btn btn-primary sm" id="ai-top" style="white-space:nowrap">🤖 AI Agent</button>':"")+
+zmLangSelect("zm-lang")+'<button class="net-pill on" id="net-pill" title="Sync status">● Online</button><div class="clock" id="clock"></div>'+(can("agent")?'<button class="btn btn-primary sm" id="ai-top" style="white-space:nowrap">🤖 AI Agent</button>':"")+
 '<div class="user-chip">'+esc(app.user.fullName)+"<small>"+esc(app.user.role)+"</small></div>"+
 '<button class="icon-btn" id="refresh-btn" title="Refresh data" style="font-size:18px">🔄</button><button class="icon-btn" id="logout-btn" title="Logout">⏻</button></header>'+
 '<div id="banner-slot"></div><main class="content" id="page"></main>'+
@@ -1521,7 +1573,7 @@ const t=NAV.find(n=>n.key===route);
 $("#page-title").textContent=t?(t.grp==="ms"?"Medical Store • "+t.label:t.grp==="dist"?"Distributor • "+t.label:t.label):"Dashboard";
 const PAGES={dashboard:pageDashboard,newvisit:pageNewVisit,patients:pagePatients,emr:pageEMR,doctors:pageDoctors,
 lab:()=>pageTestModule("lab"),ultrasound:()=>pageTestModule("ultrasound"),injection:()=>pageTestModule("injection"),billing:pageBilling,delivery:pageDelivery,mlc:pageMLC,distributor:()=>pageDistributor(),dist_order:()=>pageDistributor("book"),dist_dash:()=>dmsPage("dash"),dist_companies:()=>dmsPage("companies"),dist_products:()=>dmsPage("products"),dist_purchase:()=>dmsPage("purchase"),dist_recovery:()=>dmsPage("recovery"),dist_reports:()=>dmsPage("reports"),ms_dashboard:()=>{app.msTab="dashboard";pageMedicalStore()},ms_stock:()=>{app.msTab="stock";pageMedicalStore()},ms_purchase:()=>{app.msTab="purchase";pageMedicalStore()},ms_sale:()=>{app.msTab="sale";pageMedicalStore()},ms_customers:()=>{app.msTab="customers";pageMedicalStore()},ms_reports:()=>{app.msTab="reports";pageMedicalStore()},expenses:pageExpenses,
-reports:pageReports,agent:pageAgent,staff:pageStaff,users:pageUsers,settings:pageSettings,backup:pageBackup};
+reports:pageReports,agent:pageAgent,staff:pageStaff,users:pageUsers,settings:pageSettings,backup:pageBackup,trash:pageTrash};
 (PAGES[route]||pageDashboard)();
 showBanner();
 window.scrollTo(0,0);
@@ -5419,6 +5471,7 @@ const SET_PARTS=[["clinic","🏥 Clinic Information",["clinicName","tagline","ad
 ["print","🖨 Logo & Print Settings",["logoDataUrl","printSize","defaultOpdFee","patientIdPrefix","slipFontSize","reportFontSize","logoSize","usThermalSize","dutyStaffName","showMrOnSlip","backupReminderDays"]],
 ["bg","🖼 Background / Sidebar Picture",["bgImage","bgDim","sbImage","sbDim"]],
 ["ms","🏪 Medical Store Slip",["msName","msAddress","msPhone","msFooter"]],
+["theme","🎨 Theme & Colors",["theme"]],
 ["dev","🧾 Developer Footer",["devFooter"]],
 ["token","🎟 Token Number Settings",["tokenMode"]],
 ["lists","📋 Counter Lists",["shifts","paymentMethods","expenseCategories"]]];
@@ -5431,7 +5484,7 @@ SET_PARTS.forEach(p=>{if(!setOK(p[0]))p[2].forEach(k=>keep(obj,cur,k))});
 const sl=Object.assign({},obj.slipLogos);SLIP_KINDS.forEach(k=>{if(!setOK("sl:"+k[0]))keep(sl,cur.slipLogos,k[0])});obj.slipLogos=sl;return obj}
 function applySettingsAccess(){
 const hide=e=>{if(e)e.style.display="none"};
-const marks={clinic:"#st-name",print:"#st-size",bg:"#bg-rm",ms:"#st-msname",dev:"#st-dev",token:"#st-tokmode",lists:"#st-shifts"};
+const marks={clinic:"#st-name",print:"#st-size",bg:"#bg-rm",ms:"#st-msname",theme:"#th-box",dev:"#st-dev",token:"#st-tokmode",lists:"#st-shifts"};
 SET_PARTS.forEach(p=>{if(!setOK(p[0])){const e=document.querySelector("#page "+marks[p[0]]);hide(e&&e.closest(".card"))}});
 let any=false,box=null;SLIP_KINDS.forEach(k=>{const e=document.getElementById("sl-prev-"+k[0]);if(!e)return;box=e.closest(".card");if(setOK("sl:"+k[0]))any=true;else hide(e.closest(".sl-box"))});
 if(!any)hide(box);
@@ -5572,7 +5625,14 @@ slipLogoCardHTML(s)+bgCardHTML(s)+'<div class="card" style="grid-column:span 2">
 '<div class="field"><label>Shifts</label><textarea class="inp" id="st-shifts">'+esc(s.shifts.join("\n"))+'</textarea><p class="hint">e.g. Morning / Evening / Night</p></div>'+
 '<div class="field"><label>Payment Methods</label><textarea class="inp" id="st-pays">'+esc(s.paymentMethods.join("\n"))+'</textarea><p class="hint">e.g. Cash, Card, Easypaisa…</p></div>'+
 '<div class="field"><label>Expense Categories</label><textarea class="inp" id="st-excats">'+esc(s.expenseCategories.join("\n"))+"</textarea><p class=\"hint\">Used in the Expenses module</p></div></div></div></div>"+
+'<div class="card" style="margin-top:16px"><div class="card-h"><h2>🎨 Theme &amp; Colors</h2><div class="sub">Poori app ka rang yahan se badlein. Neeche SAVE SETTINGS dabana na bhoolein.</div></div><div class="card-b" id="th-box"><div id="th-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px">'+ZM_THEMES.map(t=>'<button type="button" class="btn btn-outline" data-th="'+t.id+'" style="display:flex;align-items:center;gap:8px;justify-content:flex-start"><span style="width:20px;height:20px;border-radius:50%;background:'+t.c+';border:2px solid #fff;box-shadow:0 0 0 1px #94a3b8"></span><span>'+t.n+'</span></button>').join("")+'</div><div style="display:flex;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap"><label style="font-weight:600">🎯 Apna rang chunein:</label><input type="color" id="th-custom" value="#1d4ed8" style="width:56px;height:38px;border:none;background:none;cursor:pointer"><button type="button" class="btn btn-neutral sm" id="th-reset">↩ Default Blue</button></div><p class="hint" style="margin-top:8px">Rang chunte hi yahan nazar aa jata hai. SAVE SETTINGS dabane par poore clinic ke liye lag jata hai.</p></div></div>'+
 '<div style="display:flex;justify-content:flex-end;position:sticky;bottom:16px"><button class="btn btn-success lg" id="st-save" style="box-shadow:0 10px 25px rgba(0,0,0,.2)">💾 SAVE SETTINGS</button></div>';
+let TH=Object.assign({id:"blue"},s.theme||{});
+const thMark=()=>$$("#th-list [data-th]").forEach(b=>{const on=b.dataset.th===TH.id&&!(TH.id!=="vip"&&TH.custom);b.style.outline=on?"3px solid #f59e0b":"";b.style.outlineOffset="1px"});
+$$("#th-list [data-th]").forEach(b=>b.onclick=()=>{const t=ZM_THEMES.find(x=>x.id===b.dataset.th);TH={id:t.id,color:t.c};zmApplyTheme(TH);thMark()});
+$("#th-custom").value=/^#[0-9a-f]{6}$/i.test(TH.color||"")?TH.color:"#1d4ed8";
+$("#th-custom").oninput=e=>{TH={id:"custom",color:e.target.value,custom:true};zmApplyTheme(TH);thMark()};
+$("#th-reset").onclick=()=>{TH={id:"blue"};zmApplyTheme(TH);thMark()};thMark();
 $("#st-font").addEventListener("input",e=>$("#st-fontv").textContent=e.target.value+"px");$("#st-rfont").addEventListener("input",e=>$("#st-rfontv").textContent=e.target.value+"px");$("#st-logosize").addEventListener("input",e=>$("#st-logosizev").textContent=e.target.value+"px");
 peekSeq("tokenSeq_all",1).then(v=>{const e=$("#st-toknext");if(e)e.value=v}).catch(()=>{const e=$("#st-toknext");if(e)e.placeholder="offline"});
 $("#st-toknext-set").onclick=async()=>{const v=Math.trunc(num($("#st-toknext").value));if(!(v>=1))return toast("Sahi number likhein (1 ya zyada)","error");
@@ -5628,8 +5688,8 @@ slipTitle:$("#st-slip").value,currency:$("#st-cur").value||"Rs.",footerText:$("#
 bgImage:bgImg,bgDim:bgDim,sbImage:sbImg,sbDim:sbDim,logoDataUrl:logo,printSize:$("#st-size").value,defaultOpdFee:num($("#st-opd").value),patientIdPrefix:$("#st-prefix").value,
 slipFontSize:parseFloat($("#st-font").value),reportFontSize:parseFloat($("#st-rfont").value),logoSize:parseInt($("#st-logosize").value,10),usThermalSize:$("#st-usth").value,dutyStaffName:$("#st-duty").value,showMrOnSlip:showMr,
 tokenMode:$("#st-tokmode").value,backupReminderDays:num($("#st-bk").value),shifts:lines($("#st-shifts").value),paymentMethods:lines($("#st-pays").value),expenseCategories:lines($("#st-excats").value)});
-keepLockedSettings(obj);
-await saveSettingsObj(obj);
+obj.theme=TH;keepLockedSettings(obj);
+await saveSettingsObj(obj);try{localStorage.setItem("zm_theme",JSON.stringify(app.settings.theme||null))}catch(e){}
 await audit(app.user.username,"UPDATE","settings","app","Clinic settings updated");
 toast("Settings saved to the server database");
 };
@@ -5637,6 +5697,30 @@ toast("Settings saved to the server database");
 /* ============================================================
 BACKUP & RESTORE
 ============================================================ */
+
+/* ============================================================
+RECYCLE BIN (delete kiya hua data yahan aata hai, wapis laya ja sakta hai)
+============================================================ */
+async function pageTrash(){
+const TN={patients:"Patient",visits:"Visit",doctors:"Doctor",tests:"Test",payments:"Payment",expenses:"Expense",appointments:"Appointment",leads:"Lead",inventory:"Medical Store",staff:"Staff",attendance:"Attendance",usreports:"Ultrasound Report",labreports:"Lab Report",diststores:"Distributor Store",distorders:"Distributor Order",distledger:"Distributor Ledger",distmaster:"Distributor Product/Company"};
+$("#page").innerHTML='<div class="card"><div class="card-b">Loading…</div></div>';
+let rows=[];
+try{rows=(await qGetAll("trash")).sort((a,b)=>String(b.deletedAt||"").localeCompare(String(a.deletedAt||"")))}
+catch(e){$("#page").innerHTML='<div class="card"><div class="card-b">Recycle Bin load nahi hua: '+esc(e.message)+'<br>Naya server.js lagayein aur dobara try karein.</div></div>';return}
+const draw=()=>{const q=($("#tr-q").value||"").toLowerCase();
+const L=rows.filter(t=>[TN[t.store]||t.store,t.label,t.deletedBy].join(" ").toLowerCase().includes(q));
+$("#tr-t").innerHTML=L.length?'<div style="overflow:auto"><table class="tbl"><thead><tr><th>Type</th><th>Record</th><th>Deleted By</th><th>Deleted On</th><th>Actions</th></tr></thead><tbody>'+L.map(t=>'<tr><td>'+esc(TN[t.store]||t.store)+'</td><td><b>'+esc(t.label||t.key)+'</b></td><td>'+esc(t.deletedBy||"-")+'</td><td>'+esc(t.deletedAt?new Date(t.deletedAt).toLocaleString("en-GB",{dateStyle:"medium",timeStyle:"short"}):"")+'</td><td><div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn btn-success sm" data-tr-restore="'+esc(t.id)+'">↩ Restore</button><button type="button" class="btn btn-danger sm" data-tr-purge="'+esc(t.id)+'">🗑 Delete Forever</button></div></td></tr>').join("")+'</tbody></table></div>':'<p style="padding:14px;opacity:.8">Recycle Bin khali hai.</p>';
+$$("[data-tr-restore]").forEach(b=>b.onclick=async()=>{const t=rows.find(x=>x.id===b.dataset.trRestore);if(!t)return;b.disabled=true;
+try{await qPut(t.store,t.data);await _qDelRaw("trash",t.id);await audit(app.user.username,"RESTORE","trash",t.id,(TN[t.store]||t.store)+" "+(t.label||""));await loadData();toast("Wapis aa gaya: "+(t.label||t.key),"success");pageTrash()}
+catch(e){b.disabled=false;toast("Restore nahi hua: "+e.message,"error")}});
+$$("[data-tr-purge]").forEach(b=>b.onclick=async()=>{const t=rows.find(x=>x.id===b.dataset.trPurge);if(!t)return;
+if(!await confirmBox({title:"Delete Forever",message:(t.label||t.key)+" hamesha ke liye mit jayega. Dobara wapis nahi aa sakega.",confirmText:"DELETE FOREVER",danger:true}))return;
+try{await _qDelRaw("trash",t.id);await audit(app.user.username,"DELETE","trash",t.id,"Permanent: "+(t.label||""));pageTrash()}catch(e){toast("Delete nahi hua: "+e.message,"error")}})};
+$("#page").innerHTML='<div class="card"><div class="card-h" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><div><h2>🗑️ Recycle Bin</h2><div class="sub">Delete kiya hua data pehle yahan aata hai. Restore dabane par wapis wahin chala jata hai.</div></div><button type="button" class="btn btn-danger sm" id="tr-empty">🗑 Empty Bin</button></div><div class="card-b"><input class="inp" id="tr-q" placeholder="🔍 Search" style="margin-bottom:10px"><div id="tr-t"></div></div></div>';
+$("#tr-q").oninput=draw;
+$("#tr-empty").onclick=async()=>{if(!rows.length)return;if(!await confirmBox({title:"Empty Bin",message:"Recycle Bin ke sab "+rows.length+" records hamesha ke liye mit jayenge.",confirmText:"EMPTY BIN",danger:true,requireText:"DELETE"}))return;
+try{for(const t of rows)await _qDelRaw("trash",t.id);await audit(app.user.username,"DELETE","trash","all","Recycle Bin emptied");pageTrash()}catch(e){toast("Bin khali nahi hua: "+e.message,"error")}};
+draw()}
 function pageBackup(){
 const s=app.settings;
 const counts=[["Patients",app.patients.length],["Visits",app.visits.length],["Doctors",app.doctors.length],["Tests / Services",app.tests.length],["Payments",app.payments.length],["Expenses",app.expenses.length],["Users",app.users.length],["Audit Logs",app.audit.length]];

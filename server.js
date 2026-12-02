@@ -56,7 +56,7 @@ const masterLimiter = SEC.makeLimiter({ max: 8,  windowMs: 15 * 60000, lockMs: 1
 const aiLimiter     = SEC.makeLimiter({ max: 30, windowMs: 60000,      lockMs: 1000 });         /* AI / scan: 30 requests per minute per user */
 
 const STORES = ["patients","visits","doctors","tests","payments","expenses","users","settings","audit","counters",
-                "appointments","leads","inventory","staff","usreports","labreports","attendance","diststores","distorders","distledger","distmaster"];
+                "appointments","leads","inventory","staff","usreports","labreports","attendance","diststores","distorders","distledger","distmaster","trash"];
 const ALL_PERMS = ["distributor","dashboard","newvisit","patients","emr","doctors","lab","ultrasound","injection","billing","expenses","reports",
                    "appointments","leads","inventory","staff","agent","users","settings","backup","delete"];
 const DEFAULT_CLINIC = "abraj";
@@ -901,8 +901,9 @@ app.get("/api/agent/status", (req, res) => res.json({ ai: !!(GEMINI_KEY || CLAUD
 app.get("/api/stores", async (req, res) => {
   try {
     const out = {};
-    const all = await Promise.all(STORES.map(s => loadStore(req.clinic, s)));
-    STORES.forEach((s, i) => { out[s] = s === "users" ? all[i].map(SEC.publicUser) : all[i]; });
+    const BOOT = STORES.filter(s => s !== "trash");   /* ri-cycle bin sab ko bootstrap mein nahi jata */
+    const all = await Promise.all(BOOT.map(s => loadStore(req.clinic, s)));
+    BOOT.forEach((s, i) => { out[s] = s === "users" ? all[i].map(SEC.publicUser) : all[i]; });
     res.json(out);
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
@@ -945,7 +946,7 @@ const storeWriteOk = (req, res, store) => {
   if (req.owner || SEC.canWriteStore(req.user, store, req.clinicType)) return true;
   res.status(403).json({ error: "Is kaam ki ijazat nahi (" + store + ")." }); return false;
 };
-const DELETE_NEEDS_PERM = new Set(["patients","visits","payments","doctors","tests","expenses","staff","attendance","diststores","distorders","distledger","distmaster","appointments","leads"]);
+const DELETE_NEEDS_PERM = new Set(["trash","patients","visits","payments","doctors","tests","expenses","staff","attendance","diststores","distorders","distledger","distmaster","appointments","leads"]);
 /* users store: password hamesha hash ho kar jata hai; khali password = purana wala barkarar */
 async function prepUser(code, u) {
   u = Object.assign({}, u); delete u.passwordHash;
@@ -957,13 +958,14 @@ async function prepUser(code, u) {
   return u;
 }
 
+const trashReadOk = (req, res) => { if (req.params.store !== "trash" || req.owner || SEC.canUser(req.user, "delete", req.clinicType)) return true; res.status(403).json({ error: "Recycle Bin dekhne ki ijazat nahi." }); return false; };
 app.get("/api/:store", async (req, res) => {
-  if (!okStore(req, res)) return;
+  if (!okStore(req, res) || !trashReadOk(req, res)) return;
   try { const rows = await loadStore(req.clinic, req.params.store); res.json(req.params.store === "users" ? rows.map(SEC.publicUser) : rows); }
   catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 app.get("/api/:store/:id", async (req, res) => {
-  if (!okStore(req, res)) return;
+  if (!okStore(req, res) || !trashReadOk(req, res)) return;
   try {
     const [rows] = await pool.query("SELECT data FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, req.params.store, req.params.id]);
     const rec = rows.length ? parseRow(rows[0]) : null;
