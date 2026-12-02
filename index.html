@@ -647,14 +647,14 @@ const NAV=[
 {key:"billing",label:"Billing / Charges",icon:"🧾",perm:"billing"},
 {key:"delivery",label:"Delivery / Maternity",icon:"🤰",perm:"billing"},
 {key:"mlc",label:"MLC / Medico-Legal",icon:"⚖️",perm:"emr"},
-{key:"dist_dash",label:"Distributor Dashboard",icon:"📊",perm:"distributor"},
-{key:"dist_order",label:"New Order",icon:"🛒",perm:"distributor"},
-{key:"distributor",label:"Medical Stores / Orders",icon:"🏪",perm:"distributor"},
-{key:"dist_companies",label:"Companies",icon:"🏭",perm:"distributor"},
-{key:"dist_products",label:"Products / Stock",icon:"📦",perm:"distributor"},
-{key:"dist_purchase",label:"Purchases",icon:"📥",perm:"distributor"},
-{key:"dist_recovery",label:"Recovery",icon:"💰",perm:"distributor"},
-{key:"dist_reports",label:"Distribution Reports",icon:"📈",perm:"distributor"},
+{key:"dist_dash",label:"Distributor Dashboard",icon:"📊",perm:"distributor",grp:"dist"},
+{key:"dist_order",label:"New Order",icon:"🛒",perm:"distributor",grp:"dist"},
+{key:"distributor",label:"Medical Stores / Orders",icon:"🏪",perm:"distributor",grp:"dist"},
+{key:"dist_companies",label:"Companies",icon:"🏭",perm:"distributor",grp:"dist"},
+{key:"dist_products",label:"Products / Stock",icon:"📦",perm:"distributor",grp:"dist"},
+{key:"dist_purchase",label:"Purchases",icon:"📥",perm:"distributor",grp:"dist"},
+{key:"dist_recovery",label:"Recovery",icon:"💰",perm:"distributor",grp:"dist"},
+{key:"dist_reports",label:"Distribution Reports",icon:"📈",perm:"distributor",grp:"dist"},
 {key:"ms_dashboard",label:"Dashboard",icon:"🏪",perm:"inventory",grp:"ms"},
 {key:"ms_stock",label:"Stock",icon:"📦",perm:"inventory",grp:"ms"},
 {key:"ms_purchase",label:"Purchase",icon:"🛒",perm:"inventory",grp:"ms"},
@@ -1460,11 +1460,15 @@ let _clockTimer=null;
 function renderShell(){
 const s=app.settings;
 const navBtn=n=>'<button class="nav-item'+(app.route===n.key?" active":"")+'" data-nav="'+n.key+'"><span style="font-size:16px">'+n.icon+"</span><span>"+esc(n.label)+"</span></button>";
-const visNav=NAV.filter(n=>can(n.perm)),flatMs=!!(app.user&&app.user.role==="medicalstore");let msDone=false;
-const msOpen=String(app.route||"").indexOf("ms_")===0||app.msOpen;
+const visNav=NAV.filter(n=>can(n.perm)),flatMs=!!(app.user&&app.user.role==="medicalstore");
+const flatDist=!!(isDistAccount()||(app.user&&app.user.role==="distributor"));
+const GRPS={ms:{icon:"💊",label:"Medical Store",pre:"ms_",flat:flatMs},dist:{icon:"🚚",label:"Distributor",pre:"dist",flat:flatDist}};
+app.grpOpen=app.grpOpen||{};const grpDone={};
 const navItems=visNav.map(n=>{
-if(n.grp==="ms"&&!flatMs){if(msDone)return"";msDone=true;
-return '<button class="nav-item nav-group'+(msOpen?" open":"")+'" data-navgrp="ms"><span style="font-size:16px">💊</span><span>Medical Store</span><span class="nav-caret">▾</span></button><div class="nav-sub'+(msOpen?" open":"")+'" id="nav-sub-ms">'+visNav.filter(k=>k.grp==="ms").map(navBtn).join("")+"</div>"}
+const g=n.grp&&GRPS[n.grp];
+if(g&&!g.flat){if(grpDone[n.grp])return"";grpDone[n.grp]=true;
+const op=String(app.route||"").indexOf(g.pre)===0||app.grpOpen[n.grp];
+return '<button class="nav-item nav-group'+(op?" open":"")+'" data-navgrp="'+n.grp+'"><span style="font-size:16px">'+g.icon+'</span><span>'+g.label+'</span><span class="nav-caret">▾</span></button><div class="nav-sub'+(op?" open":"")+'" id="nav-sub-'+n.grp+'">'+visNav.filter(k=>k.grp===n.grp).map(navBtn).join("")+"</div>"}
 return navBtn(n)}).join("");
 mount('<aside class="sidebar hidden-m" id="sidebar">'+
 '<div class="sb-brand"><div class="sb-logo zm-logo"></div>'+
@@ -1486,7 +1490,7 @@ if($("#ai-top"))$("#ai-top").onclick=()=>go("agent");
 {const rb=$("#refresh-btn");if(rb)rb.onclick=async()=>{rb.style.opacity=".4";rb.disabled=true;try{await zmRefresh(true)}finally{const b2=$("#refresh-btn");if(b2){b2.style.opacity="";b2.disabled=false}}}}
 $("#logout-btn").onclick=()=>{if(isOwner()){sessionStorage.removeItem("abraj_owner");location.href="/master.html";return}app.user=null;setToken("");sessionStorage.removeItem("abraj_session_user");renderLogin()};
 $$("[data-nav]").forEach(b=>b.onclick=()=>{ $("#sidebar").classList.add("hidden-m");$("#backdrop").classList.remove("show");go(b.dataset.nav)});
-$$("[data-navgrp]").forEach(b=>b.onclick=()=>{const sub=$("#nav-sub-"+b.dataset.navgrp);const o=!sub.classList.contains("open");sub.classList.toggle("open",o);b.classList.toggle("open",o);app.msOpen=o});
+$$("[data-navgrp]").forEach(b=>b.onclick=()=>{const sub=$("#nav-sub-"+b.dataset.navgrp);const o=!sub.classList.contains("open");sub.classList.toggle("open",o);b.classList.toggle("open",o);app.grpOpen=app.grpOpen||{};app.grpOpen[b.dataset.navgrp]=o});
 if(_clockTimer)clearInterval(_clockTimer);
 tickClock();_clockTimer=setInterval(tickClock,1000);
 {const np=$("#net-pill");if(np){np.onclick=openSyncModal}NET.state="";setNetState()}
@@ -1512,7 +1516,7 @@ app.route=route;
 if(!can((NAV.find(n=>n.key===route)||{}).perm||"dashboard")&&route!=="dashboard"){route="dashboard";app.route=route}
 renderShell();
 const t=NAV.find(n=>n.key===route);
-$("#page-title").textContent=t?(t.grp==="ms"?"Medical Store • "+t.label:t.label):"Dashboard";
+$("#page-title").textContent=t?(t.grp==="ms"?"Medical Store • "+t.label:t.grp==="dist"?"Distributor • "+t.label:t.label):"Dashboard";
 const PAGES={dashboard:pageDashboard,newvisit:pageNewVisit,patients:pagePatients,emr:pageEMR,doctors:pageDoctors,
 lab:()=>pageTestModule("lab"),ultrasound:()=>pageTestModule("ultrasound"),injection:()=>pageTestModule("injection"),billing:pageBilling,delivery:pageDelivery,mlc:pageMLC,distributor:()=>pageDistributor(),dist_order:()=>pageDistributor("book"),dist_dash:()=>dmsPage("dash"),dist_companies:()=>dmsPage("companies"),dist_products:()=>dmsPage("products"),dist_purchase:()=>dmsPage("purchase"),dist_recovery:()=>dmsPage("recovery"),dist_reports:()=>dmsPage("reports"),ms_dashboard:()=>{app.msTab="dashboard";pageMedicalStore()},ms_stock:()=>{app.msTab="stock";pageMedicalStore()},ms_purchase:()=>{app.msTab="purchase";pageMedicalStore()},ms_sale:()=>{app.msTab="sale";pageMedicalStore()},ms_customers:()=>{app.msTab="customers";pageMedicalStore()},ms_reports:()=>{app.msTab="reports";pageMedicalStore()},expenses:pageExpenses,
 reports:pageReports,agent:pageAgent,staff:pageStaff,users:pageUsers,settings:pageSettings,backup:pageBackup};
