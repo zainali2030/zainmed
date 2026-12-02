@@ -879,6 +879,22 @@ ab fetch() se server + MySQL database par jaate hain.
 const API_OVERRIDE="";   /* Agar server kisi aur address par ho to yahan likhein, e.g. "http://192.168.0.10:4000" */
 const API_BASE=API_OVERRIDE||((location.protocol==="file:"||location.protocol==="")?"http://localhost:4000":"");
 let API_OK=true;
+/* ---- LOGIN TOKEN: server login ke baad milta hai; har API request ke saath jata hai. Tab band => logout. ---- */
+let AUTH_TOKEN=(function(){try{return sessionStorage.getItem("zm_token")||""}catch(e){return ""}})();
+function setToken(t){AUTH_TOKEN=t||"";try{if(t)sessionStorage.setItem("zm_token",t);else sessionStorage.removeItem("zm_token")}catch(e){}}
+function stripPw(o){if(!o||o.password===undefined)return o;const c=Object.assign({},o);delete c.password;return c}
+let _authLostBusy=false;
+function authLost(){if(_authLostBusy)return;_authLostBusy=true;setTimeout(()=>{_authLostBusy=false},1500);
+if(app&&app.user&&app.user.role!=="owner"){app.user=null;setToken("");try{sessionStorage.removeItem("abraj_session_user")}catch(e){}
+try{renderLogin("Session expire ho gaya. Dobara login karein. (Offline likha hua data mehfooz hai, login ke baad khud sync ho jayega.)")}catch(e){}}}
+/* ---- OFFLINE LOGIN: is device par pehle online login ho chuka ho to internet ke baghair bhi login (sirf hash, asli password nahi) ---- */
+const _b64=b=>btoa(String.fromCharCode.apply(null,new Uint8Array(b)));
+async function _pbk(pw,saltB64,iter){const enc=new TextEncoder();const key=await crypto.subtle.importKey("raw",enc.encode(pw),"PBKDF2",false,["deriveBits"]);
+const salt=Uint8Array.from(atob(saltB64),c=>c.charCodeAt(0));return _b64(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:salt,iterations:iter},key,256))}
+async function saveOfflineCred(code,user,pw){try{if(!window.crypto||!crypto.subtle)return;const salt=_b64(crypto.getRandomValues(new Uint8Array(16)));const it=150000;
+localStorage.setItem("zm_oc_"+code+"_"+String(user.username).toLowerCase(),JSON.stringify({s:salt,i:it,h:await _pbk(pw,salt,it),u:stripPw(user),t:Date.now()}))}catch(e){}}
+async function offlineLogin(code,un,pw,role){try{if(!window.crypto||!crypto.subtle)return null;const o=JSON.parse(localStorage.getItem("zm_oc_"+code+"_"+un.toLowerCase())||"null");
+if(!o||Date.now()-o.t>30*864e5)return null;if(await _pbk(pw,o.s,o.i)!==o.h)return null;if(role&&o.u.role!==role)return null;return o.u}catch(e){return null}}
 (function(){try{const q=new URLSearchParams(location.search).get("c");if(q&&/^[a-z0-9_-]{2,30}$/i.test(q)){CLINIC=q.toLowerCase();localStorage.setItem("mcms_clinic",CLINIC)}}catch(e){}})();
 /* OWNER SESSION: master panel se "Open Clinic" dabane par owner is clinic mein full access ke saath aata hai */
 (function(){try{const h=localStorage.getItem("mcms_owner_handoff");if(h){localStorage.removeItem("mcms_owner_handoff");const o=JSON.parse(h);if(o&&o.u&&o.k&&o.code&&Date.now()-o.t<60000){sessionStorage.setItem("abraj_owner",JSON.stringify({u:o.u,k:o.k}));localStorage.setItem("mcms_clinic",o.code);CLINIC=o.code;history.replaceState(null,"","/")}}}catch(e){}})();
@@ -897,13 +913,14 @@ opt=opt||{};
 if(!opt.force&&!netOK()){API_OK=false;const e=new Error("Internet nahi hai — offline mode");e.net=true;throw e}
 let r;const ctl=new AbortController();const tm=setTimeout(()=>ctl.abort(),opt.timeout||12000);
 try{
-r=await fetch(API_BASE+path,{method:method,signal:ctl.signal,headers:Object.assign({"Content-Type":"application/json","X-Clinic":CLINIC||""},ownerCreds()?{"x-master-user":ownerCreds().u,"x-master-key":ownerCreds().k}:{}),body:body===undefined?undefined:JSON.stringify(body)});
+r=await fetch(API_BASE+path,{method:method,signal:ctl.signal,headers:Object.assign({"Content-Type":"application/json","X-Clinic":CLINIC||""},ownerCreds()?{"x-master-user":ownerCreds().u,"x-master-key":ownerCreds().k}:{},(AUTH_TOKEN&&!opt.noAuth&&!ownerCreds())?{"Authorization":"Bearer "+AUTH_TOKEN}:{}),body:body===undefined?undefined:JSON.stringify(body)});
 }catch(e){
 clearTimeout(tm);API_OK=false;NET.offlineUntil=Date.now()+8000;setNetState();
 const er=new Error(e&&e.name==="AbortError"?"Server ne bohat der tak jawab nahi diya (timeout). Dobara try karein.":"Server se connection nahi hua ("+(API_BASE||location.host)+"). Offline mode mein kaam chal sakta hai.");er.net=true;throw er}
 clearTimeout(tm);API_OK=true;NET.offlineUntil=0;
 if(!r.ok){let msg="HTTP "+r.status;try{const j=await r.json();if(j&&j.error)msg=j.error}catch(e){}
 const er=new Error(msg);er.status=r.status;
+if(r.status===401&&!opt.noAuth&&!ownerCreds()){er.auth=true;authLost()}
 if(r.status===502||r.status===503||r.status===504){er.net=true;NET.offlineUntil=Date.now()+8000;setNetState()}
 throw er}
 return r.json();
@@ -922,7 +939,7 @@ function reqP(r){return new Promise((res,rej)=>{r.onsuccess=()=>res(r.result);r.
 function txDone(tx){return new Promise(res=>{tx.oncomplete=()=>res(true);tx.onerror=()=>res(false);tx.onabort=()=>res(false)})}
 async function cGetAll(store){try{const d=await idb();if(!d)return [];const rows=await reqP(d.transaction("kv").objectStore("kv").index("s").getAll(store));return rows.map(x=>x.o)}catch(e){return []}}
 async function cGet(store,key){try{const d=await idb();if(!d)return null;const x=await reqP(d.transaction("kv").objectStore("kv").get(store+"|"+key));return x?x.o:null}catch(e){return null}}
-async function cPutMany(store,arr){try{const d=await idb();const t=Date.now();arr.forEach(o=>{const k=recKey(o);if(k)RECENT.set(store+"|"+k,{ts:t,o:o})});if(!d||!arr.length)return;const tx=d.transaction("kv","readwrite");const os=tx.objectStore("kv");arr.forEach(o=>{const k=recKey(o);if(k)os.put({k:store+"|"+k,s:store,o:o})});await txDone(tx)}catch(e){}}
+async function cPutMany(store,arr){if(store==="users")arr=arr.map(stripPw);try{const d=await idb();const t=Date.now();arr.forEach(o=>{const k=recKey(o);if(k)RECENT.set(store+"|"+k,{ts:t,o:o})});if(!d||!arr.length)return;const tx=d.transaction("kv","readwrite");const os=tx.objectStore("kv");arr.forEach(o=>{const k=recKey(o);if(k)os.put({k:store+"|"+k,s:store,o:o})});await txDone(tx)}catch(e){}}
 async function cPut(store,obj){return cPutMany(store,[obj])}
 async function cDel(store,key){try{const d=await idb();RECENT.set(store+"|"+key,{ts:Date.now(),o:null});if(!d)return;const tx=d.transaction("kv","readwrite");tx.objectStore("kv").delete(store+"|"+key);await txDone(tx)}catch(e){}}
 function cReplace(store,arr,t0){return idb().then(d=>new Promise(res=>{if(!d)return res();
@@ -973,7 +990,7 @@ else if(op.op==="del")await api("DELETE","/api/"+op.store+"/"+encodeURIComponent
 else if(op.op==="seq")await api("POST","/api/seq/"+encodeURIComponent(op.key),{start:1,last:op.last},{force:true});
 await obRemove(op);did=true;
 }catch(e){
-if(e.net)break;
+if(e.net||e.auth)break;
 op.failed=e.message;op.tries=(op.tries||0)+1;await obSave(op);
 }}
 NET.retry=false;setNetState();return did})().finally(()=>{NET.flushing=null});
@@ -1074,7 +1091,8 @@ app.settings=Object.assign({},DEFAULT_SETTINGS,s||{});
 try{document.title=(app.settings.clinicName||"Clinic")+" • ZainMed"}catch(e){}
 }
 async function seed(){
-if(!netOK())return;   /* offline: data pehle se maujood hota hai, seed ki zaroorat nahi */
+if(!netOK())return;
+if(isDistAccount())return;   /* distributor account mein clinic ke doctors/tests ki zaroorat nahi */   /* offline: data pehle se maujood hota hai, seed ki zaroorat nahi */
 if(!(await qGet("settings","app"))){
 const ci=CLINIC_INFO||{};
 await qPut("settings",Object.assign({},DEFAULT_SETTINGS,ci.name?{clinicName:ci.name,footerText:"Thank you for visiting "+ci.name+".",address:ci.address||DEFAULT_SETTINGS.address,phone:ci.phone||DEFAULT_SETTINGS.phone}:{}));}
@@ -1393,11 +1411,11 @@ $("#app").innerHTML=html;
 /* ---------------- LOGIN ---------------- */
 function renderLogin(msg){
 removeChrome();
-const s=app.settings;const hasC=!!CLINIC_INFO;const cname=hasC?s.clinicName:"ZainMed";const caddr=hasC?s.address:"Smart Clinic Management System";const clinicField=CLINIC?'<input type="hidden" id="lg-clinic" value="'+esc(CLINIC)+'">':'<div class="field"><label>Clinic ID <span class="req">*</span></label><input class="inp" id="lg-clinic" value="" placeholder="e.g. cityclinic" required autocapitalize="off" style="font-weight:700;text-transform:lowercase"></div>';const loginTitle=CLINIC_INFO&&CLINIC_INFO.type==="medicalstore"?"Medical Store Staff Login":CLINIC_INFO&&CLINIC_INFO.type==="distributor"?"Distributor Login":"Staff Login";document.title=(hasC?s.clinicName+" • ":"")+"ZainMed";
+const s=app.settings;const hasC=!!CLINIC_INFO;const cname=hasC?(CLINIC_INFO.name||s.clinicName):"ZainMed";const caddr=hasC?(CLINIC_INFO.address||s.address):"Smart Clinic Management System";const clinicField=CLINIC?'<input type="hidden" id="lg-clinic" value="'+esc(CLINIC)+'">':'<div class="field"><label>Clinic ID <span class="req">*</span></label><input class="inp" id="lg-clinic" value="" placeholder="e.g. cityclinic" required autocapitalize="off" style="font-weight:700;text-transform:lowercase"></div>';const loginTitle=CLINIC_INFO&&CLINIC_INFO.type==="medicalstore"?"Medical Store Staff Login":CLINIC_INFO&&CLINIC_INFO.type==="distributor"?"Distributor Login":"Staff Login";document.title=(hasC?s.clinicName+" • ":"")+"ZainMed";
 mount('<div class="login-wrap"><div class="login-card">'+
 '<div class="login-left"><div><div class="shield">'+shieldSVG(56,"#1d4ed8")+"</div>"+
 "<div class=\"brand-tag\">ZAINMED</div><h1 class=\"lg-cname\">"+esc(cname)+"</h1><p class=\"lg-caddr\" style=\"margin-top:8px;font-size:13px;color:#bfdbfe\">"+esc(caddr)+"</p>"+
-'<p style="font-size:13px;font-weight:600;color:#dbeafe">'+esc(hasC?s.timing:"")+"</p></div>"+
+'<p style="font-size:13px;font-weight:600;color:#dbeafe">'+esc(hasC&&app.user?s.timing:"")+"</p></div>"+
 "<ul><li>✔ Server-based — clinic ke sab computers par same data</li><li>✔ Patient records permanently MySQL database mein saved</li><li>✔ Automatic MR Number & continuous Token numbers</li><li>✔ Thermal (58mm / 80mm) & A4 slip printing</li><li>✔ Backup & restore of the complete database</li></ul></div>"+
 '<div class="login-right"><div style="margin-bottom:20px" class="mob-brand"><h1 class="lg-cname" style="font-size:20px;font-weight:800">'+esc(cname)+"</h1>"+
 '<p class="lg-caddr" style="font-size:11px;color:var(--slate-500)">'+esc(caddr)+"</p></div>"+
@@ -1419,23 +1437,19 @@ try{info=await api("GET","/api/clinic/"+encodeURIComponent(code));try{localStora
 catch(e){if(e.net){info=cachedInfo(code);if(!info)return fail("Internet nahi hai. Is device par pehli dafa login ke liye internet zaroori hai.")}else throw e}
 CLINIC=code;CLINIC_INFO=info;try{localStorage.setItem("mcms_clinic",code)}catch(x){}
 await obLoad();
-await seed();await loadData();
-if(!netOK()&&!app.users.length)return fail("Offline hai aur is device par is clinic ka data saved nahi. Pehli dafa internet se login karein.");
-/* FIRST-TIME ADMIN SETUP: agar is clinic mein koi admin account hi nahi hai to dale gaye username/password se admin ban jayega */
-if(!app.users.some(x=>x.role==="admin"&&x.active!==false)&&!app.users.some(x=>x.username.toLowerCase()===un.toLowerCase())){
-if(selectedRole!=="admin")return fail("First login par Admin select karein. Doctor / Receptionist / Medical Store IDs Admin banata hai.");
-if(pw.length<4)return fail("Is clinic mein abhi koi Admin nahi hai. Admin banane ke liye kam az kam 4 harf ka password likhein.");
-const okc=await confirmBox({title:"Admin Account Setup",message:'Is clinic ('+code+') mein abhi koi Admin account nahi hai. Kya username "'+un+'" aur aapke dale hue password se naya Admin account banayein?',confirmText:"CREATE ADMIN"});
-if(!okc)return fail("Admin account nahi bana. Sahi username likhein ya dobara try karein.");
-const adm={id:id("usr"),username:un,password:pw,fullName:un,role:"admin",permissions:ALL_PERMS.slice(),active:true,createdAt:new Date().toISOString()};
-await qPut("users",adm);await loadData();
-}
-const u=app.users.find(x=>x.username.toLowerCase()===un.toLowerCase());
-if(!u)return fail("User not found (username check karein — is clinic mein yeh user nahi hai)");
-if(u.role!==selectedRole)return fail("Aap ne ghalat Login As select kiya hai. Is username ka account: "+u.role);
-if(u.password!==pw)return fail("Incorrect password");
-if(!u.active)return fail("This account is disabled");
-app.user=u;sessionStorage.setItem("abraj_session_user",u.id);
+/* LOGIN SERVER PAR: password browser mein kabhi check nahi hota, aur login se pehle koi data download nahi hota */
+let res=null;
+try{res=await api("POST","/api/login",{clinic:code,username:un,password:pw,role:selectedRole},{noAuth:true,force:true})}
+catch(ex){
+if(ex.net){const ou=await offlineLogin(code,un,pw,selectedRole);
+if(!ou)return fail("Internet nahi hai. Offline login sirf us device par chalta hai jahan aap pehle online login kar chuke hon (aur pichle 30 din mein).");
+setToken("");app.user=ou;sessionStorage.setItem("abraj_session_user",ou.id);await loadData();toast("Offline mode: internet aane par data khud sync ho jayega","warn");go("dashboard");return}
+throw ex}
+setToken(res.token);const u=res.user;app.user=u;sessionStorage.setItem("abraj_session_user",u.id);
+saveOfflineCred(code,u,pw);
+try{await seed()}catch(se){console.warn("seed skipped:",se&&se.message)}
+await loadData();
+if(!u.active&&u.active!==undefined)return fail("This account is disabled");
 await audit(u.username,"LOGIN","users",u.id,"Signed in");
 go("dashboard");
 }catch(ex){fail(ex.message)}
@@ -1470,7 +1484,7 @@ $("#hbtn").onclick=()=>{$("#sidebar").classList.toggle("hidden-m");$("#backdrop"
 $("#backdrop").onclick=()=>{$("#sidebar").classList.add("hidden-m");$("#backdrop").classList.remove("show")};
 if($("#ai-top"))$("#ai-top").onclick=()=>go("agent");
 {const rb=$("#refresh-btn");if(rb)rb.onclick=async()=>{rb.style.opacity=".4";rb.disabled=true;try{await zmRefresh(true)}finally{const b2=$("#refresh-btn");if(b2){b2.style.opacity="";b2.disabled=false}}}}
-$("#logout-btn").onclick=()=>{if(isOwner()){sessionStorage.removeItem("abraj_owner");location.href="/master.html";return}app.user=null;sessionStorage.removeItem("abraj_session_user");renderLogin()};
+$("#logout-btn").onclick=()=>{if(isOwner()){sessionStorage.removeItem("abraj_owner");location.href="/master.html";return}app.user=null;setToken("");sessionStorage.removeItem("abraj_session_user");renderLogin()};
 $$("[data-nav]").forEach(b=>b.onclick=()=>{ $("#sidebar").classList.add("hidden-m");$("#backdrop").classList.remove("show");go(b.dataset.nav)});
 $$("[data-navgrp]").forEach(b=>b.onclick=()=>{const sub=$("#nav-sub-"+b.dataset.navgrp);const o=!sub.classList.contains("open");sub.classList.toggle("open",o);b.classList.toggle("open",o);app.msOpen=o});
 if(_clockTimer)clearInterval(_clockTimer);
@@ -5448,7 +5462,7 @@ function userModal(u){
 const ov=openModal(u.id?"Edit User — "+u.username:"Add New User",
 '<div class="grid g2">'+
 '<div class="field"><label>Username <span class="req">*</span></label><input class="inp" id="um-user" value="'+esc(u.username)+'" autocomplete="off'+(u.id===ADMIN_ID?'" readonly title="Username/password clinic setup se control hote hain':'')+'"></div>'+
-'<div class="field"><label>Password <span class="req">*</span></label><input class="inp" id="um-pass" value="'+esc(u.password)+'" autocomplete="new-password'+(u.id===ADMIN_ID?'" readonly title="Username/password clinic setup se control hote hain':'')+'"></div>'+
+'<div class="field"><label>Password '+(u.id?'<span style="font-weight:500;color:var(--slate-500)">(khali chhorein = purana barkarar)</span>':'<span class="req">*</span>')+'</label><input class="inp" id="um-pass" type="password" value="" placeholder="'+(u.id?'••••••••  (badalna ho tabhi likhein)':'Naya password')+'" autocomplete="new-password'+(u.id===ADMIN_ID?'" readonly title="Username/password clinic setup se control hote hain':'')+'"></div>'+
 '<div class="field"><label>Full Name</label><input class="inp" id="um-name" value="'+esc(u.fullName)+'"></div>'+
 '<div class="field"><label>Role</label><select class="inp" id="um-role"'+(u.id===ADMIN_ID?' disabled':'')+'><option value="admin" '+(u.role==="admin"?"selected":"")+">Admin — full access</option><option value=\"reception\" "+(u.role==="reception"?"selected":"")+">Reception — counter operations</option><option value=\"doctor\" "+(u.role==="doctor"?"selected":"")+">Doctor — patient records</option><option value=\"medicalstore\" "+(u.role==="medicalstore"?"selected":"")+">Medical Store — Medical Store only</option><option value=\"lab\" "+(u.role==="lab"?"selected":"")+">Lab — Lab module only</option><option value=\"distributor\" "+(u.role==="distributor"?"selected":"")+">Distributor — Distributor Portal only</option></select></div></div>"+
 '<div><p style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--slate-600);margin-bottom:8px">Module Permissions</p><div id="um-perms"></div></div>',
@@ -5483,7 +5497,8 @@ if(u.id===ADMIN_ID){const ao=Object.assign({},u,{permissions:perms.slice(),denie
 const un=$("#um-user",ov).value.trim(),pw=$("#um-pass",ov).value.trim();
 if(un.toLowerCase()===ADMIN_USER.toLowerCase()){toast("That username is reserved for the fixed administrator account","error");return}
 if(!un){toast("Username is required","error");return}
-if(!pw){toast("Password is required","error");return}
+if(!pw&&!u.id){toast("Password is required","error");return}
+if(pw&&pw.length<6){toast("Password kam az kam 6 harf ka rakhein","error");return}
 if(app.users.some(x=>x.username.toLowerCase()===un.toLowerCase()&&x.id!==u.id)){toast("That username already exists","error");return}
 const obj={id:u.id||id("usr"),username:un,password:pw,fullName:$("#um-name",ov).value.trim()||un,role:role,
 denied:(role==="admin"?[]:denied.filter(k=>perms.indexOf(k.split(":")[1])>=0)),permissions:role==="admin"?ALL_PERMS.slice():role==="medicalstore"?MEDICAL_STORE_PERMS.slice():role==="lab"?LAB_PERMS.slice():perms,active:u.active!==undefined?u.active:true,createdAt:u.createdAt||new Date().toISOString()};
@@ -5738,9 +5753,10 @@ try{CLINIC_INFO=await api("GET","/api/clinic/"+encodeURIComponent(CLINIC));try{l
 catch(e){if(e.net){const ci=cachedInfo(CLINIC);if(ci)CLINIC_INFO=ci;else throw e}
 else{CLINIC="";CLINIC_INFO=null;try{localStorage.removeItem("mcms_clinic")}catch(x){}renderLogin(e.message);return}}
 await obLoad();
-await seed();
-await loadData();
 const oc=ownerCreds();
+if(!oc&&!AUTH_TOKEN){renderLogin();return}
+try{await seed()}catch(se){console.warn("seed skipped:",se&&se.message)}
+await loadData();
 if(oc){let okOwner=true;try{await api("GET","/api/master/clinics")}catch(e){if(e&&e.net){/* offline: owner session barkarar rakho */}else{okOwner=false;sessionStorage.removeItem("abraj_owner")}}if(okOwner)app.user={id:"owner",username:oc.u,fullName:"Owner ("+oc.u+")",role:"owner",permissions:ALL_PERMS.slice(),active:true}}
 const sid=sessionStorage.getItem("abraj_session_user");
 if(!app.user&&sid){const u=await qGet("users",sid);if(u&&u.active)app.user=u}
@@ -5756,6 +5772,7 @@ window.addEventListener("hashchange",()=>{if(app.user)applyHash()});
 if(app.user){go("dashboard");applyHash()}
 else renderLogin();
 }catch(err){console.error(err);
+if(err&&err.auth){setToken("");renderLogin("Session expire ho gaya. Dobara login karein.");return}
 mount('<div style="display:flex;min-height:100vh;align-items:center;justify-content:center;background:#1e3a8a;color:#fff;text-align:center;padding:20px"><div><p style="font-size:18px;font-weight:700">Server / Database Error</p><p style="font-size:13px;opacity:.9;margin-top:8px">'+esc(err.message)+'</p><p style="font-size:12px;opacity:.75;margin-top:10px">Checklist: (1) server computer par <b>node server.js</b> chal raha ho, (2) MySQL service running ho, (3) server.js mein DB user/password sahi ho, (4) firewall mein port 4000 allow ho.</p></div></div>')}
 }
 boot();

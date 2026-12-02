@@ -1,0 +1,13 @@
+{
+  "port": 4000,
+  "dbHost": "127.0.0.1",
+  "dbUser": "root",
+  "dbPass": "",
+  "dbName": "abraj_medical_center",
+  "masterUser": "owner",
+  "masterKey": "",
+  "webhookKey": "",
+  "geminiKey": "",
+  "anthropicKey": "",
+  "timezone": "Asia/Karachi"
+}

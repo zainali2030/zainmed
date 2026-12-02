@@ -4,7 +4,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "security:secrets": "node scripts/generate-secrets.js"
+    "security:secrets": "node scripts/generate-secrets.js",
+    "test": "node --test test/security.test.js"
   },
   "engines": {
     "node": "22.x"

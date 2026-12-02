@@ -13,6 +13,8 @@ const mysql = require("mysql2/promise");
 const fs = require("fs");
 const path = require("path");
 const zlib = require("zlib");
+const crypto = require("crypto");
+const SEC = require("./security");
 
 /* ---------- CONFIG: config.json ya environment variables ---------- */
 let CFG = {};
@@ -29,7 +31,7 @@ const DB = {
   ssl:      ["1","true","yes"].includes(String(pick("DB_SSL", "dbSsl", "")).toLowerCase()) ? { minVersion: "TLSv1.2", rejectUnauthorized: true } : undefined
 };
 const IS_VERCEL = !!process.env.VERCEL;   /* Vercel par server.listen() nahi chalta, app export hoti hai */
-const MASTER_KEY  = pick("MASTER_KEY", "masterKey", "ChangeMe@123");   /* master panel ka password */
+const MASTER_KEY  = String(pick("MASTER_KEY", "masterKey", ""));   /* master panel ka password (config.json / env mein khud likhein; default koi nahi) */
 const MASTER_USER = pick("MASTER_USER", "masterUser", "owner");                  /* owner ka naam */
 const WEBHOOK_KEY = pick("WEBHOOK_KEY", "webhookKey", "");               /* WhatsApp / n8n webhook ki key */
 const GEMINI_KEY  = pick("GEMINI_API_KEY", "geminiKey", "");
@@ -38,6 +40,20 @@ const CLAUDE_KEY  = pick("ANTHROPIC_API_KEY", "anthropicKey", "");
 const CLAUDE_MODEL= pick("ANTHROPIC_MODEL", "anthropicModel", "claude-haiku-5-5");
 const TZ          = pick("CLINIC_TZ", "timezone", "Asia/Karachi");
 const DEV_CONTACT = "Zain Ali — 03702906075";
+/* ---------- SECURITY config ---------- */
+const WEAK_MASTER = !MASTER_KEY || MASTER_KEY === "ChangeMe@123" || MASTER_KEY.length < 8;       /* kamzor / khali key => owner panel band */
+const SESSION_SECRET_EXPLICIT = String(pick("SESSION_SECRET", "sessionSecret", ""));
+const SESSION_SECRET = SESSION_SECRET_EXPLICIT ||
+  crypto.createHash("sha256").update("zainmed-session|" + MASTER_KEY + "|" + DB.password + "|" + DB.database).digest("hex");
+const SECRET_OK = SESSION_SECRET_EXPLICIT.length >= 32 || !WEAK_MASTER;     /* secret andaza karna mumkin ho to login tokens ban hi nahi sakte */
+const TOKEN_TTL_SEC = Number(pick("TOKEN_TTL_HOURS", "tokenTtlHours", 12)) * 3600;
+const ALLOWED_ORIGINS = String(pick("ALLOWED_ORIGINS", "allowedOrigins", "")).split(",").map(x => x.trim()).filter(Boolean);
+const safeEq = (a, b) => { const x = crypto.createHash("sha256").update(String(a == null ? "" : a)).digest(), y = crypto.createHash("sha256").update(String(b == null ? "" : b)).digest(); return crypto.timingSafeEqual(x, y); };
+const clientIp = req => String(req.socket && req.socket.remoteAddress || "").replace(/^::ffff:/, "");
+const loginLimiter  = SEC.makeLimiter({ max: 8,  windowMs: 15 * 60000, lockMs: 5 * 60000 });    /* ek account par 8 galat => 5 min lock */
+const ipLimiter     = SEC.makeLimiter({ max: 40, windowMs: 15 * 60000, lockMs: 10 * 60000 });   /* ek IP se 40 galat => 10 min lock */
+const masterLimiter = SEC.makeLimiter({ max: 8,  windowMs: 15 * 60000, lockMs: 15 * 60000 });   /* owner panel par guess karne walon ke liye */
+const aiLimiter     = SEC.makeLimiter({ max: 30, windowMs: 60000,      lockMs: 1000 });         /* AI / scan: 30 requests per minute per user */
 
 const STORES = ["patients","visits","doctors","tests","payments","expenses","users","settings","audit","counters",
                 "appointments","leads","inventory","staff","usreports","labreports","attendance","diststores","distorders","distledger","distmaster"];
@@ -108,6 +124,8 @@ async function initDB() {
     "clinic_type VARCHAR(20) NOT NULL DEFAULT 'clinic', " +
     "created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
+  try { await pool.query("ALTER TABLE clinics MODIFY admin_pass VARCHAR(255) NOT NULL"); } catch (e) { console.log("admin_pass column:", e.message); }
+
   const [typeCols] = await pool.query(
     "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME='clinics' AND COLUMN_NAME='clinic_type'",
     [DB.database]);
@@ -120,16 +138,33 @@ async function initDB() {
   if (pick("SEED_DEFAULT_CLINIC", "seedDefaultClinic", false))
     await pool.query(
       "INSERT IGNORE INTO clinics (code,name,address,phone,admin_user,admin_pass) VALUES (?,?,?,?,?,?)",
-      [DEFAULT_CLINIC, "Default Clinic", "", "", "admin", "Change-" + Math.random().toString(36).slice(2, 10)]);
+      [DEFAULT_CLINIC, "Default Clinic", "", "", "admin", SEC.hashPasswordSync("Change-" + crypto.randomBytes(6).toString("hex"))]);
 
+  await migratePasswords();
   const [all] = await pool.query("SELECT * FROM clinics");
   for (const c of all) await syncAdmin(c);
+}
+
+/* Purane plain-text passwords ek baar hash mein badal diye jate hain (clinics.admin_pass + har clinic ke users) */
+async function migratePasswords() {
+  let n = 0;
+  const [cl] = await pool.query("SELECT code,admin_pass FROM clinics");
+  for (const c of cl) if (c.admin_pass && !SEC.isHashed(c.admin_pass)) {
+    await pool.query("UPDATE clinics SET admin_pass=? WHERE code=?", [await SEC.hashPassword(c.admin_pass), c.code]); n++;
+  }
+  const [us] = await pool.query("SELECT clinic,id,data FROM records WHERE store='users'");
+  for (const r of us) {
+    const u = parseRow(r); if (!u || !u.password || SEC.isHashed(u.password)) continue;
+    u.password = await SEC.hashPassword(u.password);
+    await pool.query("UPDATE records SET data=? WHERE clinic=? AND store='users' AND id=?", [JSON.stringify(u), r.clinic, r.id]); n++;
+  }
+  if (n) console.log(" Security: " + n + " purane plain-text password hash mein badal diye gaye.");
 }
 
 /* Har clinic ka admin account server khud bana/update kar deta hai */
 async function syncAdmin(c) {
   const user = {
-    id: ADMIN_ID, username: c.admin_user, password: c.admin_pass,
+    id: ADMIN_ID, username: c.admin_user, password: SEC.isHashed(c.admin_pass) ? c.admin_pass : SEC.hashPasswordSync(c.admin_pass),
     fullName: c.admin_user + " (Administrator)", role: "admin",
     permissions: ALL_PERMS.filter(p => p !== "users" && p !== "settings"), active: true, createdAt: "2025-01-01T00:00:00.000Z"
   };
@@ -159,7 +194,35 @@ function clinicProblem(c) {
 
 /* ---------- express app ---------- */
 const app = express();
-app.use(cors());
+const isLocalHost = h => /^(localhost|127\.0\.0\.1|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(String(h || ""));
+app.disable("x-powered-by");
+app.use(cors((req, cb) => {                       /* sirf apni hi site (ya allow-list) browser se API chala sakti hai */
+  const o = req.get("origin");
+  let ok = !o;
+  if (o && ALLOWED_ORIGINS.includes(o)) ok = true;
+  else if (o) { try { ok = new URL(o).host === req.get("host"); } catch (e) { ok = false; } }
+  if (!ok && o === "null" && isLocalHost(req.get("host"))) ok = true;    /* index.html ko file:// se khol kar local server par chalana */
+  cb(null, { origin: ok, allowedHeaders: ["Content-Type", "Authorization", "X-Clinic", "x-master-user", "x-master-key", "x-webhook-key"], maxAge: 600 });
+}));
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  if (req.secure || String(req.get("x-forwarded-proto") || "") === "https") res.setHeader("Strict-Transport-Security", "max-age=15552000");
+  if (req.path.startsWith("/api")) res.setHeader("Cache-Control", "no-store");
+  next();
+});
+/* database ke andar ki tafseel (SQL / host) kabhi browser ko nahi jati */
+app.use((req, res, next) => {
+  const j = res.json.bind(res);
+  res.json = (o) => {
+    if (res.statusCode >= 500 && o && typeof o.error === "string" && /(\bER_[A-Z_]+|ECONN\w+|ETIMEDOUT|ENOTFOUND|sqlState|Access denied|Unknown column|SQL syntax|mysql)/i.test(o.error)) {
+      console.error("DB error (client ko chhupa diya):", o.error); o = Object.assign({}, o, { error: "Server / database masla. Thori der baad dobara try karein." });
+    }
+    return j(o);
+  };
+  next();
+});
 /* JSON jawab gzip ho kar jata hai (data 5-10 guna chhota => zyada clinics ho to bhi server/net halka rehta hai) */
 app.use((req, res, next) => {
   if (!/gzip/.test(String(req.headers["accept-encoding"] || ""))) return next();
@@ -200,7 +263,7 @@ app.get("/:f", (req, res, next) => PUBLIC_FILES.has(req.params.f) ? sendPublic(r
 
 /* ---------- PUBLIC routes (clinic ID ki zaroorat nahi) ---------- */
 /* AI check: browser mein /api/ai-test kholein — AI key chal rahi hai ya nahi, saaf pata chal jata hai */
-app.get("/api/ai-test", async (req, res) => {
+app.get("/api/ai-test", masterAuth, async (req, res) => {
   /* /api/ai-test?list=1  -> is key se kaun kaun se Gemini models milte hain
      /api/ai-test?model=gemini-2.5-flash -> koi bhi model seedha test karein */
   if (req.query.list || req.query.model) {
@@ -240,8 +303,8 @@ function ensureReady() {
   return readyP;
 }
 app.get("/api/health", async (req, res) => {
-  try { await ensureReady(); res.json({ ok: true, db: "connected", host: DB.host, port: DB.port, ssl: !!DB.ssl, database: DB.database }); }
-  catch (e) { res.status(503).json({ ok: false, db: "FAILED", error: errMsg(e), host: DB.host, port: DB.port, ssl: !!DB.ssl, database: DB.database, user: DB.user }); }
+  try { await ensureReady(); res.json(isOwnerReq(req) ? { ok: true, db: "connected", host: DB.host, port: DB.port, ssl: !!DB.ssl, database: DB.database } : { ok: true, db: "connected" }); }
+  catch (e) { res.status(503).json(isOwnerReq(req) ? { ok: false, db: "FAILED", error: errMsg(e), host: DB.host, port: DB.port, ssl: !!DB.ssl, database: DB.database, user: DB.user } : { ok: false, db: "FAILED" }); }
 });
 app.use("/api", async (req, res, next) => {
   try { await ensureReady(); next(); }
@@ -261,15 +324,21 @@ app.get("/api/clinic/:code", async (req, res) => {
 
 /* ---------- MASTER panel API (sirf Zain Ali ke liye) ---------- */
 function masterAuth(req, res, next) {
+  if (WEAK_MASTER) return res.status(503).json({ error: "Owner panel band hai: config.json mein 'masterKey' (kam az kam 8 harf, default nahi) likhein. 'npm run security:secrets' chalayen." });
+  const ik = "m|" + clientIp(req), wait = masterLimiter.blocked(ik);
+  if (wait) return res.status(429).json({ error: "Bohat zyada galat koshishen. " + Math.ceil(wait / 60000) + " minute baad try karein." });
   const u = String(req.get("x-master-user") || "").trim().toLowerCase();
-  if (u !== String(MASTER_USER).toLowerCase() || req.get("x-master-key") !== MASTER_KEY)
+  if (u !== String(MASTER_USER).toLowerCase() || !safeEq(req.get("x-master-key"), MASTER_KEY)) {
+    masterLimiter.fail(ik);
     return res.status(401).json({ error: "Owner name ya password galat hai" });
+  }
+  masterLimiter.ok(ik);
   next();
 }
 app.get("/api/master/clinics", masterAuth, async (req, res) => {
   try {
     const [rows] = await pool.query(
-      "SELECT code,name,address,phone,admin_user,admin_pass,active,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry,note,clinic_type," +
+      "SELECT code,name,address,phone,admin_user,active,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry,note,clinic_type," +
       "DATE_FORMAT(created_at,'%Y-%m-%d') AS created FROM clinics ORDER BY created_at");
     const [cnt] = await pool.query("SELECT clinic, store, COUNT(*) AS n FROM records WHERE store IN ('patients','visits') GROUP BY clinic, store");
     rows.forEach(r => {
@@ -293,7 +362,7 @@ app.post("/api/master/clinics", masterAuth, async (req, res) => {
     await pool.query(
       "INSERT INTO clinics (code,name,address,phone,admin_user,admin_pass,active,expiry,note,clinic_type) VALUES (?,?,?,?,?,?,1,?,?,?)",
       [code, String(b.name).trim(), String(b.address || "").trim(), String(b.phone || "").trim(),
-       String(b.adminUser).trim(), String(b.adminPass).trim(), b.expiry || null, String(b.note || "").trim(), clinicType]);
+       String(b.adminUser).trim(), await SEC.hashPassword(String(b.adminPass).trim()), b.expiry || null, String(b.note || "").trim(), clinicType]);
     clinicCache.delete(code);
     await syncAdmin(await getClinic(code).then(c => ({ code: c.code, admin_user: c.admin_user, admin_pass: c.admin_pass })));
     res.json({ ok: true, code });
@@ -310,7 +379,7 @@ app.put("/api/master/clinics/:code", masterAuth, async (req, res) => {
     const address = b.address !== undefined ? String(b.address).trim() : c.address;
     const phone = b.phone !== undefined ? String(b.phone).trim() : c.phone;
     const adminUser = b.adminUser ? String(b.adminUser).trim() : c.admin_user;
-    const adminPass = b.adminPass ? String(b.adminPass).trim() : c.admin_pass;
+    const adminPass = b.adminPass ? await SEC.hashPassword(String(b.adminPass).trim()) : c.admin_pass;
     const active = b.active !== undefined ? (b.active ? 1 : 0) : c.active;
     const note = b.note !== undefined ? String(b.note).trim() : c.note;
     const clinicType = ["clinic","medicalstore","distributor"].includes(b.type) ? b.type : (c.clinic_type || "clinic");
@@ -345,8 +414,9 @@ app.delete("/api/master/clinics/:code", masterAuth, async (req, res) => {
 
 /* ---------- OWNER GUARD: users aur settings sirf owner badal sakta hai ---------- */
 function isOwnerReq(req) {
+  if (WEAK_MASTER) return false;
   const u = String(req.get("x-master-user") || "").trim().toLowerCase();
-  return u === String(MASTER_USER).toLowerCase() && req.get("x-master-key") === MASTER_KEY;
+  return u === String(MASTER_USER).toLowerCase() && safeEq(req.get("x-master-key"), MASTER_KEY);
 }
 /* ============================================================
    AI AGENT
@@ -594,7 +664,56 @@ app.post("/api/agent/public", async (req, res) => {
 });
 
 /* ============================================================
-   Is line ke baad har API ke liye Clinic ID (X-Clinic header) zaroori hai
+   LOGIN (server par password check) — yahan se token milta hai; baqi sari API token ke baghair band hai
+============================================================ */
+const DUMMY_HASH = SEC.hashPasswordSync("zainmed-dummy-password");     /* user na mile tab bhi same time lagta hai (user enumeration se bachao) */
+const userCache = new Map();
+async function getUserCached(code, id) {
+  const k = code + "|" + id, h = userCache.get(k);
+  if (h && Date.now() - h.t < 15000) return h.v;
+  const [rows] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='users' AND id=?", [code, String(id)]);
+  const v = rows.length ? parseRow(rows[0]) : null;
+  userCache.set(k, { t: Date.now(), v });
+  return v;
+}
+const dropUserCache = code => { for (const k of userCache.keys()) if (k.startsWith(code + "|")) userCache.delete(k); };
+
+app.post("/api/login", async (req, res) => {
+  try {
+    if (!SECRET_OK) return res.status(503).json({ error: "Server ki security setup poori nahi: config.json mein sessionSecret ya masterKey likhein ('npm run security:secrets')." });
+    const b = req.body || {};
+    const code = cleanCode(b.clinic || req.get("x-clinic"));
+    const un = String(b.username || "").trim();
+    const pw = String(b.password == null ? "" : b.password);
+    if (!validCode(code) || !un || !pw) return res.status(400).json({ error: "Clinic ID, username aur password likhein" });
+    const c = await getClinic(code), prob = clinicProblem(c);
+    if (prob) return res.status(prob.status).json({ error: prob.msg });
+    const ak = "a|" + code + "|" + un.toLowerCase(), ik = "i|" + clientIp(req);
+    const wait = Math.max(loginLimiter.blocked(ak), ipLimiter.blocked(ik));
+    if (wait) return res.status(429).json({ error: "Bohat zyada galat koshishen. " + Math.max(1, Math.ceil(wait / 60000)) + " minute baad dobara try karein." });
+    const users = await loadStore(code, "users");
+    const u = users.find(x => String(x.username || "").toLowerCase() === un.toLowerCase());
+    const good = await SEC.verifyPassword(pw, u && u.password ? u.password : DUMMY_HASH);
+    if (!u || !u.password || !good) {
+      loginLimiter.fail(ak); ipLimiter.fail(ik);
+      return res.status(401).json({ error: "Username ya password galat hai" });
+    }
+    loginLimiter.ok(ak);
+    if (u.active === false) return res.status(403).json({ error: "This account is disabled" });
+    if (b.role && u.role !== b.role) return res.status(400).json({ error: "Aap ne ghalat Login As select kiya hai. Is username ka account: " + u.role });
+    if (!SEC.isHashed(u.password)) {                 /* purana plain-text password pehle login par hi hash ho jata hai */
+      u.password = await SEC.hashPassword(pw);
+      await pool.query("UPDATE records SET data=? WHERE clinic=? AND store='users' AND id=?", [JSON.stringify(u), code, String(u.id)]);
+      dropUserCache(code);
+    }
+    const token = SEC.signToken({ c: code, u: String(u.id) }, SESSION_SECRET, TOKEN_TTL_SEC);
+    res.json({ token, expiresIn: TOKEN_TTL_SEC, user: SEC.publicUser(u),
+               clinic: { code: c.code, name: c.name, address: c.address, phone: c.phone, expiry: c.expiry, type: c.clinic_type || "clinic" } });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+
+/* ============================================================
+   Is line ke baad har API ke liye Clinic ID (X-Clinic header) AUR login token zaroori hai
 ============================================================ */
 app.use("/api", async (req, res, next) => {
   try {
@@ -604,6 +723,18 @@ app.use("/api", async (req, res, next) => {
     const p = clinicProblem(c);
     if (p) return res.status(p.status).json({ error: p.msg });
     req.clinic = code;
+    req.clinicType = c.clinic_type || "clinic";
+    if (isOwnerReq(req)) {                                   /* master panel wala owner (master key ke saath) */
+      req.owner = true; req.user = { id: "owner", username: String(req.get("x-master-user") || "owner"), role: "owner" };
+    } else if (!(req.method === "GET" && req.path === "/agent/status")) {
+      if (!SECRET_OK) return res.status(503).json({ error: "Server ki security setup poori nahi (sessionSecret / masterKey)." });
+      const m = /^Bearer\s+(.+)$/i.exec(String(req.get("authorization") || ""));
+      const t = m ? SEC.verifyToken(m[1].trim(), SESSION_SECRET) : null;
+      if (!t || t.c !== code) return res.status(401).json({ error: "Login zaroori hai. Dobara login karein.", code: "AUTH" });
+      const u = await getUserCached(code, t.u);
+      if (!u || u.active === false) return res.status(401).json({ error: "Account band ya mojood nahi. Dobara login karein.", code: "AUTH" });
+      req.user = u;
+    }
     const gm = req.path.match(/^\/(users|settings)(\/|$)/);
     if (gm && req.method !== "GET" && !isOwnerReq(req)) {
       let allow = false;
@@ -617,6 +748,16 @@ app.use("/api", async (req, res, next) => {
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 
+
+/* AI / scan endpoints: sahi permission + rate limit (AI key ka misuse nahi) */
+app.use("/api", (req, res, next) => {
+  const pth = req.path, isScan = pth === "/scan-medicine" || pth === "/scan-bill", isAgent = pth === "/agent" && req.method === "POST";
+  if (!isScan && !isAgent) return next();
+  if (!req.owner && !SEC.canUser(req.user, isScan ? "inventory" : "agent", req.clinicType))
+    return res.status(403).json({ error: "Is kaam ki ijazat nahi." });
+  if (!aiLimiter.hit("ai|" + req.clinic + "|" + (req.user && req.user.id))) return res.status(429).json({ error: "Bohat zyada requests. Ek minute baad dobara try karein." });
+  next();
+});
 
 /* ---------- MEDICINE SCAN (camera photo -> auto-fill) ---------- */
 async function askVision(system, images, prompt, opt) {
@@ -761,7 +902,7 @@ app.get("/api/stores", async (req, res) => {
   try {
     const out = {};
     const all = await Promise.all(STORES.map(s => loadStore(req.clinic, s)));
-    STORES.forEach((s, i) => { out[s] = all[i]; });
+    STORES.forEach((s, i) => { out[s] = s === "users" ? all[i].map(SEC.publicUser) : all[i]; });
     res.json(out);
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
@@ -799,31 +940,50 @@ app.post("/api/seq/:key", async (req, res) => {
 
 /* ---------- generic store APIs ---------- */
 const okStore = (req, res) => { if (STORES.indexOf(req.params.store) < 0) { res.status(404).json({ error: "Unknown store" }); return false; } return true; };
+/* SERVER-SIDE permission: browser ki buttons chhupane par bharosa nahi — server khud check karta hai */
+const storeWriteOk = (req, res, store) => {
+  if (req.owner || SEC.canWriteStore(req.user, store, req.clinicType)) return true;
+  res.status(403).json({ error: "Is kaam ki ijazat nahi (" + store + ")." }); return false;
+};
+const DELETE_NEEDS_PERM = new Set(["patients","visits","payments","doctors","tests","expenses","staff","attendance","diststores","distorders","distledger","distmaster","appointments","leads"]);
+/* users store: password hamesha hash ho kar jata hai; khali password = purana wala barkarar */
+async function prepUser(code, u) {
+  u = Object.assign({}, u); delete u.passwordHash;
+  if (u.password && !SEC.isHashed(u.password)) u.password = await SEC.hashPassword(String(u.password));
+  else if (!u.password) {
+    const [r] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='users' AND id=?", [code, recId(u)]);
+    const old = r.length ? parseRow(r[0]) : null; u.password = old && old.password ? old.password : "";
+  }
+  return u;
+}
 
 app.get("/api/:store", async (req, res) => {
   if (!okStore(req, res)) return;
-  try { res.json(await loadStore(req.clinic, req.params.store)); }
+  try { const rows = await loadStore(req.clinic, req.params.store); res.json(req.params.store === "users" ? rows.map(SEC.publicUser) : rows); }
   catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 app.get("/api/:store/:id", async (req, res) => {
   if (!okStore(req, res)) return;
   try {
     const [rows] = await pool.query("SELECT data FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, req.params.store, req.params.id]);
-    res.json(rows.length ? parseRow(rows[0]) : null);
+    const rec = rows.length ? parseRow(rows[0]) : null;
+    res.json(req.params.store === "users" ? SEC.publicUser(rec) : rec);
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 app.put("/api/:store", async (req, res) => {
-  if (!okStore(req, res)) return;
+  if (!okStore(req, res) || !storeWriteOk(req, res, req.params.store)) return;
   const id = recId(req.body);
   if (!id) return res.status(400).json({ error: "Record needs id or key" });
   try {
+    const body = req.params.store === "users" ? await prepUser(req.clinic, req.body) : req.body;
     await pool.query("INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE data=VALUES(data)",
-      [req.clinic, req.params.store, id, JSON.stringify(req.body)]);
-    res.json(req.body);
+      [req.clinic, req.params.store, id, JSON.stringify(body)]);
+    if (req.params.store === "users") dropUserCache(req.clinic);
+    res.json(req.params.store === "users" ? SEC.publicUser(body) : body);
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 app.post("/api/:store/bulk", async (req, res) => {
-  if (!okStore(req, res)) return;
+  if (!okStore(req, res) || !storeWriteOk(req, res, req.params.store)) return;
   const arr = Array.isArray(req.body) ? req.body : [];
   try {
     /* ek ek record ki jagah chhote chhote batch mein (tez + database par kam load) */
@@ -834,26 +994,34 @@ app.post("/api/:store/bulk", async (req, res) => {
         chunk.flatMap(r => [req.clinic, req.params.store, r.id, r.data]));
       saved += chunk.length; chunk = []; bytes = 0;
     };
-    for (const obj of arr) {
+    for (let obj of arr) {
       const id = recId(obj); if (!id) continue;
+      if (req.params.store === "users") obj = await prepUser(req.clinic, obj);
       const data = JSON.stringify(obj);
       chunk.push({ id, data }); bytes += data.length;
       if (chunk.length >= 100 || bytes > 1500000) await flush();
     }
     await flush();
+    if (req.params.store === "users") dropUserCache(req.clinic);
     res.json({ saved });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 app.delete("/api/:store/:id", async (req, res) => {
-  if (!okStore(req, res)) return;
+  if (!okStore(req, res) || !storeWriteOk(req, res, req.params.store)) return;
+  if (!req.owner && DELETE_NEEDS_PERM.has(req.params.store) && !SEC.canUser(req.user, "delete", req.clinicType))
+    return res.status(403).json({ error: "Delete karne ki ijazat nahi." });
   try {
     if (req.params.store === "users" && req.params.id === ADMIN_ID) return res.json({ ok: true });
     await pool.query("DELETE FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, req.params.store, req.params.id]);
+    if (req.params.store === "users") dropUserCache(req.clinic);
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 app.delete("/api/:store", async (req, res) => {
   if (!okStore(req, res)) return;
+  /* poora store khali karna: sirf owner, ya aisa admin jis ke paas Backup + Delete dono ijazat hon */
+  if (!req.owner && !(SEC.canUser(req.user, "backup", req.clinicType) && SEC.canUser(req.user, "delete", req.clinicType)))
+    return res.status(403).json({ error: "Poora data mitane ki ijazat nahi." });
   try {
     if (req.params.store === "users")
       await pool.query("DELETE FROM records WHERE clinic=? AND store='users' AND id<>?", [req.clinic, ADMIN_ID]);
@@ -878,6 +1046,11 @@ if (IS_VERCEL || require.main !== module) {
 } else {
   (async () => {
     try {
+      if (!SECRET_OK) {
+        console.error("\n SECURITY SETUP ZAROORI: config.json mein 'masterKey' (8+ harf) ya 'sessionSecret' (32+ harf) nahi hai.");
+        console.error(" Ye command chalayen:  npm run security:secrets   (khud strong keys bana kar config.json mein likh deta hai)\n");
+        process.exit(1);
+      }
       await initDB();
       app.listen(PORT, () => {
         console.log("==================================================");
@@ -886,7 +1059,7 @@ if (IS_VERCEL || require.main !== module) {
         console.log(" Master panel : http://localhost:" + PORT + "/master.html");
         console.log(" Database     : MySQL -> " + DB.database);
         console.log(" AI Agent     : " + (GEMINI_KEY ? "Gemini (" + GEMINI_MODEL + ")" : CLAUDE_KEY ? "Claude (" + CLAUDE_MODEL + ")" : "OFFLINE mode (AI key nahi lagi)"));
-        if (MASTER_KEY === "ChangeMe@123") console.log(" WARNING      : config.json mein masterKey zaroor badal lein!");
+        if (WEAK_MASTER) console.log(" WARNING      : masterKey kamzor/khali hai => Owner panel BAND. 'npm run security:secrets' chalayen.");
         console.log(" Software developed by " + DEV_CONTACT);
         console.log("==================================================");
       });
