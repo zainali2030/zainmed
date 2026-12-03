@@ -15,6 +15,7 @@ const path = require("path");
 const zlib = require("zlib");
 const crypto = require("crypto");
 const SEC = require("./security");
+const PLANS = require("./plans");
 
 /* ---------- CONFIG: config.json ya environment variables ---------- */
 let CFG = {};
@@ -134,6 +135,16 @@ async function initDB() {
     console.log("Clinic type field add ho gaya; purane accounts Clinic ke taur par rahenge.");
   }
 
+  const [planCols] = await pool.query(
+    "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME='clinics' AND COLUMN_NAME='plan'",
+    [DB.database]);
+  if (!planCols.length) {
+    await pool.query("ALTER TABLE clinics ADD COLUMN plan VARCHAR(20) NOT NULL DEFAULT 'pro' AFTER clinic_type");
+    console.log("Plan field add ho gaya; purane accounts Pro plan par (unlimited) rahenge.");
+  }
+  await pool.query("CREATE TABLE IF NOT EXISTS platform_config (k VARCHAR(40) NOT NULL PRIMARY KEY, v MEDIUMTEXT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+  await pool.query("CREATE TABLE IF NOT EXISTS ai_usage (clinic VARCHAR(40) NOT NULL, ym CHAR(7) NOT NULL, n INT NOT NULL DEFAULT 0, PRIMARY KEY (clinic, ym)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
   /* Naye server par koi default clinic (known password ke saath) nahi banti. Sirf config.json mein "seedDefaultClinic": true likhne par. */
   if (pick("SEED_DEFAULT_CLINIC", "seedDefaultClinic", false))
     await pool.query(
@@ -175,11 +186,20 @@ async function syncAdmin(c) {
 
 /* ---------- clinic lookup (10 sec cache) ---------- */
 const clinicCache = new Map();
+let plansCache = null;
+async function getPlansCfg() {
+  if (plansCache && Date.now() - plansCache.t < 10000) return plansCache.v;
+  let saved = null;
+  try { const [r] = await pool.query("SELECT v FROM platform_config WHERE k='plans'"); if (r.length) saved = JSON.parse(r[0].v); } catch (e) { /* default plans */ }
+  const v = PLANS.normalizePlans(saved);
+  plansCache = { t: Date.now(), v };
+  return v;
+}
 async function getClinic(code) {
   const hit = clinicCache.get(code);
   if (hit && Date.now() - hit.t < 10000) return hit.v;
   const [rows] = await pool.query(
-    "SELECT code,name,address,phone,admin_user,admin_pass,active,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry,note,clinic_type FROM clinics WHERE code=?", [code]);
+    "SELECT code,name,address,phone,admin_user,admin_pass,active,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry,note,clinic_type,plan FROM clinics WHERE code=?", [code]);
   const v = rows.length ? rows[0] : null;
   clinicCache.set(code, { t: Date.now(), v });
   return v;
@@ -187,8 +207,7 @@ async function getClinic(code) {
 function clinicProblem(c) {
   if (!c) return { status: 404, msg: "Clinic ID galat hai. Dobara check karein." };
   if (!c.active) return { status: 403, msg: "Is clinic ka account band hai. Software provider se rabta karein: " + DEV_CONTACT };
-  if (c.expiry && c.expiry < todayStr())
-    return { status: 403, msg: "Software license " + c.expiry + " ko expire ho gaya. Renew ke liye rabta karein: " + DEV_CONTACT };
+  /* expiry par ab login band nahi hota: clinic "sirf dekhne" (read-only) mode mein chala jata hai (neeche plan guard dekhein) */
   return null;
 }
 
@@ -318,7 +337,7 @@ app.get("/api/clinic/:code", async (req, res) => {
     const c = await getClinic(code);
     const p = clinicProblem(c);
     if (p) return res.status(p.status).json({ error: p.msg });
-    res.json({ code: c.code, name: c.name, address: c.address, phone: c.phone, adminUser: c.admin_user, expiry: c.expiry, type: c.clinic_type || "clinic" });
+    res.json({ code: c.code, name: c.name, address: c.address, phone: c.phone, adminUser: c.admin_user, expiry: c.expiry, type: c.clinic_type || "clinic", plan: c.plan || "pro" });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 
@@ -338,10 +357,13 @@ function masterAuth(req, res, next) {
 app.get("/api/master/clinics", masterAuth, async (req, res) => {
   try {
     const [rows] = await pool.query(
-      "SELECT code,name,address,phone,admin_user,active,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry,note,clinic_type," +
+      "SELECT code,name,address,phone,admin_user,active,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry,note,clinic_type,plan," +
       "DATE_FORMAT(created_at,'%Y-%m-%d') AS created FROM clinics ORDER BY created_at");
     const [cnt] = await pool.query("SELECT clinic, store, COUNT(*) AS n FROM records WHERE store IN ('patients','visits') GROUP BY clinic, store");
+    const cfgP = await getPlansCfg(), tdy = todayStr();
     rows.forEach(r => {
+      const st = PLANS.planStatus(r, cfgP, tdy);
+      r.planName = st.name; r.daysLeft = st.daysLeft; r.expired = st.expired; r.lifetime = st.lifetime;
       r.patients = 0; r.visits = 0;
       cnt.forEach(x => { if (x.clinic === r.code) r[x.store] = Number(x.n); });
     });
@@ -359,10 +381,13 @@ app.post("/api/master/clinics", masterAuth, async (req, res) => {
       return res.status(400).json({ error: "Admin username aur password likhein" });
     const [ex] = await pool.query("SELECT code FROM clinics WHERE code=?", [code]);
     if (ex.length) return res.status(409).json({ error: "Ye Clinic ID pehle se maujood hai" });
+    const cfgN = await getPlansCfg();
+    const planKey = cfgN.plans[b.plan] ? b.plan : "trial";               /* naya account default Free Trial (30 din) */
+    const expiryN = b.expiry || PLANS.startExpiry(planKey, todayStr(), cfgN);
     await pool.query(
-      "INSERT INTO clinics (code,name,address,phone,admin_user,admin_pass,active,expiry,note,clinic_type) VALUES (?,?,?,?,?,?,1,?,?,?)",
+      "INSERT INTO clinics (code,name,address,phone,admin_user,admin_pass,active,expiry,note,clinic_type,plan) VALUES (?,?,?,?,?,?,1,?,?,?,?)",
       [code, String(b.name).trim(), String(b.address || "").trim(), String(b.phone || "").trim(),
-       String(b.adminUser).trim(), await SEC.hashPassword(String(b.adminPass).trim()), b.expiry || null, String(b.note || "").trim(), clinicType]);
+       String(b.adminUser).trim(), await SEC.hashPassword(String(b.adminPass).trim()), planKey === "lifetime" ? null : expiryN, String(b.note || "").trim(), clinicType, planKey]);
     clinicCache.delete(code);
     await syncAdmin(await getClinic(code).then(c => ({ code: c.code, admin_user: c.admin_user, admin_pass: c.admin_pass })));
     res.json({ ok: true, code });
@@ -383,16 +408,52 @@ app.put("/api/master/clinics/:code", masterAuth, async (req, res) => {
     const active = b.active !== undefined ? (b.active ? 1 : 0) : c.active;
     const note = b.note !== undefined ? String(b.note).trim() : c.note;
     const clinicType = ["clinic","medicalstore","distributor"].includes(b.type) ? b.type : (c.clinic_type || "clinic");
-    const expiry = b.expiry !== undefined ? (b.expiry || null) : null;
-    if (b.expiry !== undefined)
-      await pool.query("UPDATE clinics SET name=?,address=?,phone=?,admin_user=?,admin_pass=?,active=?,note=?,expiry=?,clinic_type=? WHERE code=?",
-        [name, address, phone, adminUser, adminPass, active, note, expiry, clinicType, code]);
+    const cfgE = await getPlansCfg();
+    const planKey = cfgE.plans[b.plan] ? b.plan : (c.plan || "pro");
+    let expiry = b.expiry !== undefined ? (b.expiry || null) : null;
+    if (planKey === "lifetime") expiry = null;
+    if (b.expiry !== undefined || planKey === "lifetime")
+      await pool.query("UPDATE clinics SET name=?,address=?,phone=?,admin_user=?,admin_pass=?,active=?,note=?,expiry=?,clinic_type=?,plan=? WHERE code=?",
+        [name, address, phone, adminUser, adminPass, active, note, expiry, clinicType, planKey, code]);
     else
-      await pool.query("UPDATE clinics SET name=?,address=?,phone=?,admin_user=?,admin_pass=?,active=?,note=?,clinic_type=? WHERE code=?",
-        [name, address, phone, adminUser, adminPass, active, note, clinicType, code]);
+      await pool.query("UPDATE clinics SET name=?,address=?,phone=?,admin_user=?,admin_pass=?,active=?,note=?,clinic_type=?,plan=? WHERE code=?",
+        [name, address, phone, adminUser, adminPass, active, note, clinicType, planKey, code]);
     clinicCache.delete(code);
     await syncAdmin({ code, admin_user: adminUser, admin_pass: adminPass });
     res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+
+/* ---- Plans & Prices (sirf Owner) ---- */
+app.get("/api/master/plans", masterAuth, async (req, res) => {
+  try { plansCache = null; res.json(await getPlansCfg()); } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.put("/api/master/plans", masterAuth, async (req, res) => {
+  try {
+    const cfg = PLANS.normalizePlans(req.body);
+    await pool.query("INSERT INTO platform_config (k,v) VALUES ('plans',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", [JSON.stringify(cfg)]);
+    plansCache = null;
+    res.json(cfg);
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+/* Renew: 1 mahina / 1 saal / Lifetime (ek dafa dena) */
+app.post("/api/master/clinics/:code/renew", masterAuth, async (req, res) => {
+  try {
+    const code = cleanCode(req.params.code), period = String((req.body || {}).period || "");
+    if (!["month", "year", "lifetime"].includes(period)) return res.status(400).json({ error: "period: month, year ya lifetime" });
+    const [ex] = await pool.query("SELECT plan, DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry FROM clinics WHERE code=?", [code]);
+    if (!ex.length) return res.status(404).json({ error: "Clinic nahi mila" });
+    const cfg = await getPlansCfg();
+    let plan = ex[0].plan || "pro", expiry;
+    if (period === "lifetime") { plan = "lifetime"; expiry = null; }
+    else {
+      if (plan === "trial" || plan === "lifetime") plan = cfg.plans[(req.body || {}).plan] && (req.body || {}).plan !== "trial" && (req.body || {}).plan !== "lifetime" ? req.body.plan : "basic";
+      else if (cfg.plans[(req.body || {}).plan] && !["trial","lifetime"].includes(req.body.plan)) plan = req.body.plan;
+      expiry = PLANS.renewExpiry(ex[0].expiry, todayStr(), period, cfg);
+    }
+    await pool.query("UPDATE clinics SET plan=?, expiry=?, active=1 WHERE code=?", [plan, expiry, code]);
+    clinicCache.delete(code);
+    res.json({ ok: true, plan, expiry });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 
@@ -748,6 +809,76 @@ app.use("/api", async (req, res, next) => {
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 
+
+/* ---- PLAN GUARD: expire hone par sirf-dekhna (read-only), plan ke bahar ke modules aur limits ----
+   Owner (aap) read-only aur modules par rok se azad hain, lekin users ki limit sab par lagti hai (plan upgrade karna hoga). */
+const monthStart = () => todayStr().slice(0, 7) + "-01";
+async function usageFor(code) {
+  const ym = todayStr().slice(0, 7);
+  const [[u]] = await pool.query("SELECT COUNT(*) AS n FROM records WHERE clinic=? AND store='users'", [code]);
+  const [[pt]] = await pool.query("SELECT COUNT(*) AS n FROM records WHERE clinic=? AND store='patients' AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.createdAt')) >= ?", [code, monthStart()]);
+  const [ai] = await pool.query("SELECT n FROM ai_usage WHERE clinic=? AND ym=?", [code, ym]);
+  return { users: Number(u.n), patients: Number(pt.n), ai: ai.length ? Number(ai[0].n) : 0 };
+}
+const planErr = (res, status, code, msg) => res.status(status).json({ error: msg, code });
+app.get("/api/plan", async (req, res) => {
+  try {
+    const cfg = await getPlansCfg();
+    const c = await getClinic(req.clinic);
+    const st = PLANS.planStatus(c, cfg, todayStr());
+    const all = PLANS.PLAN_ORDER.map(k => Object.assign({ key: k }, cfg.plans[k]));
+    res.json(Object.assign({}, st, { usage: await usageFor(req.clinic), plans: all, yearMonths: cfg.yearMonths, contact: DEV_CONTACT }));
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.use("/api", async (req, res, next) => {
+  try {
+    if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return next();
+    const cfg = await getPlansCfg(), c = await getClinic(req.clinic);
+    const st = PLANS.planStatus(c, cfg, todayStr());
+    req.planSt = st;
+    if (st.readOnly && !req.owner)
+      return planErr(res, 402, "EXPIRED", "Aap ka " + st.name + " plan " + st.expiry + " ko khatam ho gaya. Ab sirf dekh sakte hain, naya data save nahi hoga. Renew ke liye rabta karein: " + DEV_CONTACT);
+    const store = (req.path.match(/^\/([a-z]+)(\/|$)/) || [])[1];
+    const mod = PLANS.STORE_MODULE[store];
+    if (mod && !req.owner && !st.modules[mod])
+      return planErr(res, 402, "PLAN", (mod === "store" ? "Medical Store" : "Distributor") + " sirf Pro plan mein hai. Upgrade ke liye rabta karein: " + DEV_CONTACT);
+    /* naye users ki limit */
+    if (store === "users" && req.method === "PUT" && st.limits.users !== null) {
+      const id = recId(req.body);
+      const [ex] = await pool.query("SELECT 1 FROM records WHERE clinic=? AND store='users' AND id=?", [req.clinic, id]);
+      if (!ex.length) {
+        const [[n]] = await pool.query("SELECT COUNT(*) AS n FROM records WHERE clinic=? AND store='users'", [req.clinic]);
+        if (Number(n.n) >= st.limits.users)
+          return planErr(res, 402, "LIMIT", st.name + " plan mein sirf " + st.limits.users + " users ho sakte hain. Plan upgrade karein.");
+      }
+    }
+    /* naye mareez (is mahine) ki limit */
+    if (store === "patients" && st.limits.patients !== null && (req.method === "PUT" || (req.method === "POST" && /\/bulk$/.test(req.path)))) {
+      const items = req.method === "PUT" ? [req.body] : (Array.isArray(req.body) ? req.body : []);
+      const ids = items.map(recId).filter(Boolean);
+      if (ids.length) {
+        const [have] = await pool.query("SELECT id FROM records WHERE clinic=? AND store='patients' AND id IN (?)", [req.clinic, ids]);
+        const hv = new Set(have.map(r => String(r.id)));
+        const fresh = items.filter(it => recId(it) && !hv.has(String(recId(it)))).length;
+        if (fresh) {
+          const u = await usageFor(req.clinic);
+          if (u.patients + fresh > st.limits.patients)
+            return planErr(res, 402, "LIMIT", "Is mahine ke " + st.limits.patients + " naye mareez poore ho gaye (" + st.name + " plan). Plan upgrade karein: " + DEV_CONTACT);
+        }
+      }
+    }
+    /* AI sawalon ki limit */
+    if (req.path === "/agent" && st.limits.ai !== null) {
+      const ym = todayStr().slice(0, 7);
+      const [r] = await pool.query("SELECT n FROM ai_usage WHERE clinic=? AND ym=?", [req.clinic, ym]);
+      if ((r.length ? Number(r[0].n) : 0) >= st.limits.ai)
+        return planErr(res, 402, "LIMIT", "Is mahine ke " + st.limits.ai + " AI sawal poore ho gaye (" + st.name + " plan). Plan upgrade karein.");
+    }
+    if (req.path === "/agent")
+      await pool.query("INSERT INTO ai_usage (clinic,ym,n) VALUES (?,?,1) ON DUPLICATE KEY UPDATE n=n+1", [req.clinic, todayStr().slice(0, 7)]);
+    next();
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
 
 /* AI / scan endpoints: sahi permission + rate limit (AI key ka misuse nahi) */
 app.use("/api", (req, res, next) => {

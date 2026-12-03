@@ -1,0 +1,95 @@
+/* ============================================================
+   plans.js — Trial / Basic / Pro / Lifetime plans ka hisaab (limits, expiry, read-only).
+   Koi database ya express yahan nahi; sirf saaf functions, taake test ho sakein.
+   Qeematein aur limits Owner Panel > "Plans & Prices" se badalti hain (platform_config table mein save hoti hain).
+   null limit = unlimited.
+   ============================================================ */
+"use strict";
+
+const DEFAULT_PLANS = {
+  trial:    { name: "Free Trial", price: 0,      days: 30, users: 3,    patients: 100,  ai: 10,   store: false, distributor: false },
+  basic:    { name: "Basic",      price: 3000,   days: 30, users: 5,    patients: 500,  ai: 100,  store: false, distributor: false },
+  pro:      { name: "Pro",        price: 7000,   days: 30, users: null, patients: null, ai: 1000, store: true,  distributor: true  },
+  lifetime: { name: "Lifetime",   price: 100000, days: 0,  users: null, patients: null, ai: null, store: true,  distributor: true  }
+};
+const PLAN_ORDER = ["trial", "basic", "pro", "lifetime"];
+const DEFAULT_YEAR_MONTHS = 10;           /* saalana lene par itne mahine ke paise (2 mahine muft) */
+
+const numOrNull = v => (v === null || v === "" || v === undefined || v === "unlimited") ? null : (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.floor(Number(v)) : null);
+
+/* limit: khali / null / "unlimited" => unlimited; number => number; kuch aur (typo) => default barkarar */
+const limitVal = (v, def) => (v === undefined) ? def : (v === null || v === "" || v === "unlimited") ? null : (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.floor(Number(v)) : def);
+
+/* saved config ko default plans ke upar merge karta hai (ghalat/ adhoori value default par chali jati hai) */
+function normalizePlans(saved) {
+  const out = { plans: {}, yearMonths: DEFAULT_YEAR_MONTHS };
+  const src = saved && typeof saved === "object" ? saved : {};
+  const sp = src.plans && typeof src.plans === "object" ? src.plans : {};
+  PLAN_ORDER.forEach(k => {
+    const d = DEFAULT_PLANS[k], s = sp[k] && typeof sp[k] === "object" ? sp[k] : {};
+    out.plans[k] = {
+      name: typeof s.name === "string" && s.name.trim() ? s.name.trim().slice(0, 30) : d.name,
+      price: s.price === undefined ? d.price : (numOrNull(s.price) || 0),
+      days: s.days === undefined ? d.days : (numOrNull(s.days) || 0),
+      users: limitVal(s.users, d.users),
+      patients: limitVal(s.patients, d.patients),
+      ai: limitVal(s.ai, d.ai),
+      store: s.store === undefined ? d.store : !!s.store,
+      distributor: s.distributor === undefined ? d.distributor : !!s.distributor
+    };
+  });
+  const ym = numOrNull(src.yearMonths);
+  if (ym && ym >= 1 && ym <= 12) out.yearMonths = ym;
+  return out;
+}
+
+const pad = n => String(n).padStart(2, "0");
+const ymd = d => d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate());
+const parseYmd = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || "")); return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null; };
+function addDays(dateStr, n) { const d = parseYmd(dateStr); if (!d) return null; d.setUTCDate(d.getUTCDate() + n); return ymd(d); }
+function addMonths(dateStr, n) {
+  const d = parseYmd(dateStr); if (!d) return null;
+  const day = d.getUTCDate(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + n);
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, last)); return ymd(d);
+}
+const daysBetween = (a, b) => Math.round((parseYmd(b) - parseYmd(a)) / 86400000);
+
+/* clinic row + plans + aaj ki tareekh => is waqt ka status */
+function planStatus(clinic, cfg, today) {
+  const plans = (cfg && cfg.plans) || normalizePlans().plans;
+  const key = plans[clinic && clinic.plan] ? clinic.plan : "pro";      /* purane clinics ("plan" column se pehle ke) Pro ki tarah chalte hain */
+  const p = plans[key];
+  const type = (clinic && clinic.clinic_type) || "clinic";
+  const lifetime = key === "lifetime";
+  const exp = lifetime ? null : (clinic && clinic.expiry) || null;
+  const expired = !!(exp && exp < today);
+  const daysLeft = exp ? daysBetween(today, exp) : null;
+  return {
+    plan: key, name: p.name, price: p.price, lifetime, expiry: exp, expired, daysLeft,
+    readOnly: expired,
+    limits: { users: p.users, patients: p.patients, ai: p.ai },
+    modules: { store: p.store || type === "medicalstore", distributor: p.distributor || type === "distributor" }
+  };
+}
+
+/* renew: mojooda expiry (ya aaj, jo bhi aage ho) se mahina / saal aage */
+function renewExpiry(currentExpiry, today, period, cfg) {
+  const base = currentExpiry && currentExpiry > today ? currentExpiry : today;
+  if (period === "year") return addMonths(base, 12);
+  if (period === "month") return addMonths(base, 1);
+  return null;
+}
+
+/* naye account ki shuruati expiry */
+function startExpiry(planKey, today, cfg) {
+  const plans = (cfg && cfg.plans) || normalizePlans().plans;
+  if (planKey === "lifetime") return null;
+  const p = plans[planKey] || plans.trial;
+  return addDays(today, p.days || 30);
+}
+
+/* kisi store ka module (Medical Store / Distributor) */
+const STORE_MODULE = { inventory: "store", diststores: "distributor", distorders: "distributor", distledger: "distributor", distmaster: "distributor" };
+
+module.exports = { DEFAULT_PLANS, PLAN_ORDER, DEFAULT_YEAR_MONTHS, normalizePlans, planStatus, renewExpiry, startExpiry, addDays, addMonths, daysBetween, ymd, STORE_MODULE };
