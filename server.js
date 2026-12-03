@@ -20,7 +20,8 @@ const PLANS = require("./plans");
 /* ---------- CONFIG: config.json ya environment variables ---------- */
 let CFG = {};
 try { CFG = JSON.parse(fs.readFileSync(path.join(__dirname, "config.json"), "utf8")); } catch (e) { /* config.json optional */ }
-const pick = (envName, key, def) => process.env[envName] || CFG[key] || def;
+/* Vercel mein variable ka naam MASTER_KEY ya masterKey (dono chalte hain) likh sakte hain */
+const pick = (envName, key, def) => process.env[envName] || process.env[key] || CFG[key] || def;
 
 const PORT        = pick("PORT", "port", 4000);
 const DB = {
@@ -57,7 +58,7 @@ const masterLimiter = SEC.makeLimiter({ max: 8,  windowMs: 15 * 60000, lockMs: 1
 const aiLimiter     = SEC.makeLimiter({ max: 30, windowMs: 60000,      lockMs: 1000 });         /* AI / scan: 30 requests per minute per user */
 
 const STORES = ["patients","visits","doctors","tests","payments","expenses","users","settings","audit","counters",
-                "appointments","leads","inventory","staff","usreports","labreports","attendance","diststores","distorders","distledger","distmaster","trash"];
+                "appointments","leads","inventory","staff","usreports","labreports","attendance","diststores","distorders","distledger","distmaster","trash","xrayimg"];
 const ALL_PERMS = ["distributor","dashboard","newvisit","patients","emr","doctors","lab","ultrasound","injection","billing","expenses","reports",
                    "appointments","leads","inventory","staff","agent","users","settings","backup","delete"];
 const DEFAULT_CLINIC = "abraj";
@@ -1032,7 +1033,7 @@ app.get("/api/agent/status", (req, res) => res.json({ ai: !!(GEMINI_KEY || CLAUD
 app.get("/api/stores", async (req, res) => {
   try {
     const out = {};
-    const BOOT = STORES.filter(s => s !== "trash");   /* ri-cycle bin sab ko bootstrap mein nahi jata */
+    const BOOT = STORES.filter(s => s !== "trash" && s !== "xrayimg");   /* ri-cycle bin sab ko bootstrap mein nahi jata */
     const all = await Promise.all(BOOT.map(s => loadStore(req.clinic, s)));
     BOOT.forEach((s, i) => { out[s] = s === "users" ? all[i].map(SEC.publicUser) : all[i]; });
     res.json(out);

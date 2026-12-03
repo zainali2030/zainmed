@@ -119,6 +119,7 @@ const STORE_WRITE = {
   leads: ["billing", "emr", "leads"],            /* delivery + MLC yahin save hote hain */
   inventory: ["inventory"],
   diststores: ["distributor"], distorders: ["distributor"], distledger: ["distributor"], distmaster: ["distributor"],
+  xrayimg: null,                                   /* asal X-Ray photos (har haddi ki) */
   trash: null,                                     /* delete se pehle record yahan jata hai (Recycle Bin) */
   audit: null, counters: null,                    /* null = koi bhi logged-in user */
   users: ["users"], settings: ["settings"]        /* in dono par owner-guard alag se bhi laga hai */

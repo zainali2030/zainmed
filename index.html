@@ -1165,6 +1165,7 @@ return Promise.resolve();
 }
 async function loadData(){
 const planP=api("GET","/api/plan",undefined,{timeout:8000}).catch(()=>null);
+xrImgLoad();
 const [p,v,d,t,pay,ex,u,au,s,usr,lbr,stf,att,ld]=await Promise.all([
 qGetAll("patients"),qGetAll("visits"),qGetAll("doctors"),qGetAll("tests"),qGetAll("payments"),
 qGetAll("expenses"),qGetAll("users"),qGetAll("audit"),qGet("settings","app"),usGetAll().catch(e=>{console.error("usreports",e);return app.usreports||[]}),lbGetAll().catch(e=>{console.error("labreports",e);return app.labreports||[]}),
@@ -1332,6 +1333,11 @@ const xrOptions=()=>{let n=0;return XR_GROUPS.map(g=>'<optgroup label="'+g[0]+'"
 function xrPos(i,side){const p=XR_PARTS[i],v=p[5]||"f";let x=p[3]&&side==="Left"?220-p[1]:p[1];if(v==="b")x=220-x;return {x:x,y:p[2],v:v,z:p[4]}}
 /* tasveer par click: us view ki sab se qareebi haddi */
 function xrNearest(px,py,v){let best=-1,side="Right",d=1e9;XR_PARTS.forEach((p,i)=>{if((p[5]||"f")!==v&&v==="b")return;(p[3]?["Right","Left"]:["Right"]).forEach(sd=>{const q=xrPos(i,sd),qx=q.v===v?q.x:220-q.x,k=Math.hypot(qx-px,q.y-py)+(q.v===v?0:3);if(k<d){d=k;best=i;side=sd}})});return {i:best,side:side}}
+/* ASAL X-Ray photo: har haddi ki real tasveer upload ho sakti hai (drawing ki jagah). Left ho to photo ulti (mirror) lagti hai. */
+const xrKey=n=>"xi_"+String(n||"").toLowerCase().replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,"");
+async function xrImgLoad(){if(!app._xi)app._xi={};try{(await qGetAll("xrayimg")).forEach(r=>{if(r&&r.img)app._xi[r.id]=r.img})}catch(e){}}
+function xrPhoto(x,gray){const im=(app._xi||{})[xrKey(x&&x.part)];return im?'<img src="'+im+'" alt="X-Ray" style="width:100%;display:block;background:#000;'+(x.side==="Left"?"transform:scaleX(-1);":"")+(gray?"filter:grayscale(1);":"")+'">':null}
+function xrResize(file,max){return new Promise((ok,no)=>{const fr=new FileReader();fr.onerror=()=>no(new Error("File nahi padhi gayi"));fr.onload=()=>{const im=new Image();im.onerror=()=>no(new Error("Ye tasveer nahi hai"));im.onload=()=>{const k=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);ok(c.toDataURL("image/jpeg",.82))};im.src=fr.result};fr.readAsDataURL(file)})}
 function xrSVG(list,mono,zoom,w){
 const f=list[0],v=f.v||"f",z=f.z||64;
 let h=mlcBodySVG({injuries:list.map(x=>({pos:{v:x.v||"f",x:x.x,y:x.y}}))},v,false,w,"bone");
@@ -1342,7 +1348,7 @@ function nvxSlip(v,size){
 const L=(v.items||[]).filter(i=>i.xray).map(i=>i.xray),A4=size==="A4";
 let h="";
 if(v.isMlc)h+='<div style="border:2px solid #000;text-align:center;font-weight:900;margin:4px 0;padding:2px">MLC / MEDICO-LEGAL CASE</div>';
-if(L.length)h+='<div style="text-align:center;font-weight:900;margin-top:4px;break-inside:avoid">X-RAY'+L.map((x,i)=>'<div style="display:flex;justify-content:center;align-items:center;gap:6px;margin:3px 0;break-inside:avoid">'+(i===0?'<div style="width:'+(A4?"110px":"38%")+'">'+["f","b"].filter(k=>L.some(q=>(q.v||"f")===k)).map(k=>xrSVG(L.filter(q=>(q.v||"f")===k),!A4,false,"100%")+'<div style="font-size:9px">'+(k==="f"?"FRONT":"BACK")+'</div>').join("")+'</div>':"")+'<div style="width:'+(A4?"170px":"52%")+'"><div style="border:1px solid #000">'+xrSVG([x],!A4,true,"100%")+'</div><div style="font-size:11px">'+(i+1)+'. '+esc(x.label)+'</div></div></div>').join("")+'<div style="font-size:8px">Tasveer sirf jagah batati hai, ye asal X-Ray film nahi.</div></div>';
+if(L.length)h+='<div style="text-align:center;font-weight:900;margin-top:4px;break-inside:avoid">X-RAY'+L.map((x,i)=>'<div style="display:flex;justify-content:center;align-items:center;gap:6px;margin:3px 0;break-inside:avoid">'+(i===0?'<div style="width:'+(A4?"110px":"38%")+'">'+["f","b"].filter(k=>L.some(q=>(q.v||"f")===k)).map(k=>xrSVG(L.filter(q=>(q.v||"f")===k),!A4,false,"100%")+'<div style="font-size:9px">'+(k==="f"?"FRONT":"BACK")+'</div>').join("")+'</div>':"")+'<div style="width:'+(A4?"170px":"52%")+'"><div style="border:1px solid #000">'+(xrPhoto(x,!A4)||xrSVG([x],!A4,true,"100%"))+'</div><div style="font-size:11px">'+(i+1)+'. '+esc(x.label)+'</div></div></div>').join("")+'<div style="font-size:8px">Tasveer sirf jagah batati hai, ye asal X-Ray film nahi.</div></div>';
 if(v.referTo)h+='<div style="border:1px dashed #000;padding:3px;margin:4px 0;font-weight:900;word-break:break-word">REFER TO: '+esc(v.referTo)+(v.referReason?'<br><span style="font-weight:700">Wajah: '+esc(v.referReason)+'</span>':"")+'</div>';
 return h}
 function nvxCard(ev){
@@ -1358,7 +1364,10 @@ f("🏥 Refer kis Hospital ko?",'<input class="inp" id="nvx-to" list="nvx-hosp" 
 f("Refer ki wajah",'<input class="inp" id="nvx-why" value="'+esc(e.referReason||"")+'">')+'</div></div></div>'}
 function nvxBind(nv,upd){
 const sel=()=>{const i=+$("#nvx-part").value,p=XR_PARTS[i],side=p[3]?$("#nvx-side").value:"";return {part:p[0],side:side,view:$("#nvx-view").value,...xrPos(i,side),label:(side?side+" ":"")+p[0]+" ("+$("#nvx-view").value+")"}};
-const pic=()=>{$("#nvx-side").disabled=!XR_PARTS[+$("#nvx-part").value][3];const x=sel();$("#nvx-pic").innerHTML='<div style="width:34%;max-width:150px">'+xrSVG([x],false,false,"100%")+'</div><div style="width:55%;max-width:230px;text-align:center"><div style="background:#fff;border-radius:12px;overflow:hidden">'+xrSVG([x],false,true,"100%")+'</div><b>'+esc(x.label)+'</b><div style="font-size:11px">Skeleton par click karke bhi haddi chun sakte hain</div></div>';
+const pic=()=>{$("#nvx-side").disabled=!XR_PARTS[+$("#nvx-part").value][3];const x=sel();$("#nvx-pic").innerHTML='<div style="width:34%;max-width:150px">'+xrSVG([x],false,false,"100%")+'</div><div style="width:55%;max-width:230px;text-align:center"><div style="background:#fff;border-radius:12px;overflow:hidden">'+(xrPhoto(x)||xrSVG([x],false,true,"100%"))+'</div><b>'+esc(x.label)+'</b><div style="font-size:11px">Skeleton par click karke bhi haddi chun sakte hain</div>'+
+'<div style="margin-top:6px;display:flex;gap:6px;justify-content:center;flex-wrap:wrap"><label class="btn btn-outline sm" style="cursor:pointer">📤 '+(xrPhoto(x)?"Photo badlein":"Asal X-Ray photo")+'<input type="file" accept="image/*" id="nvx-up" style="display:none"></label>'+(xrPhoto(x)?'<button type="button" class="btn btn-danger sm" id="nvx-upx">✕ Hatao</button>':"")+'</div></div>';
+const up=$("#nvx-up");if(up)up.onchange=async()=>{const f=up.files&&up.files[0];if(!f)return;try{const img=await xrResize(f,700),k=xrKey(x.part);await qPut("xrayimg",{id:k,part:x.part,img:img,updatedAt:new Date().toISOString()});(app._xi=app._xi||{})[k]=img;toast("Photo lag gayi ✔","success");pic()}catch(e){toast(e.message,"error")}};
+const ux=$("#nvx-upx");if(ux)ux.onclick=async()=>{try{const k=xrKey(x.part);await qDel("xrayimg",k);delete app._xi[k];toast("Photo hat gayi","info");pic()}catch(e){toast(e.message,"error")}};
 const sv=$("#nvx-pic svg");sv.style.cursor="pointer";sv.onclick=e=>{const r=sv.getBoundingClientRect(),n=xrNearest((e.clientX-r.left)/r.width*220,(e.clientY-r.top)/r.height*410,x.v);$("#nvx-part").value=n.i;$("#nvx-side").value=n.side;pic()}};
 ["nvx-part","nvx-side","nvx-view"].forEach(i=>$("#"+i).addEventListener("change",pic));pic();
 $("#nvx-add").onclick=()=>{const x=sel(),fee=Math.max(0,num($("#nvx-fee").value));
