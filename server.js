@@ -144,6 +144,7 @@ async function initDB() {
     console.log("Plan field add ho gaya; purane accounts Pro plan par (unlimited) rahenge.");
   }
   await pool.query("CREATE TABLE IF NOT EXISTS platform_config (k VARCHAR(40) NOT NULL PRIMARY KEY, v MEDIUMTEXT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+  await pool.query("CREATE TABLE IF NOT EXISTS pay_requests (id VARCHAR(40) NOT NULL PRIMARY KEY, clinic VARCHAR(40) NOT NULL, plan VARCHAR(20) NOT NULL, period VARCHAR(10) NOT NULL, amount INT NOT NULL, trx VARCHAR(80) NOT NULL, sender VARCHAR(40) NOT NULL DEFAULT '', shot MEDIUMTEXT NULL, status VARCHAR(12) NOT NULL DEFAULT 'pending', note VARCHAR(200) NOT NULL DEFAULT '', created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, decided TIMESTAMP NULL, INDEX (clinic), INDEX (status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
   await pool.query("CREATE TABLE IF NOT EXISTS ai_usage (clinic VARCHAR(40) NOT NULL, ym CHAR(7) NOT NULL, n INT NOT NULL DEFAULT 0, PRIMARY KEY (clinic, ym)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
   /* Naye server par koi default clinic (known password ke saath) nahi banti. Sirf config.json mein "seedDefaultClinic": true likhne par. */
@@ -437,25 +438,49 @@ app.put("/api/master/plans", masterAuth, async (req, res) => {
     res.json(cfg);
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
-/* Renew: 1 mahina / 1 saal / Lifetime (ek dafa dena) */
+/* Renew lagana (Owner ke button se ya payment approve hone par): 1 mahina / 1 saal / Lifetime */
+async function applyRenew(code, period, wantPlan) {
+  const [ex] = await pool.query("SELECT plan, DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry FROM clinics WHERE code=?", [code]);
+  if (!ex.length) throw Object.assign(new Error("Clinic nahi mila"), { status: 404 });
+  const cfg = await getPlansCfg();
+  const paid = k => cfg.plans[k] && k !== "trial" && k !== "lifetime";
+  let plan = ex[0].plan || "pro", expiry;
+  if (period === "lifetime") { plan = "lifetime"; expiry = null; }
+  else {
+    if (paid(wantPlan)) plan = wantPlan; else if (!paid(plan)) plan = "basic";
+    expiry = PLANS.renewExpiry(ex[0].expiry, todayStr(), period, cfg);
+  }
+  await pool.query("UPDATE clinics SET plan=?, expiry=?, active=1 WHERE code=?", [plan, expiry, code]);
+  clinicCache.delete(code);
+  return { plan, expiry };
+}
 app.post("/api/master/clinics/:code/renew", masterAuth, async (req, res) => {
   try {
-    const code = cleanCode(req.params.code), period = String((req.body || {}).period || "");
+    const period = String((req.body || {}).period || "");
     if (!["month", "year", "lifetime"].includes(period)) return res.status(400).json({ error: "period: month, year ya lifetime" });
-    const [ex] = await pool.query("SELECT plan, DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry FROM clinics WHERE code=?", [code]);
-    if (!ex.length) return res.status(404).json({ error: "Clinic nahi mila" });
-    const cfg = await getPlansCfg();
-    let plan = ex[0].plan || "pro", expiry;
-    if (period === "lifetime") { plan = "lifetime"; expiry = null; }
-    else {
-      if (plan === "trial" || plan === "lifetime") plan = cfg.plans[(req.body || {}).plan] && (req.body || {}).plan !== "trial" && (req.body || {}).plan !== "lifetime" ? req.body.plan : "basic";
-      else if (cfg.plans[(req.body || {}).plan] && !["trial","lifetime"].includes(req.body.plan)) plan = req.body.plan;
-      expiry = PLANS.renewExpiry(ex[0].expiry, todayStr(), period, cfg);
-    }
-    await pool.query("UPDATE clinics SET plan=?, expiry=?, active=1 WHERE code=?", [plan, expiry, code]);
-    clinicCache.delete(code);
-    res.json({ ok: true, plan, expiry });
+    res.json(Object.assign({ ok: true }, await applyRenew(cleanCode(req.params.code), period, (req.body || {}).plan)));
+  } catch (e) { res.status(e.status || 500).json({ error: errMsg(e) }); }
+});
+/* ---- Payment requests: clinic paise bhej kar transaction ID jama karwata hai, Owner approve karta hai ---- */
+app.get("/api/master/payreqs", masterAuth, async (req, res) => {
+  try {
+    const st = req.query.status === "all" ? null : "pending";
+    const [rows] = await pool.query("SELECT p.id,p.clinic,c.name AS clinic_name,p.plan,p.period,p.amount,p.trx,p.sender,p.shot,p.status,p.note,p.created FROM pay_requests p LEFT JOIN clinics c ON c.code=p.clinic" + (st ? " WHERE p.status='pending'" : "") + " ORDER BY p.created DESC LIMIT 100");
+    res.json(rows);
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.post("/api/master/payreqs/:id/:act", masterAuth, async (req, res) => {
+  try {
+    const act = req.params.act;
+    if (!["approve", "reject"].includes(act)) return res.status(400).json({ error: "approve ya reject" });
+    const [r] = await pool.query("SELECT * FROM pay_requests WHERE id=?", [req.params.id]);
+    if (!r.length) return res.status(404).json({ error: "Request nahi mili" });
+    if (r[0].status !== "pending") return res.status(409).json({ error: "Ye request pehle hi " + r[0].status + " ho chuki hai" });
+    let out = {};
+    if (act === "approve") out = await applyRenew(r[0].clinic, r[0].period, r[0].plan);
+    await pool.query("UPDATE pay_requests SET status=?, note=?, decided=NOW() WHERE id=?", [act === "approve" ? "approved" : "rejected", String((req.body || {}).note || "").slice(0, 200), r[0].id]);
+    res.json(Object.assign({ ok: true }, out));
+  } catch (e) { res.status(e.status || 500).json({ error: errMsg(e) }); }
 });
 
 /* Clinic / Medical Store ko hamesha ke liye delete karna (data samet). Confirm ke liye body mein clinic ka ID likhna zaroori hai */
@@ -828,12 +853,40 @@ app.get("/api/plan", async (req, res) => {
     const c = await getClinic(req.clinic);
     const st = PLANS.planStatus(c, cfg, todayStr());
     const all = PLANS.PLAN_ORDER.map(k => Object.assign({ key: k }, cfg.plans[k]));
-    res.json(Object.assign({}, st, { usage: await usageFor(req.clinic), plans: all, yearMonths: cfg.yearMonths, contact: DEV_CONTACT }));
+    res.json(Object.assign({}, st, { usage: await usageFor(req.clinic), plans: all, yearMonths: cfg.yearMonths, payInfo: cfg.payInfo || "", contact: DEV_CONTACT }));
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.get("/api/payreq", async (req, res) => {
+  try {
+    const [rows] = await pool.query("SELECT id,plan,period,amount,trx,sender,status,note,created FROM pay_requests WHERE clinic=? ORDER BY created DESC LIMIT 20", [req.clinic]);
+    res.json(rows);
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.post("/api/payreq", async (req, res) => {
+  try {
+    const b = req.body || {}, cfg = await getPlansCfg();
+    if (!req.owner && !(req.user && (req.user.role === "admin")))
+      return res.status(403).json({ error: "Payment sirf Admin jama karwa sakta hai." });
+    const plan = String(b.plan || ""), period = String(b.period || "");
+    if (!["basic", "pro", "lifetime"].includes(plan) || !cfg.plans[plan]) return res.status(400).json({ error: "Plan chunein" });
+    if (!["month", "year", "lifetime"].includes(period) || (plan === "lifetime") !== (period === "lifetime")) return res.status(400).json({ error: "Plan aur muddat match nahi karte" });
+    const trx = String(b.trx || "").trim().slice(0, 80);
+    if (trx.length < 4) return res.status(400).json({ error: "Transaction ID likhein (kam az kam 4 harf)" });
+    const shot = b.shot ? String(b.shot) : null;
+    if (shot && (!/^data:image\/(jpeg|png|webp);base64,/.test(shot) || shot.length > 1500000)) return res.status(400).json({ error: "Screenshot choti tasveer honi chahiye (JPG/PNG)" });
+    const amount = plan === "lifetime" ? cfg.plans.lifetime.price : cfg.plans[plan].price * (period === "year" ? cfg.yearMonths : 1);
+    const [[pn]] = await pool.query("SELECT COUNT(*) AS n FROM pay_requests WHERE clinic=? AND status='pending'", [req.clinic]);
+    if (Number(pn.n) >= 5) return res.status(429).json({ error: "Pehle ki requests abhi check nahi hui. Thora intezar karein." });
+    const [dup] = await pool.query("SELECT 1 FROM pay_requests WHERE trx=? AND status<>'rejected' LIMIT 1", [trx]);
+    if (dup.length) return res.status(409).json({ error: "Ye Transaction ID pehle jama ho chuki hai." });
+    const id = "pr_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    await pool.query("INSERT INTO pay_requests (id,clinic,plan,period,amount,trx,sender,shot) VALUES (?,?,?,?,?,?,?,?)", [id, req.clinic, plan, period, amount, trx, String(b.sender || "").trim().slice(0, 40), shot]);
+    res.json({ ok: true, id, amount });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 app.use("/api", async (req, res, next) => {
   try {
-    if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return next();
+    if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS" || req.path === "/payreq") return next();   /* payment jama karwana expired clinic ke liye bhi khula hai */
     const cfg = await getPlansCfg(), c = await getClinic(req.clinic);
     const st = PLANS.planStatus(c, cfg, todayStr());
     req.planSt = st;

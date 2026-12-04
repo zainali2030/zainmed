@@ -59,7 +59,9 @@ var PL=null,PLO=["trial","basic","pro","lifetime"],PLD={trial:{name:"Free Trial"
 function plans(){return (PL&&PL.plans)||PLD}
 function pname(k){var p=plans()[k];return p?p.name:k}
 function planOpts(sel){return PLO.map(function(k){return '<option value="'+k+'" '+(k===sel?"selected":"")+'>'+esc(pname(k))+' — '+(k==="lifetime"?"ek dafa Rs "+plans()[k].price:plans()[k].price?"Rs "+plans()[k].price+"/mahina":"Muft")+'</option>'}).join("")}
-async function loadPlans(){try{PL=await api("GET","/api/master/plans")}catch(e){}}
+var PR=[];
+async function loadPlans(){try{PL=await api("GET","/api/master/plans")}catch(e){}try{PR=await api("GET","/api/master/payreqs")}catch(e){PR=[]}}
+function prBadge(){var n=$("#pr-n");if(n)n.innerHTML=PR.length?' <b style="background:#e11d48;color:#fff;border-radius:99px;padding:1px 7px;font-size:11px">'+PR.length+'</b>':""}
 function planBadge(c){var k=c.plan||"pro",t=esc(pname(k));
   if(k==="lifetime")return '<span class="badge b-life">♾ '+t+'</span>';
   var d=c.daysLeft;return '<span class="badge b-plan">'+t+'</span>'+(d==null?"":(d<0?' <span class="badge b-exp">Read-only</span>':' <span class="badge b-plan">'+d+' din baqi</span>'))}
@@ -96,7 +98,7 @@ function status(c){
 }
 function draw(){
   var tp=0,tv=0,act=0;CL.forEach(function(c){tp+=c.patients;tv+=c.visits;if(c.active)act++});
-  var h=(OFFLINE?'<div style="margin:10px 16px 0;padding:10px 14px;border-radius:14px;background:rgba(255,247,222,.92);border:1px solid #fbbf24;color:#92400e;font-weight:700;font-size:13px">📴 Offline mode — purani saved list dikh rahi hai. Naya clinic banana / edit karne ke liye internet chahiye.</div>':'')+'<div class="top"><div class="zm-logo"></div><h1>Owner Panel — '+esc(U)+'</h1><button class="btn a sm" id="pp">💰 Plans &amp; Prices</button><button class="btn n sm" id="rf">⟳ Refresh</button><button class="btn r sm" id="lo">Logout</button></div><div class="wrap">'+
+  var h=(OFFLINE?'<div style="margin:10px 16px 0;padding:10px 14px;border-radius:14px;background:rgba(255,247,222,.92);border:1px solid #fbbf24;color:#92400e;font-weight:700;font-size:13px">📴 Offline mode — purani saved list dikh rahi hai. Naya clinic banana / edit karne ke liye internet chahiye.</div>':'')+'<div class="top"><div class="zm-logo"></div><h1>Owner Panel — '+esc(U)+'</h1><button class="btn g sm" id="pr">💳 Payments<span id="pr-n"></span></button><button class="btn a sm" id="pp">💰 Plans &amp; Prices</button><button class="btn n sm" id="rf">⟳ Refresh</button><button class="btn r sm" id="lo">Logout</button></div><div class="wrap">'+
   '<div class="stats"><div class="stat"><b>'+CL.length+'</b>Total Clinics</div><div class="stat"><b>'+act+'</b>Active</div><div class="stat"><b>'+tp+'</b>Patients</div><div class="stat"><b>'+tv+'</b>Visits</div></div>'+
   '<div class="card"><h2>➕ Naya Account Banayein (Clinic / Medical Store / Distributor)</h2><div class="grid">'+
   '<div><label>Account Type</label><select class="inp" id="n-type"><option value="clinic">Clinic</option><option value="medicalstore">Medical Store</option><option value="distributor">Distributor</option></select></div>'+
@@ -130,7 +132,7 @@ function draw(){
   document.querySelectorAll("[data-del]").forEach(function(b){b.onclick=function(){delClinic(CL.find(function(x){return x.code===b.dataset.del}))}});
   document.querySelectorAll("[data-edit]").forEach(function(b){b.onclick=function(){edit(CL.find(function(x){return x.code===b.dataset.edit}))}});
   document.querySelectorAll("[data-renew]").forEach(function(b){b.onclick=function(){renew(CL.find(function(x){return x.code===b.dataset.renew}))}});
-  $("#pp").onclick=pricesModal;
+  $("#pp").onclick=pricesModal;$("#pr").onclick=payModal;prBadge();
 }
 function renew(c){
   if(!c)return;var P=plans();
@@ -153,6 +155,22 @@ function renew(c){
   $("#r-l",m).onclick=function(){if(confirm(c.name+" ko Lifetime (hamesha ke liye unlimited) de dein?"))go("lifetime")};
   $("#r-c",m).onclick=function(){m.remove()};
 }
+function payModal(){
+  var m=document.createElement("div");m.className="modal";
+  function rows(){return PR.length?PR.map(function(r){var per=r.period==="lifetime"?"Lifetime":r.period==="year"?"1 Saal":"1 Mahina";
+    return '<div class="clinic" style="margin-bottom:10px"><b>'+esc(r.clinic_name||r.clinic)+'</b> <span class="badge b-plan">'+esc(pname(r.plan))+' · '+per+'</span>'+
+    '<div style="font-size:13px;margin:6px 0">Rs <b>'+r.amount+'</b> · Trx ID: <b>'+esc(r.trx)+'</b>'+(r.sender?' · Bhejne wala: '+esc(r.sender):'')+'<br><span style="color:#64748b">'+esc(String(r.created).replace("T"," ").slice(0,16))+'</span></div>'+
+    (r.shot?'<a href="'+r.shot+'" target="_blank"><img src="'+r.shot+'" style="max-width:100%;max-height:220px;border-radius:8px;border:1px solid #cbd5e1;margin-bottom:8px"></a>':'<div style="font-size:12px;color:#92400e;margin-bottom:8px">Screenshot nahi lagaya</div>')+
+    '<div class="acts"><button class="btn g sm" data-ok="'+esc(r.id)+'">✔ Approve (paise mil gaye)</button><button class="btn r sm" data-no="'+esc(r.id)+'">✘ Reject</button></div></div>'}).join(""):'<p style="color:#64748b">Koi nayi payment request nahi.</p>'}
+  m.innerHTML='<div class="mbox" style="max-height:90vh;overflow:auto"><h2 style="margin-bottom:6px;color:#166534">💳 Payment Requests</h2><p style="font-size:13px;color:#475569;margin-bottom:10px">Pehle apne Easypaisa / JazzCash / bank mein paise check karein, phir Approve dabayein. Approve par plan khud renew ho jata hai.</p><div id="pr-list">'+rows()+'</div><div class="acts"><button class="btn n" id="pr-c">Band karein</button></div></div>';
+  document.body.appendChild(m);
+  $("#pr-c",m).onclick=function(){m.remove()};
+  function wire(){m.querySelectorAll("[data-ok],[data-no]").forEach(function(b){b.onclick=async function(){var ok=!!b.dataset.ok,id=b.dataset.ok||b.dataset.no;
+    if(ok&&!confirm("Paise account mein aa gaye? Approve par plan renew ho jayega."))return;
+    var note=ok?"":(prompt("Reject ki wajah (optional):")||"");
+    try{await api("POST","/api/master/payreqs/"+id+"/"+(ok?"approve":"reject"),{note:note});PR=PR.filter(function(x){return x.id!==id});$("#pr-list",m).innerHTML=rows();wire();prBadge();toast(ok?"Approve ho gaya, plan renew ✔":"Reject ho gaya");reload()}catch(e){toast(e.message)}}})}
+  wire();
+}
 function pricesModal(){
   var P=plans(),m=document.createElement("div");m.className="modal";
   var rows=PLO.map(function(k){var p=P[k];return '<div class="clinic" style="margin-bottom:10px"><b>'+esc(p.name)+'</b>'+
@@ -165,12 +183,13 @@ function pricesModal(){
     '<div><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-k="'+k+'" data-f="store" '+(p.store?"checked":"")+'> 💊 Medical Store</label><label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" data-k="'+k+'" data-f="distributor" '+(p.distributor?"checked":"")+'> 🚚 Distributor</label></div>'+
     '</div></div>'}).join("");
   m.innerHTML='<div class="mbox" style="max-height:90vh;overflow:auto"><h2 style="margin-bottom:6px;color:#1e3a8a">💰 Plans &amp; Prices</h2><p style="font-size:13px;color:#475569;margin-bottom:10px">Yahan se qeemat aur limits badlein. Naya daam foran lag jata hai (purane clinics ki expiry nahi badalti).</p>'+rows+
+  '<div style="margin-bottom:10px"><label>💳 Payment details (clinic ko Plan page par dikhengi: Easypaisa / JazzCash / bank account)</label><textarea class="inp" id="pp-info" rows="4" placeholder="Easypaisa: 03xx-xxxxxxx (Zain Ali)&#10;Bank: HBL, Title: ..., IBAN: PK..">'+esc((PL&&PL.payInfo)||"")+'</textarea></div>'+
   '<div style="margin-bottom:10px"><label>Saalana lene par kitne mahine ke paise (1–12)</label><input class="inp" type="number" min="1" max="12" id="pp-ym" value="'+((PL&&PL.yearMonths)||10)+'"></div>'+
   '<div class="acts"><button class="btn g" id="pp-save">Save</button><button class="btn n" id="pp-c">Cancel</button></div></div>';
   document.body.appendChild(m);
   $("#pp-c",m).onclick=function(){m.remove()};
   $("#pp-save",m).onclick=async function(){
-    var out={plans:{},yearMonths:Number($("#pp-ym",m).value)||10};
+    var out={plans:{},yearMonths:Number($("#pp-ym",m).value)||10,payInfo:$("#pp-info",m).value};
     PLO.forEach(function(k){out.plans[k]={name:P[k].name}});
     m.querySelectorAll("[data-k]").forEach(function(e){var f=e.dataset.f,k=e.dataset.k;
       if(e.type==="checkbox")out.plans[k][f]=e.checked;else if(f==="price"||f==="days")out.plans[k][f]=Number(e.value)||0;else out.plans[k][f]=e.value===""?null:Number(e.value)});

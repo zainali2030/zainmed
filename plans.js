@@ -22,7 +22,7 @@ const limitVal = (v, def) => (v === undefined) ? def : (v === null || v === "" |
 
 /* saved config ko default plans ke upar merge karta hai (ghalat/ adhoori value default par chali jati hai) */
 function normalizePlans(saved) {
-  const out = { plans: {}, yearMonths: DEFAULT_YEAR_MONTHS };
+  const out = { plans: {}, yearMonths: DEFAULT_YEAR_MONTHS, payInfo: "" };
   const src = saved && typeof saved === "object" ? saved : {};
   const sp = src.plans && typeof src.plans === "object" ? src.plans : {};
   PLAN_ORDER.forEach(k => {
@@ -38,6 +38,7 @@ function normalizePlans(saved) {
       distributor: s.distributor === undefined ? d.distributor : !!s.distributor
     };
   });
+  out.payInfo = typeof src.payInfo === "string" ? src.payInfo.slice(0, 600) : "";   /* Easypaisa / JazzCash / bank ki details (clinic ko Plan page par dikhti hain) */
   const ym = numOrNull(src.yearMonths);
   if (ym && ym >= 1 && ym <= 12) out.yearMonths = ym;
   return out;
