@@ -733,6 +733,13 @@ $("#page").innerHTML='<div class="card"><div class="card-h"><h2>💳 Plan &amp; 
 bar("👥 Users",pl.usage.users,pl.limits.users)+bar("🧑‍⚕️ Naye mareez (is mahine)",pl.usage.patients,pl.limits.patients)+bar("🤖 AI sawal (is mahine)",pl.usage.ai,pl.limits.ai)+
 '</div></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin-top:14px">'+cards+'</div>'+await payBox(pl);payWire(pl)}
 
+
+/* ===== DOUBLE-CLICK GUARD: Save / Print / Add button 2 dafa daba dein to kaam sirf ek dafa hota hai ===== */
+document.addEventListener("click",function(e){const b=e.target&&e.target.closest?e.target.closest("button,.btn"):null;if(!b||b.classList.contains("test-chip")||b.hasAttribute("data-tc")||b.dataset.noonce!==undefined)return;
+const lbl=((b.id||"")+" "+(b.textContent||"")).toLowerCase();if(!/save|print|submit|add |\badd\b|create|bhej|record|approve|deliver|confirm|renew|paid|pay\b/.test(lbl)||b.closest("[data-noonce]"))return;
+if(/qty|plus|minus/.test(lbl)||(b.textContent||"").trim().length<2)return;
+const now=Date.now();if(b._zmT&&now-b._zmT<1800){e.stopImmediatePropagation();e.preventDefault();if(typeof toast==="function"&&now-(window._zmDT||0)>1500){window._zmDT=now;toast("Ye pehle hi ho chuka hai — dobara click ki zaroorat nahi","info")}return}
+b._zmT=now},true);
 /* ===== PAYMENT REQUEST (Easypaisa/JazzCash/bank transfer ka saboot) + 🔔 NOTIFICATION BELL ===== */
 function zmShrink(file,max,cb){const fr=new FileReader();fr.onload=()=>{const im=new Image();im.onload=()=>{const k=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);cb(c.toDataURL("image/jpeg",.7))};im.onerror=()=>cb("");im.src=fr.result};fr.onerror=()=>cb("");fr.readAsDataURL(file)}
 async function payBox(pl){
@@ -1808,7 +1815,7 @@ activeDocs.map(d=>'<option value="'+d.id+'" '+(editVisit&&editVisit.doctorId===d
 '<div class="field"><label>Payment Method</label><select class="inp" id="nv-pay">'+s.paymentMethods.map(m=>'<option '+(editVisit&&editVisit.paymentMethod===m?"selected":"")+">"+m+"</option>").join("")+"</select></div></div></div></div>"+
 '<div class="card"><div class="card-h"><h2>Add Lab Tests / Ultrasound</h2><div class="sub">Click a test to add it to the bill — price is added automatically</div></div><div class="card-b">'+
 '<input class="inp mb" id="nv-testq" placeholder="🔍 Search test by name or category (CBC, Malaria, Ultrasound…)">'+
-'<div class="test-list" id="nv-tests"></div>'+
+'<div id="nv-cats" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:6px"></div><div class="test-list" id="nv-tests" style="max-height:360px"></div>'+
 '<div class="grid mt" style="grid-template-columns:1fr 140px auto"><input class="inp" id="nv-chg-desc" placeholder="Additional charge description (Injection, Dressing, ECG…)"><input class="inp" id="nv-chg-amt" placeholder="Amount" inputmode="numeric"><button class="btn btn-success" id="nv-chg-add">➕ ADD CHARGE</button></div></div></div>'+
 nvxCard(editVisit)+
 '<div class="card"><div class="card-h"><h2>Clinical Notes (optional)</h2><div class="sub">Saved permanently to the patient\'s EMR history</div></div><div class="card-b"><div class="grid g3">'+
@@ -1829,9 +1836,14 @@ nvxCard(editVisit)+
 '<p style="text-align:center;font-size:11px;color:var(--slate-500);margin-top:10px">Every save is written instantly to the server database (MySQL).</p></div></div>'+
 '<div class="card sticky-top"><div class="card-h"><h2>📋 LIVE SLIP PREVIEW</h2><div class="sub">Automatically updates as you fill the form</div></div><div class="card-b"><div class="preview-box" id="nv-preview"></div>'+
 '<p style="text-align:center;font-size:11px;color:var(--slate-500);margin-top:8px">⬆ Real-time preview — press <b>SAVE & PRINT SLIP</b> to save and print.</p></div></div></div></div>';
+let tcat="";
+const drawCats=()=>{const cs=[];app.tests.filter(t=>t.active).forEach(t=>{const c=t.type==="ultrasound"?"Ultrasound":t.type==="injection"?"Injection":(t.category||"Lab");if(cs.indexOf(c)<0)cs.push(c)});
+$("#nv-cats").innerHTML=['All'].concat(cs).map(c=>'<button type="button" class="btn btn-outline sm" data-tc="'+esc(c==="All"?"":c)+'" style="white-space:nowrap;flex:none;'+((tcat===(c==="All"?"":c))?"background:var(--blue-600);color:#fff;border-color:var(--blue-600)":"")+'">'+esc(c)+'</button>').join("");
+$$("[data-tc]").forEach(b=>b.onclick=()=>{tcat=b.dataset.tc;drawCats();updTests()})};
 const updTests=()=>{
 const q=$("#nv-testq").value.trim().toLowerCase();
-const list=app.tests.filter(t=>t.active&&(!q||t.name.toLowerCase().includes(q)||t.category.toLowerCase().includes(q))).slice(0,60);
+const tc=t=>t.type==="ultrasound"?"Ultrasound":t.type==="injection"?"Injection":(t.category||"Lab");
+const list=app.tests.filter(t=>t.active&&(!tcat||tc(t)===tcat)&&(!q||t.name.toLowerCase().includes(q)||t.category.toLowerCase().includes(q))).slice(0,q||tcat?200:80);
 $("#nv-tests").innerHTML=list.length?list.map(t=>'<button class="test-chip'+(t.type==="ultrasound"?" us":"")+(t.type==="injection"?" inj":"")+'" data-test="'+t.id+'"><span>'+esc(t.name)+'</span><span class="price">'+C+" "+fmtMoney(t.price)+"</span></button>").join(""):'<p style="padding:12px;font-size:13px;color:var(--slate-400)">No tests found. Add tests from the Lab / Tests page.</p>';
 $$("[data-test]").forEach(b=>b.onclick=()=>{
 const t=app.tests.find(x=>x.id===b.dataset.test);if(!t)return;
@@ -1908,10 +1920,13 @@ $("#nv-name").value=p.name;$("#nv-age").value=p.age;$("#nv-ageunit").value=p.age
 $("#nv-gender").value=p.gender;$("#nv-mobile").value=p.mobile||"";$("#nv-address").value=p.address||"";
 nv._patientDbId=p.id;toast("Patient "+padMr(p.patientId)+" loaded","info");updBill();
 });
+let saving=false;
 const doSave=async print=>{
+if(saving){toast("Pehle se save ho raha hai — dobara click na karein","info");return}
 if(!$("#nv-name").value.trim()){toast("Patient name is required","error");return}
+saving=true;setTimeout(()=>{saving=false},8000);
 let token=Math.max(0,Math.trunc(num($("#nv-token").value)));
-if(!editVisit){try{token=await nextSeq(tokKey(),1)}catch(e){toast("Token generate nahi hua: "+e.message,"error");return}}
+if(!editVisit){try{token=await nextSeq(tokKey(),1)}catch(e){toast("Token generate nahi hua: "+e.message,"error");saving=false;return}}
 const doc=activeDocs.find(d=>d.id===$("#nv-doc").value);
 try{
 let patientId,patientDbId=nv._patientDbId;
@@ -1936,9 +1951,18 @@ await qPut("visits",v);
 await audit(app.user.username,"CREATE","visits",v.id,"Visit "+patientId+" token "+token+" total "+v.total);
 toast("Saved ✔ Patient "+patientId+" • Token "+token);
 upsertLocal("visits",v);loadData().catch(()=>{});if(print==="lab")printLabSlip(v);else if(print)printSlip(v);go("billing");nvxOpenMlc(v);
-}catch(e){console.error(e);toast(e.message||"Could not save the record. Please try again.","error")}
+}catch(e){saving=false;console.error(e);toast(e.message||"Could not save the record. Please try again.","error")}
 };
 $("#nv-save").onclick=()=>doSave(false);
+try{drawCats()}catch(e){}
+{const old=document.getElementById("nv-sticky");if(old)old.remove();const sb=document.createElement("div");sb.id="nv-sticky";
+sb.style.cssText="position:sticky;bottom:12px;z-index:15;margin-top:12px;display:flex;gap:8px;align-items:center;background:rgba(15,23,42,.92);color:#fff;border-radius:16px;padding:10px 12px;box-shadow:0 10px 30px rgba(0,0,0,.35)";
+sb.innerHTML='<div style="flex:1;font-weight:800;font-size:14px" id="nv-stot">Total</div><button type="button" class="btn btn-success" id="nv-s1">💾 SAVE</button><button type="button" class="btn btn-primary" id="nv-s2">🖨 SAVE &amp; PRINT</button>';
+$("#page").appendChild(sb);
+$("#nv-s1").onclick=()=>doSave(false);$("#nv-s2").onclick=()=>doSave(true);
+const tot=()=>{const e=$("#nv-stot");if(!e)return;try{const t=totals();e.textContent="Total: "+C+" "+fmtMoney(t.total)+" • Due: "+C+" "+fmtMoney(t.due)}catch(x){}};
+$("#page").addEventListener("input",tot);$("#page").addEventListener("click",()=>setTimeout(tot,50));tot();
+const st=document.createElement("style");st.textContent="@media(max-width:1023px){#nv-sticky{bottom:78px!important}}";sb.appendChild(st)}
 $("#nv-saveprint").onclick=()=>doSave(true);
 $("#nv-savelab").onclick=()=>doSave("lab");
 $("#nv-clear").onclick=async()=>{
@@ -1973,13 +1997,19 @@ const s=app.settings;
 $("#page").innerHTML='<div class="card"><div class="card-h"><div><h2>Patient Directory</h2><div class="sub">Permanent patient records in the server database</div></div>'+
 '<div class="flex g8"><button class="btn btn-outline sm" id="pt-csv">⬇ EXPORT CSV</button><button class="btn btn-dark sm" id="pt-print">🖨 PRINT LIST</button></div></div>'+
 '<div class="card-b"><div class="grid mb" style="grid-template-columns:2fr 1fr"><input class="inp" id="pt-q" style="font-size:15px;padding:12px" placeholder="🔍 Search by MR No, name, mobile or CNIC…"><select class="inp" id="pt-g"><option value="">All Genders</option><option>Male</option><option>Female</option><option>Other</option></select></div>'+
+'<div class="mb"><select class="inp" id="pt-inv"></select><div class="hint" style="margin-top:4px">Investigation chunein (jaise Ultrasound ya koi khaas test) — sirf wohi mareez nazar aayenge jin ki wo investigation hui.</div></div>'+
 '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>MR No</th><th>Name</th><th>Age / Gender</th><th>Mobile</th><th>Visits</th><th>Total Billed</th><th>Due</th><th>Last Visit</th><th>Actions</th></tr></thead><tbody id="pt-rows"></tbody></table></div>'+
 '<p id="pt-more" style="font-size:12px;color:var(--slate-500);margin-top:8px"></p></div></div>';
 const stats=pid=>{const vs=app.visits.filter(v=>v.patientId===pid);
 return{count:vs.length,last:vs[0]?vs[0].date:"",billed:vs.reduce((a,b)=>a+b.total,0),due:vs.reduce((a,b)=>a+b.due,0)}};
+const invCat=it=>it.xray||/^x-?ray/i.test(it.description||"")?"xray":it.category==="ultrasound"?"ultrasound":it.category==="lab"?"lab":it.category==="injection"?"injection":"";
+const invNames={};app.visits.forEach(v=>(v.items||[]).forEach(it=>{const c=invCat(it);if(c)invNames[it.description]=c}));
+const grp={ultrasound:"🩻 Ultrasound",xray:"☢️ X-Ray",lab:"🧪 Lab Tests",injection:"💉 Injection / Drip"};
+$("#pt-inv").innerHTML='<option value="">All Investigations</option><option value="c:any">Koi bhi investigation hui</option>'+Object.keys(grp).map(c=>{const ns=Object.keys(invNames).filter(n=>invNames[n]===c).sort();return ns.length?'<optgroup label="'+grp[c]+'"><option value="c:'+c+'">— Saare '+grp[c]+' —</option>'+ns.map(n=>'<option value="n:'+esc(n)+'">'+esc(n)+'</option>').join("")+'</optgroup>':""}).join("");
+const invMatch=(pid,f)=>{if(!f)return true;return app.visits.some(v=>v.patientId===pid&&(v.items||[]).some(it=>{const c=invCat(it);if(!c)return false;if(f==="c:any")return true;if(f.indexOf("c:")===0)return c===f.slice(2);return it.description===f.slice(2)}))};
 const draw=()=>{
-const q=$("#pt-q").value.trim().toLowerCase(),g=$("#pt-g").value;
-const list=app.patients.filter(p=>(!g||p.gender===g)&&(!q||p.patientId.toLowerCase().includes(q)||mrDigits(p.patientId).includes(q.replace(/\D/g,""))||p.name.toLowerCase().includes(q)||(p.mobile||"").includes(q)||(p.cnic||"").includes(q)));
+const q=$("#pt-q").value.trim().toLowerCase(),g=$("#pt-g").value,fi=$("#pt-inv").value;
+const list=app.patients.filter(p=>(!g||p.gender===g)&&invMatch(p.patientId,fi)&&(!q||p.patientId.toLowerCase().includes(q)||mrDigits(p.patientId).includes(q.replace(/\D/g,""))||p.name.toLowerCase().includes(q)||(p.mobile||"").includes(q)||(p.cnic||"").includes(q)));
 $("#pt-more").textContent=list.length>300?"Showing first 300 of "+list.length+". Refine your search.":"";
 $("#pt-rows").innerHTML=list.length?list.slice(0,300).map(p=>{
 const st=stats(p.patientId);
@@ -2000,7 +2030,7 @@ await audit(app.user.username,"DELETE","patients",p.patientId,"Deleted patient "
 toast("Patient record deleted","info");draw();
 });
 };
-$("#pt-q").addEventListener("input",draw);$("#pt-g").addEventListener("change",draw);
+$("#pt-q").addEventListener("input",draw);$("#pt-g").addEventListener("change",draw);$("#pt-inv").addEventListener("change",draw);
 $("#pt-csv").onclick=()=>downloadCSV("patients.csv",
 ["MR No","Name","Age","Unit","Gender","Mobile","Address","CNIC","Blood Group","Visits","Total Billed","Due","Registered"],
 app.patients.map(p=>{const st=stats(p.patientId);return[padMr(p.patientId),p.name,p.age,p.ageUnit,p.gender,p.mobile,p.address,p.cnic,p.bloodGroup,st.count,st.billed,st.due,(p.createdAt||"").slice(0,10)]}));
