@@ -207,8 +207,8 @@ async function getClinic(code) {
   return v;
 }
 function clinicProblem(c) {
-  if (!c) return { status: 404, msg: "Clinic ID galat hai. Dobara check karein." };
-  if (!c.active) return { status: 403, msg: "Is clinic ka account band hai. Software provider se rabta karein: " + DEV_CONTACT };
+  if (!c) return { status: 404, msg: "Clinic ID is wrong. Please check again." };
+  if (!c.active) return { status: 403, msg: "This clinic account is deactivated. Please contact the software provider: " + DEV_CONTACT };
   /* expiry par ab login band nahi hota: clinic "sirf dekhne" (read-only) mode mein chala jata hai (neeche plan guard dekhein) */
   return null;
 }
@@ -238,7 +238,7 @@ app.use((req, res, next) => {
   const j = res.json.bind(res);
   res.json = (o) => {
     if (res.statusCode >= 500 && o && typeof o.error === "string" && /(\bER_[A-Z_]+|ECONN\w+|ETIMEDOUT|ENOTFOUND|sqlState|Access denied|Unknown column|SQL syntax|mysql)/i.test(o.error)) {
-      console.error("DB error (client ko chhupa diya):", o.error); o = Object.assign({}, o, { error: "Server / database masla. Thori der baad dobara try karein." });
+      console.error("DB error (client ko chhupa diya):", o.error); o = Object.assign({}, o, { error: "Server / database problem. Please try again in a little while." });
     }
     return j(o);
   };
@@ -290,7 +290,7 @@ app.get("/api/ai-test", masterAuth, async (req, res) => {
   if (req.query.list || req.query.model) {
     const t1 = Date.now();
     try {
-      if (!GEMINI_KEY) return res.json({ ok: false, error: "GEMINI_API_KEY server ko nahi mili" });
+      if (!GEMINI_KEY) return res.json({ ok: false, error: "The server did not receive GEMINI_API_KEY" });
       if (req.query.list) {
         const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": GEMINI_KEY }, signal: AbortSignal.timeout(15000) });
         const j = await r.json();
@@ -329,13 +329,13 @@ app.get("/api/health", async (req, res) => {
 });
 app.use("/api", async (req, res, next) => {
   try { await ensureReady(); next(); }
-  catch (e) { res.status(503).json({ error: "Database connect nahi ho rahi: " + errMsg(e) }); }
+  catch (e) { res.status(503).json({ error: "Could not connect to the database: " + errMsg(e) }); }
 });
 
 app.get("/api/clinic/:code", async (req, res) => {
   try {
     const code = cleanCode(req.params.code);
-    if (!validCode(code)) return res.status(404).json({ error: "Clinic ID galat hai. Dobara check karein." });
+    if (!validCode(code)) return res.status(404).json({ error: "Clinic ID is wrong. Please check again." });
     const c = await getClinic(code);
     const p = clinicProblem(c);
     if (p) return res.status(p.status).json({ error: p.msg });
@@ -345,9 +345,9 @@ app.get("/api/clinic/:code", async (req, res) => {
 
 /* ---------- MASTER panel API (sirf Zain Ali ke liye) ---------- */
 function masterAuth(req, res, next) {
-  if (WEAK_MASTER) return res.status(503).json({ error: "Owner panel band hai: config.json mein 'masterKey' (kam az kam 8 harf, default nahi) likhein. 'npm run security:secrets' chalayen." });
+  if (WEAK_MASTER) return res.status(503).json({ error: "Owner panel is disabled: set 'masterKey' in config.json (at least 8 characters, not the default). Run 'npm run security:secrets'." });
   const ik = "m|" + clientIp(req), wait = masterLimiter.blocked(ik);
-  if (wait) return res.status(429).json({ error: "Bohat zyada galat koshishen. " + Math.ceil(wait / 60000) + " minute baad try karein." });
+  if (wait) return res.status(429).json({ error: "Too many failed attempts. Try again after " + Math.ceil(wait / 60000) + " minute(s)." });
   const u = String(req.get("x-master-user") || "").trim().toLowerCase();
   if (u !== String(MASTER_USER).toLowerCase() || !safeEq(req.get("x-master-key"), MASTER_KEY)) {
     masterLimiter.fail(ik);
@@ -376,13 +376,13 @@ app.post("/api/master/clinics", masterAuth, async (req, res) => {
   try {
     const b = req.body || {};
     const code = cleanCode(b.code);
-    if (!validCode(code)) return res.status(400).json({ error: "Clinic ID sirf english letters/numbers (2-30), e.g. cityclinic" });
+    if (!validCode(code)) return res.status(400).json({ error: "Clinic ID must be English letters/numbers only (2-30), e.g. cityclinic" });
     if (!String(b.name || "").trim()) return res.status(400).json({ error: "Clinic / Medical Store ka naam likhein" });
     const clinicType = ["medicalstore","distributor"].includes(b.type) ? b.type : "clinic";
     if (!String(b.adminUser || "").trim() || !String(b.adminPass || "").trim())
-      return res.status(400).json({ error: "Admin username aur password likhein" });
+      return res.status(400).json({ error: "Enter the admin username and password" });
     const [ex] = await pool.query("SELECT code FROM clinics WHERE code=?", [code]);
-    if (ex.length) return res.status(409).json({ error: "Ye Clinic ID pehle se maujood hai" });
+    if (ex.length) return res.status(409).json({ error: "This Clinic ID already exists" });
     const cfgN = await getPlansCfg();
     const planKey = cfgN.plans[b.plan] ? b.plan : "trial";               /* naya account default Free Trial (30 din) */
     const expiryN = b.expiry || PLANS.startExpiry(planKey, todayStr(), cfgN);
@@ -400,7 +400,7 @@ app.put("/api/master/clinics/:code", masterAuth, async (req, res) => {
     const code = cleanCode(req.params.code);
     const b = req.body || {};
     const [ex] = await pool.query("SELECT * FROM clinics WHERE code=?", [code]);
-    if (!ex.length) return res.status(404).json({ error: "Clinic nahi mila" });
+    if (!ex.length) return res.status(404).json({ error: "Clinic not found" });
     const c = ex[0];
     const name = b.name !== undefined ? String(b.name).trim() || c.name : c.name;
     const address = b.address !== undefined ? String(b.address).trim() : c.address;
@@ -441,7 +441,7 @@ app.put("/api/master/plans", masterAuth, async (req, res) => {
 /* Renew lagana (Owner ke button se ya payment approve hone par): 1 mahina / 1 saal / Lifetime */
 async function applyRenew(code, period, wantPlan) {
   const [ex] = await pool.query("SELECT plan, DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry FROM clinics WHERE code=?", [code]);
-  if (!ex.length) throw Object.assign(new Error("Clinic nahi mila"), { status: 404 });
+  if (!ex.length) throw Object.assign(new Error("Clinic not found"), { status: 404 });
   const cfg = await getPlansCfg();
   const paid = k => cfg.plans[k] && k !== "trial" && k !== "lifetime";
   let plan = ex[0].plan || "pro", expiry;
@@ -474,8 +474,8 @@ app.post("/api/master/payreqs/:id/:act", masterAuth, async (req, res) => {
     const act = req.params.act;
     if (!["approve", "reject"].includes(act)) return res.status(400).json({ error: "approve ya reject" });
     const [r] = await pool.query("SELECT * FROM pay_requests WHERE id=?", [req.params.id]);
-    if (!r.length) return res.status(404).json({ error: "Request nahi mili" });
-    if (r[0].status !== "pending") return res.status(409).json({ error: "Ye request pehle hi " + r[0].status + " ho chuki hai" });
+    if (!r.length) return res.status(404).json({ error: "Request not found" });
+    if (r[0].status !== "pending") return res.status(409).json({ error: "This request has already been " + r[0].status });
     let out = {};
     if (act === "approve") out = await applyRenew(r[0].clinic, r[0].period, r[0].plan);
     await pool.query("UPDATE pay_requests SET status=?, note=?, decided=NOW() WHERE id=?", [act === "approve" ? "approved" : "rejected", String((req.body || {}).note || "").slice(0, 200), r[0].id]);
@@ -489,8 +489,8 @@ app.delete("/api/master/clinics/:code", masterAuth, async (req, res) => {
     const code = cleanCode(req.params.code);
     const b = req.body || {};
     const [ex] = await pool.query("SELECT code FROM clinics WHERE code=?", [code]);
-    if (!ex.length) return res.status(404).json({ error: "Clinic nahi mila" });
-    if (cleanCode(b.confirm) !== code) return res.status(400).json({ error: "Delete confirm karne ke liye Clinic ID bilkul sahi likhein" });
+    if (!ex.length) return res.status(404).json({ error: "Clinic not found" });
+    if (cleanCode(b.confirm) !== code) return res.status(400).json({ error: "To confirm the deletion, type the Clinic ID exactly" });
     const [r] = await pool.query("DELETE FROM records WHERE clinic=?", [code]);
     await pool.query("DELETE FROM counters WHERE ckey LIKE ?", [code + ":%"]);
     await pool.query("DELETE FROM clinics WHERE code=?", [code]);
@@ -578,19 +578,19 @@ function localAnswer(q, S) {
   const has = (...w) => w.some(x => t.includes(x));
   const T = S.todaySummary, Mo = S.monthSummary;
   if (has("due", "baqaya", "baaki", "udhaar", "udhar", "outstanding", "pending")) {
-    if (!S.topDues.length) return "Koi due / baqaya raqam nahi hai. ✅";
-    return "**Sab se zyada due (top " + S.topDues.length + "):**\n" +
+    if (!S.topDues.length) return "No dues / outstanding amounts. ✅";
+    return "**Highest dues (top " + S.topDues.length + "):**\n" +
       S.topDues.map(d => "- " + d.patient + " (" + d.mr + ") — **" + M(d.due) + "** — " + d.date + (d.mobile ? " — " + d.mobile : "")).join("\n") +
       "\n\nKul due (is list ka): **" + M(S.topDues.reduce((a, b) => a + b.due, 0)) + "**";
   }
   if (has("low stock", "stock", "dawai", "medicine", "inventory")) {
     return S.inventory.lowStock.length
-      ? "**Kam stock wali cheezein:**\n" + S.inventory.lowStock.map(i => "- " + i.item + " — stock **" + i.stock + "** (reorder " + i.reorder + ")").join("\n")
-      : "Inventory mein " + S.inventory.items + " items hain, koi bhi low stock nahi. ✅";
+      ? "**Low stock items:**\n" + S.inventory.lowStock.map(i => "- " + i.item + " — stock **" + i.stock + "** (reorder " + i.reorder + ")").join("\n")
+      : "Inventory has " + S.inventory.items + " items, none of them low on stock. ✅";
   }
   if (has("doctor", "dr.", "dr ")) {
-    if (!S.doctorStats.length) return "Is mahine abhi tak kisi doctor ka koi patient record nahi hai.";
-    return "**Doctor-wise (is mahine):**\n| Doctor | Aaj | Is mahine | Billing |\n|---|---|---|---|\n" +
+    if (!S.doctorStats.length) return "No doctor has any patient record this month yet.";
+    return "**Doctor-wise (this month):**\n| Doctor | Today | This month | Billing |\n|---|---|---|---|\n" +
       S.doctorStats.map(d => "| " + d.doctor + " | " + d.todayPatients + " | " + d.monthPatients + " | " + M(d.monthBilled) + " |").join("\n");
   }
   if (has("expense", "kharcha", "kharch", "akhrajat")) {
@@ -598,32 +598,32 @@ function localAnswer(q, S) {
     return "**Is mahine ka kharcha: " + M(Mo.expenses) + "**" + (e.length ? "\n" + e.map(x => "- " + x[0] + ": " + M(x[1])).join("\n") : "");
   }
   if (has("profit", "munafa", "net", "faida")) {
-    return "**Aaj ka net:** " + M(T.net) + "\n**Is mahine ka net:** " + M(Mo.net) + "\n(Received − Expenses)";
+    return "**Todays net:** " + M(T.net) + "\n**Net this month:** " + M(Mo.net) + "\n(Received − Expenses)";
   }
   if (has("lead", "whatsapp", "inquiry")) {
-    return "Kul leads: **" + S.leads.total + "**\n" + Object.entries(S.leads.byStatus).map(x => "- " + x[0] + ": " + x[1]).join("\n");
+    return "Total leads: **" + S.leads.total + "**\n" + Object.entries(S.leads.byStatus).map(x => "- " + x[0] + ": " + x[1]).join("\n");
   }
   if (has("appointment", "apointment")) {
     return S.appointmentsToday.length
-      ? "**Aaj ki appointments:**\n" + S.appointmentsToday.map(a => "- " + (a.time || "") + " " + a.patient + " → " + (a.doctor || "-") + " (" + a.status + ")").join("\n")
-      : "Aaj koi appointment darj nahi.";
+      ? "**Todays appointments:**\n" + S.appointmentsToday.map(a => "- " + (a.time || "") + " " + a.patient + " → " + (a.doctor || "-") + " (" + a.status + ")").join("\n")
+      : "No appointments recorded today.";
   }
   if (has("staff", "salary", "payroll", "tankhwah")) {
     return "Active staff: **" + S.staff.count + "**\nMonthly payroll: **" + M(S.staff.monthlyPayroll) + "**";
   }
   if (has("last 7", "7 din", "hafta", "week")) {
-    return "**Pichle 7 din:**\n| Date | Patients | Received |\n|---|---|---|\n" + S.last7Days.map(d => "| " + d.date + " | " + d.patients + " | " + M(d.received) + " |").join("\n");
+    return "**Last 7 days:**\n| Date | Patients | Received |\n|---|---|---|\n" + S.last7Days.map(d => "| " + d.date + " | " + d.patients + " | " + M(d.received) + " |").join("\n");
   }
   if (has("month", "mahina", "mahine", "monthly")) {
-    return "**Is mahine ka khulasa:**\n- Patients: **" + Mo.patients + "**\n- Billing: **" + M(Mo.billed) + "**\n- Received: **" + M(Mo.received) + "**\n- Due: **" + M(Mo.due) + "**\n- Expenses: **" + M(Mo.expenses) + "**\n- Net: **" + M(Mo.net) + "**";
+    return "**This month summary:**\n- Patients: **" + Mo.patients + "**\n- Billing: **" + M(Mo.billed) + "**\n- Received: **" + M(Mo.received) + "**\n- Due: **" + M(Mo.due) + "**\n- Expenses: **" + M(Mo.expenses) + "**\n- Net: **" + M(Mo.net) + "**";
   }
   if (has("token", "visit", "patient", "mareez", "aaj", "today", "collection", "wasool", "amdan", "income", "received", "kitne")) {
-    let out = "**Aaj (" + S.today + ") ka khulasa:**\n- Patients: **" + T.patients + "**\n- Billing: **" + M(T.billed) + "**\n- Received: **" + M(T.received) + "**\n- Due: **" + M(T.due) + "**\n- OPD " + M(T.opd) + " • Lab " + M(T.lab) + " • Ultrasound " + M(T.ultrasound) + "\n- Expenses: **" + M(T.expenses) + "** → Net **" + M(T.net) + "**";
+    let out = "**Today (" + S.today + ") summary:**\n- Patients: **" + T.patients + "**\n- Billing: **" + M(T.billed) + "**\n- Received: **" + M(T.received) + "**\n- Due: **" + M(T.due) + "**\n- OPD " + M(T.opd) + " • Lab " + M(T.lab) + " • Ultrasound " + M(T.ultrasound) + "\n- Expenses: **" + M(T.expenses) + "** → Net **" + M(T.net) + "**";
     if (S.todayVisits.length && has("patient", "mareez", "token", "visit", "list"))
       out += "\n\n| Token | Patient | Doctor | Total | Status |\n|---|---|---|---|---|\n" + S.todayVisits.slice(0, 25).map(v => "| " + v.token + " | " + v.patient + " | " + v.doctor + " | " + M(v.total) + " | " + v.status + " |").join("\n");
     return out;
   }
-  return "Main aap ke clinic ke database se jawab deta hoon. Aise poochein:\n- **Aaj kitni collection hui?**\n- **Aaj ke patients dikhao**\n- **Kis ka due baqaya hai?**\n- **Doctor-wise report**\n- **Is mahine ka kharcha / net**\n- **Low stock dawaiyan**\n- **Pichle 7 din**\n\n_(Offline mode — poori AI chat ke liye config.json mein Gemini ya Claude key lagayein.)_";
+  return "I answer from your clinic database. Ask things like:\n- **How much was collected today?**\n- **Show today's patients**\n- **Who has dues?**\n- **Doctor-wise report**\n- **This month's expenses / net**\n- **Low stock medicines**\n- **Last 7 days**\n\n_(Offline mode — for the full AI chat, set a Gemini or Claude key in config.json.)_";
 }
 
 /* Gemini: ek model busy ho (503 "high demand", 429, timeout) to khud agla model try karta hai */
@@ -653,7 +653,7 @@ async function geminiGenerate(body, opt) {
   const now = Date.now();
   const models = [GEMINI_MODEL].concat(found.slice(0, 6), GEMINI_FALLBACKS).filter((m, i, a) => m && a.indexOf(m) === i && !(geminiBad.get(m) > now)).slice(0, opt.maxModels || 6);
   if (!models.length) { geminiBad.clear(); models.push(GEMINI_MODEL, "gemini-flash-latest"); }
-  let lastErr = "Gemini jawab nahi de saka";
+  let lastErr = "Gemini could not answer";
   for (const model of models) {
     try {
       let b = body;
@@ -674,8 +674,8 @@ async function geminiGenerate(body, opt) {
       const ps = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts;
       const t = ps && ps.map(p => p.text || "").join("");
       if (t) return t;
-      lastErr = "Gemini(" + model + ") ne khali jawab diya"; console.error(lastErr);
-    } catch (e) { lastErr = "Gemini(" + model + "): " + (e && (e.name === "TimeoutError" || e.name === "AbortError") ? "der lag gayi" : errMsg(e)); console.error(lastErr); }
+      lastErr = "Gemini(" + model + ") returned an empty answer"; console.error(lastErr);
+    } catch (e) { lastErr = "Gemini(" + model + "): " + (e && (e.name === "TimeoutError" || e.name === "AbortError") ? "timed out" : errMsg(e)); console.error(lastErr); }
   }
   throw new Error(lastErr);
 }
@@ -703,12 +703,12 @@ async function askLLM(system, history, message) {
 
 const SOFTWARE_GUIDE = [
   "Login: Clinic ID + username + password. Admin account clinic ke owner (Zain Ali) ne banaya hota hai.",
-  "New Visit: patient ka naam, age, gender, mobile likhein, doctor chunein; Token No AUTOMATIC banta hai (har din, har doctor ka alag). Lab test / ultrasound add karke bill, discount aur received amount likhein, phir Save ya Save & Print.",
-  "Patients: purane patient MR number / naam / mobile se search karein; EMR mein visit history aur clinical notes hain.",
-  "Doctors: Doctors page par Add Doctor se naam, specialization, qualification, fee, shift aur PHOTO lagayein. Commission % bhi set ho sakta hai.",
-  "Lab / Ultrasound: worklists aur test prices (Tests). Billing: bills, dues, cancel/delete (permission ke saath). Expenses: rozana kharcha. Reports: daily/monthly collection, doctor-wise, due reports, CSV aur Print.",
-  "Users (sirf Admin): naye users (reception, doctor) banayein aur har module ki permission dein ya hatayein. Settings: clinic ka naam, address, timing, slip size, currency. Backup: data download/restore.",
-  "Appointments, Leads, Inventory (low stock), Staff modules bhi hain. AI Agent clinic ke data se sawalon ke jawab deta hai.",
+  "New Visit: enter the patient name, age, gender and mobile, and choose the doctor; the Token No is generated AUTOMATICALLY. Add lab tests / ultrasound, enter the discount and received amount, then Save or Save & Print.",
+  "Patients: search existing patients by MR number / name / mobile; the EMR has the visit history and clinical notes.",
+  "Doctors: on the Doctors page use Add Doctor to enter the name, specialization, qualification, fee, shift and PHOTO. A commission % can also be set.",
+  "Lab / Ultrasound: worklists and test prices (Tests). Billing: bills, dues, cancel/delete (with permission). Expenses: daily expenses. Reports: daily/monthly collection, doctor-wise, due reports, CSV and Print.",
+  "Users (Admin only): create new users (reception, doctor) and give or remove permission for each module. Settings: clinic name, address, timing, slip size, currency. Backup: download / restore data.",
+  "There are also Appointments, Leads, Inventory (low stock) and Staff modules. The AI Agent answers questions from the clinic data.",
   "Software developer: " + DEV_CONTACT
 ].join("\n");
 const SYSTEM_PROMPT = S =>
@@ -733,12 +733,12 @@ async function publicInfo(code) {
 app.post("/api/agent/public", async (req, res) => {
   try {
     if (!WEBHOOK_KEY || req.get("x-webhook-key") !== WEBHOOK_KEY)
-      return res.status(401).json({ error: "Webhook key galat ya set nahi (config.json mein webhookKey likhein)" });
+      return res.status(401).json({ error: "Webhook key is wrong or not set (set webhookKey in config.json)" });
     const code = cleanCode(req.get("x-clinic") || req.body.clinic);
     const c = await getClinic(code); const p = clinicProblem(c);
     if (p) return res.status(p.status).json({ error: p.msg });
     const message = String((req.body && req.body.message) || "").slice(0, 1500);
-    if (!message) return res.status(400).json({ error: "message likhein" });
+    if (!message) return res.status(400).json({ error: "Type a message" });
     const info = await publicInfo(code);
     const sys = "You are the WhatsApp front-desk assistant of " + info.clinic.name + ". Use ONLY this data: " + JSON.stringify(info) +
       ". Answer timing, address, doctors, test prices politely and briefly in the patient's language (English/Urdu/Roman Urdu). " +
@@ -767,17 +767,17 @@ const dropUserCache = code => { for (const k of userCache.keys()) if (k.startsWi
 
 app.post("/api/login", async (req, res) => {
   try {
-    if (!SECRET_OK) return res.status(503).json({ error: "Server ki security setup poori nahi: config.json mein sessionSecret ya masterKey likhein ('npm run security:secrets')." });
+    if (!SECRET_OK) return res.status(503).json({ error: "Server security setup is incomplete: set sessionSecret or masterKey in config.json ('npm run security:secrets')." });
     const b = req.body || {};
     const code = cleanCode(b.clinic || req.get("x-clinic"));
     const un = String(b.username || "").trim();
     const pw = String(b.password == null ? "" : b.password);
-    if (!validCode(code) || !un || !pw) return res.status(400).json({ error: "Clinic ID, username aur password likhein" });
+    if (!validCode(code) || !un || !pw) return res.status(400).json({ error: "Enter the Clinic ID, username and password" });
     const c = await getClinic(code), prob = clinicProblem(c);
     if (prob) return res.status(prob.status).json({ error: prob.msg });
     const ak = "a|" + code + "|" + un.toLowerCase(), ik = "i|" + clientIp(req);
     const wait = Math.max(loginLimiter.blocked(ak), ipLimiter.blocked(ik));
-    if (wait) return res.status(429).json({ error: "Bohat zyada galat koshishen. " + Math.max(1, Math.ceil(wait / 60000)) + " minute baad dobara try karein." });
+    if (wait) return res.status(429).json({ error: "Too many failed attempts. Try again after " + Math.max(1, Math.ceil(wait / 60000)) + " minute(s)." });
     const users = await loadStore(code, "users");
     const u = users.find(x => String(x.username || "").toLowerCase() === un.toLowerCase());
     const good = await SEC.verifyPassword(pw, u && u.password ? u.password : DUMMY_HASH);
@@ -787,7 +787,7 @@ app.post("/api/login", async (req, res) => {
     }
     loginLimiter.ok(ak);
     if (u.active === false) return res.status(403).json({ error: "This account is disabled" });
-    if (b.role && u.role !== b.role) return res.status(400).json({ error: "Aap ne ghalat Login As select kiya hai. Is username ka account: " + u.role });
+    if (b.role && u.role !== b.role) return res.status(400).json({ error: "You selected the wrong Login As. The account type of this username: " + u.role });
     if (!SEC.isHashed(u.password)) {                 /* purana plain-text password pehle login par hi hash ho jata hai */
       u.password = await SEC.hashPassword(pw);
       await pool.query("UPDATE records SET data=? WHERE clinic=? AND store='users' AND id=?", [JSON.stringify(u), code, String(u.id)]);
@@ -805,7 +805,7 @@ app.post("/api/login", async (req, res) => {
 app.use("/api", async (req, res, next) => {
   try {
     const code = cleanCode(req.get("x-clinic") || req.query.clinic);
-    if (!validCode(code)) return res.status(403).json({ error: "Clinic ID missing. Dobara login karein." });
+    if (!validCode(code)) return res.status(403).json({ error: "Clinic ID missing. Please log in again." });
     const c = await getClinic(code);
     const p = clinicProblem(c);
     if (p) return res.status(p.status).json({ error: p.msg });
@@ -814,12 +814,12 @@ app.use("/api", async (req, res, next) => {
     if (isOwnerReq(req)) {                                   /* master panel wala owner (master key ke saath) */
       req.owner = true; req.user = { id: "owner", username: String(req.get("x-master-user") || "owner"), role: "owner" };
     } else if (!(req.method === "GET" && req.path === "/agent/status")) {
-      if (!SECRET_OK) return res.status(503).json({ error: "Server ki security setup poori nahi (sessionSecret / masterKey)." });
+      if (!SECRET_OK) return res.status(503).json({ error: "Server security setup is incomplete (sessionSecret / masterKey)." });
       const m = /^Bearer\s+(.+)$/i.exec(String(req.get("authorization") || ""));
       const t = m ? SEC.verifyToken(m[1].trim(), SESSION_SECRET) : null;
-      if (!t || t.c !== code) return res.status(401).json({ error: "Login zaroori hai. Dobara login karein.", code: "AUTH" });
+      if (!t || t.c !== code) return res.status(401).json({ error: "Login required. Please log in again.", code: "AUTH" });
       const u = await getUserCached(code, t.u);
-      if (!u || u.active === false) return res.status(401).json({ error: "Account band ya mojood nahi. Dobara login karein.", code: "AUTH" });
+      if (!u || u.active === false) return res.status(401).json({ error: "Account is deactivated or does not exist. Please log in again.", code: "AUTH" });
       req.user = u;
     }
     const gm = req.path.match(/^\/(users|settings)(\/|$)/);
@@ -829,7 +829,7 @@ app.use("/api", async (req, res, next) => {
         const [ex] = await pool.query("SELECT 1 FROM records WHERE clinic=? AND store='settings' LIMIT 1", [code]);
         allow = ex.length === 0;
       }
-      if (!allow) return res.status(403).json({ error: "Users aur Settings sirf Owner badal sakta hai. Software provider se rabta karein: " + DEV_CONTACT });
+      if (!allow) return res.status(403).json({ error: "Only the Owner can change Users and Settings. Please contact the software provider: " + DEV_CONTACT });
     }
     next();
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
@@ -866,19 +866,19 @@ app.post("/api/payreq", async (req, res) => {
   try {
     const b = req.body || {}, cfg = await getPlansCfg();
     if (!req.owner && !(req.user && (req.user.role === "admin")))
-      return res.status(403).json({ error: "Payment sirf Admin jama karwa sakta hai." });
+      return res.status(403).json({ error: "Only the Admin can submit a payment." });
     const plan = String(b.plan || ""), period = String(b.period || "");
-    if (!["basic", "pro", "lifetime"].includes(plan) || !cfg.plans[plan]) return res.status(400).json({ error: "Plan chunein" });
-    if (!["month", "year", "lifetime"].includes(period) || (plan === "lifetime") !== (period === "lifetime")) return res.status(400).json({ error: "Plan aur muddat match nahi karte" });
+    if (!["basic", "pro", "lifetime"].includes(plan) || !cfg.plans[plan]) return res.status(400).json({ error: "Choose a plan" });
+    if (!["month", "year", "lifetime"].includes(period) || (plan === "lifetime") !== (period === "lifetime")) return res.status(400).json({ error: "The plan and period do not match" });
     const trx = String(b.trx || "").trim().slice(0, 80);
-    if (trx.length < 4) return res.status(400).json({ error: "Transaction ID likhein (kam az kam 4 harf)" });
+    if (trx.length < 4) return res.status(400).json({ error: "Enter the Transaction ID (at least 4 characters)" });
     const shot = b.shot ? String(b.shot) : null;
-    if (shot && (!/^data:image\/(jpeg|png|webp);base64,/.test(shot) || shot.length > 1500000)) return res.status(400).json({ error: "Screenshot choti tasveer honi chahiye (JPG/PNG)" });
+    if (shot && (!/^data:image\/(jpeg|png|webp);base64,/.test(shot) || shot.length > 1500000)) return res.status(400).json({ error: "The screenshot must be a small image (JPG/PNG)" });
     const amount = plan === "lifetime" ? cfg.plans.lifetime.price : cfg.plans[plan].price * (period === "year" ? cfg.yearMonths : 1);
     const [[pn]] = await pool.query("SELECT COUNT(*) AS n FROM pay_requests WHERE clinic=? AND status='pending'", [req.clinic]);
-    if (Number(pn.n) >= 5) return res.status(429).json({ error: "Pehle ki requests abhi check nahi hui. Thora intezar karein." });
+    if (Number(pn.n) >= 5) return res.status(429).json({ error: "Your earlier requests have not been checked yet. Please wait a little." });
     const [dup] = await pool.query("SELECT 1 FROM pay_requests WHERE trx=? AND status<>'rejected' LIMIT 1", [trx]);
-    if (dup.length) return res.status(409).json({ error: "Ye Transaction ID pehle jama ho chuki hai." });
+    if (dup.length) return res.status(409).json({ error: "This Transaction ID has already been submitted." });
     const id = "pr_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
     await pool.query("INSERT INTO pay_requests (id,clinic,plan,period,amount,trx,sender,shot) VALUES (?,?,?,?,?,?,?,?)", [id, req.clinic, plan, period, amount, trx, String(b.sender || "").trim().slice(0, 40), shot]);
     res.json({ ok: true, id, amount });
@@ -891,11 +891,11 @@ app.use("/api", async (req, res, next) => {
     const st = PLANS.planStatus(c, cfg, todayStr());
     req.planSt = st;
     if (st.readOnly && !req.owner)
-      return planErr(res, 402, "EXPIRED", "Aap ka " + st.name + " plan " + st.expiry + " ko khatam ho gaya. Ab sirf dekh sakte hain, naya data save nahi hoga. Renew ke liye rabta karein: " + DEV_CONTACT);
+      return planErr(res, 402, "EXPIRED", "Your " + st.name + " plan expired on " + st.expiry + ". You can only view data now; new data will not be saved. To renew, contact: " + DEV_CONTACT);
     const store = (req.path.match(/^\/([a-z]+)(\/|$)/) || [])[1];
     const mod = PLANS.STORE_MODULE[store];
     if (mod && !req.owner && !st.modules[mod])
-      return planErr(res, 402, "PLAN", (mod === "store" ? "Medical Store" : "Distributor") + " sirf Pro plan mein hai. Upgrade ke liye rabta karein: " + DEV_CONTACT);
+      return planErr(res, 402, "PLAN", (mod === "store" ? "Medical Store" : "Distributor") + " is only available in the Pro plan. To upgrade, contact: " + DEV_CONTACT);
     /* naye users ki limit */
     if (store === "users" && req.method === "PUT" && st.limits.users !== null) {
       const id = recId(req.body);
@@ -917,7 +917,7 @@ app.use("/api", async (req, res, next) => {
         if (fresh) {
           const u = await usageFor(req.clinic);
           if (u.patients + fresh > st.limits.patients)
-            return planErr(res, 402, "LIMIT", "Is mahine ke " + st.limits.patients + " naye mareez poore ho gaye (" + st.name + " plan). Plan upgrade karein: " + DEV_CONTACT);
+            return planErr(res, 402, "LIMIT", "The limit of " + st.limits.patients + " new patients this month is reached (" + st.name + " plan). To upgrade, contact: " + DEV_CONTACT);
         }
       }
     }
@@ -926,7 +926,7 @@ app.use("/api", async (req, res, next) => {
       const ym = todayStr().slice(0, 7);
       const [r] = await pool.query("SELECT n FROM ai_usage WHERE clinic=? AND ym=?", [req.clinic, ym]);
       if ((r.length ? Number(r[0].n) : 0) >= st.limits.ai)
-        return planErr(res, 402, "LIMIT", "Is mahine ke " + st.limits.ai + " AI sawal poore ho gaye (" + st.name + " plan). Plan upgrade karein.");
+        return planErr(res, 402, "LIMIT", "The limit of " + st.limits.ai + " AI questions this month is reached (" + st.name + " plan). Please upgrade your plan.");
     }
     if (req.path === "/agent")
       await pool.query("INSERT INTO ai_usage (clinic,ym,n) VALUES (?,?,1) ON DUPLICATE KEY UPDATE n=n+1", [req.clinic, todayStr().slice(0, 7)]);
@@ -939,8 +939,8 @@ app.use("/api", (req, res, next) => {
   const pth = req.path, isScan = pth === "/scan-medicine" || pth === "/scan-bill", isAgent = pth === "/agent" && req.method === "POST";
   if (!isScan && !isAgent) return next();
   if (!req.owner && !SEC.canUser(req.user, isScan ? "inventory" : "agent", req.clinicType))
-    return res.status(403).json({ error: "Is kaam ki ijazat nahi." });
-  if (!aiLimiter.hit("ai|" + req.clinic + "|" + (req.user && req.user.id))) return res.status(429).json({ error: "Bohat zyada requests. Ek minute baad dobara try karein." });
+    return res.status(403).json({ error: "You do not have permission for this." });
+  if (!aiLimiter.hit("ai|" + req.clinic + "|" + (req.user && req.user.id))) return res.status(429).json({ error: "Too many requests. Please wait a minute." });
   next();
 });
 
@@ -948,7 +948,7 @@ app.use("/api", (req, res, next) => {
 async function askVision(system, images, prompt, opt) {
   opt = opt || {};
   const imgs = (images || []).slice(0, 3).map(i => ({ mime: String(i.mime || "image/jpeg"), data: String(i.data || "").replace(/^data:[^,]*,/, "") })).filter(i => i.data);
-  if (!imgs.length) throw new Error("Photo nahi mili");
+  if (!imgs.length) throw new Error("Photo not received");
   let gemErr = null;
   if (GEMINI_KEY) {
     const parts = imgs.map(i => ({ inlineData: { mimeType: i.mime, data: i.data } })); parts.push({ text: prompt });
@@ -967,8 +967,8 @@ async function askVision(system, images, prompt, opt) {
     return (j.content || []).map(b => b.text || "").join("");
   }
   throw new Error(IS_VERCEL
-    ? "AI key set nahi hai. Vercel → Project → Settings → Environment Variables mein GEMINI_API_KEY (ya ANTHROPIC_API_KEY) daalein, phir Redeploy karein."
-    : "AI key set nahi hai. config.json mein geminiKey ya anthropicKey likhein, phir server restart karein.");
+    ? "AI key is not set. Add GEMINI_API_KEY (or ANTHROPIC_API_KEY) in Vercel → Project → Settings → Environment Variables, then Redeploy."
+    : "AI key is not set. Set geminiKey or anthropicKey in config.json, then restart the server.");
 }
 function parseJsonLoose(raw) {
   let data = null;
@@ -976,13 +976,13 @@ function parseJsonLoose(raw) {
   try { data = JSON.parse(t); } catch (e) { const m = t.match(/[\[{][\s\S]*[\]}]/); if (m) data = JSON.parse(m[0]); }
   return data;
 }
-const aiErrMsg = e => (e && (e.name === "TimeoutError" || e.name === "AbortError")) ? "AI abhi busy hai. 1 minute baad dobara try karein." : errMsg(e);
+const aiErrMsg = e => (e && (e.name === "TimeoutError" || e.name === "AbortError")) ? "The AI is busy right now. Please try again in 1 minute." : errMsg(e);
 
 app.post("/api/scan-medicine", async (req, res) => {
   try {
     const cats = Array.isArray(req.body.categories) ? req.body.categories.slice(0, 80).map(x => String(x).slice(0, 60)) : [];
     const imgs = (Array.isArray(req.body.images) ? req.body.images : []).slice(0, 3);
-    if (!imgs.length) throw new Error("Photo nahi mili");
+    if (!imgs.length) throw new Error("Photo not received");
     const sys = "You read ONE photo of medicine packaging (it may be the front, back, side flap, strip or bottle; often Pakistani products with English and Urdu text). " +
       "Extract the printed facts and reply with ONE JSON object only, no markdown. Use null for anything not clearly visible in THIS photo; never guess prices, batch or dates.";
     const prompt = "Return JSON with keys: " +
@@ -1004,7 +1004,7 @@ app.post("/api/scan-medicine", async (req, res) => {
       catch (e) { return { err: e }; }
     }));
     const okr = results.filter(r => r.d && typeof r.d === "object" && !Array.isArray(r.d));
-    if (!okr.length) throw (results.find(r => r.err) || {}).err || new Error("Scan result samajh nahi aaya, dobara photo lein");
+    if (!okr.length) throw (results.find(r => r.err) || {}).err || new Error("Could not understand the scan result, please take the photo again");
     const data = {};
     for (const r of okr) for (const k of Object.keys(r.d)) { const v = r.d[k]; if ((data[k] === undefined || data[k] === null || data[k] === "") && v !== null && v !== undefined && v !== "") data[k] = v; }
     res.json({ ok: true, data, photos: imgs.length, failed: results.length - okr.length });
@@ -1020,7 +1020,7 @@ app.post("/api/scan-bill", async (req, res) => {
   try {
     const cats = Array.isArray(req.body.categories) ? req.body.categories.slice(0, 80).map(x => String(x).slice(0, 60)) : [];
     const img = req.body.image;
-    if (!img || !img.data) throw new Error("Photo nahi mili");
+    if (!img || !img.data) throw new Error("Photo not received");
     const sys = "You read ONE photograph, screenshot or scan of a purchase bill / invoice / challan / handwritten stock list that a pharmacy or medical store received from a supplier in Pakistan. " +
       "Bills come in MANY different layouts: thermal receipts, computer invoices, handwritten slips, English or Urdu, with or without batch / expiry / discount / tax columns. The photo may be slightly curved or tilted, with fingers or clutter around it. " +
       "Your job: work out what each column means (use the column headings when there are any, otherwise the position and the numbers), then read every product row. Reply with ONE JSON object only, no markdown. Use null for anything not clearly visible. Never invent numbers.";
@@ -1052,7 +1052,7 @@ app.post("/api/scan-bill", async (req, res) => {
       "If you are unsure about the layout, still return every product with at least name and qty.";
     const raw = await askVision(sys, [img], prompt, { timeoutMs: 28000, maxModels: 2, maxTokens: 6000 });
     const d = parseJsonLoose(raw);
-    if (!d || typeof d !== "object") throw new Error("Bill samajh nahi aaya, dobara saaf photo lein");
+    if (!d || typeof d !== "object") throw new Error("Could not understand the bill, please take a clearer photo");
     const items = (Array.isArray(d.items) ? d.items : []).slice(0, 80).filter(x => x && x.name).map(x => ({
       name: String(x.name).slice(0, 120), generic: x.generic ? String(x.generic).slice(0, 120) : null, category: x.category ? String(x.category).slice(0, 60) : null,
       company: x.company ? String(x.company).slice(0, 60) : null, qtyText: x.qtyText ? String(x.qtyText).slice(0, 30) : null, unit: x.unit ? String(x.unit).slice(0, 20) : null, qty: x.qty, loose: x.loose, bonus: x.bonus, packUnits: x.packUnits, rate: x.rate, mrp: x.mrp, disc: x.disc, amount: x.amount,
@@ -1069,7 +1069,7 @@ app.post("/api/scan-bill", async (req, res) => {
 app.post("/api/agent", async (req, res) => {
   try {
     const message = String((req.body && req.body.message) || "").slice(0, 1500).trim();
-    if (!message) return res.status(400).json({ error: "Sawal likhein" });
+    if (!message) return res.status(400).json({ error: "Type a question" });
     const S = await buildSnapshot(req.clinic);
     let reply = null, mode = "local", note = "";
     if (GEMINI_KEY || CLAUDE_KEY) {
@@ -1129,7 +1129,7 @@ const okStore = (req, res) => { if (STORES.indexOf(req.params.store) < 0) { res.
 /* SERVER-SIDE permission: browser ki buttons chhupane par bharosa nahi — server khud check karta hai */
 const storeWriteOk = (req, res, store) => {
   if (req.owner || SEC.canWriteStore(req.user, store, req.clinicType)) return true;
-  res.status(403).json({ error: "Is kaam ki ijazat nahi (" + store + ")." }); return false;
+  res.status(403).json({ error: "You do not have permission for this (" + store + ")." }); return false;
 };
 const DELETE_NEEDS_PERM = new Set(["trash","patients","visits","payments","doctors","tests","expenses","staff","attendance","diststores","distorders","distledger","distmaster","appointments","leads"]);
 /* users store: password hamesha hash ho kar jata hai; khali password = purana wala barkarar */
@@ -1196,7 +1196,7 @@ app.post("/api/:store/bulk", async (req, res) => {
 app.delete("/api/:store/:id", async (req, res) => {
   if (!okStore(req, res) || !storeWriteOk(req, res, req.params.store)) return;
   if (!req.owner && DELETE_NEEDS_PERM.has(req.params.store) && !SEC.canUser(req.user, "delete", req.clinicType))
-    return res.status(403).json({ error: "Delete karne ki ijazat nahi." });
+    return res.status(403).json({ error: "You do not have permission to delete." });
   try {
     if (req.params.store === "users" && req.params.id === ADMIN_ID) return res.json({ ok: true });
     await pool.query("DELETE FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, req.params.store, req.params.id]);
@@ -1208,7 +1208,7 @@ app.delete("/api/:store", async (req, res) => {
   if (!okStore(req, res)) return;
   /* poora store khali karna: sirf owner, ya aisa admin jis ke paas Backup + Delete dono ijazat hon */
   if (!req.owner && !(SEC.canUser(req.user, "backup", req.clinicType) && SEC.canUser(req.user, "delete", req.clinicType)))
-    return res.status(403).json({ error: "Poora data mitane ki ijazat nahi." });
+    return res.status(403).json({ error: "You do not have permission to erase all data." });
   try {
     if (req.params.store === "users")
       await pool.query("DELETE FROM records WHERE clinic=? AND store='users' AND id<>?", [req.clinic, ADMIN_ID]);
@@ -1222,7 +1222,7 @@ app.delete("/api/:store", async (req, res) => {
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   const tooBig = err && err.type === "entity.too.large";
-  res.status(tooBig ? 413 : (err && err.status) || 500).json({ error: tooBig ? "Data bohat bada hai (25MB se zyada)" : errMsg(err) });
+  res.status(tooBig ? 413 : (err && err.status) || 500).json({ error: tooBig ? "Data is too large (more than 25MB)" : errMsg(err) });
 });
 process.on("unhandledRejection", (e) => console.error("unhandledRejection:", errMsg(e)));
 process.on("uncaughtException", (e) => console.error("uncaughtException:", errMsg(e)));
@@ -1245,7 +1245,7 @@ if (IS_VERCEL || require.main !== module) {
         console.log(" Frontend     : http://localhost:" + PORT + "/");
         console.log(" Master panel : http://localhost:" + PORT + "/master.html");
         console.log(" Database     : MySQL -> " + DB.database);
-        console.log(" AI Agent     : " + (GEMINI_KEY ? "Gemini (" + GEMINI_MODEL + ")" : CLAUDE_KEY ? "Claude (" + CLAUDE_MODEL + ")" : "OFFLINE mode (AI key nahi lagi)"));
+        console.log(" AI Agent     : " + (GEMINI_KEY ? "Gemini (" + GEMINI_MODEL + ")" : CLAUDE_KEY ? "Claude (" + CLAUDE_MODEL + ")" : "OFFLINE mode (no AI key set)"));
         if (WEAK_MASTER) console.log(" WARNING      : masterKey kamzor/khali hai => Owner panel BAND. 'npm run security:secrets' chalayen.");
         console.log(" Software developed by " + DEV_CONTACT);
         console.log("==================================================");
