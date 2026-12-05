@@ -627,7 +627,7 @@ fetch() API calls ke zariye. Saara design/features wohi hain.
 ============================================================ */
 "use strict";
 /* ================= CONSTANTS ================= */
-const STORES=["patients","visits","doctors","tests","payments","expenses","users","settings","audit","counters","appointments","leads","inventory","staff","usreports","labreports","attendance","diststores","distorders","distledger","distmaster"];
+const STORES=["patients","visits","doctors","tests","payments","expenses","users","settings","audit","counters","appointments","leads","inventory","staff","usreports","labreports","attendance","diststores","distorders","distledger","distmaster","patdocs","patdocdata"];
 let CLINIC=(function(){try{return localStorage.getItem("mcms_clinic")||""}catch(e){return ""}})();let CLINIC_INFO=null;
 const ADMIN_ID="usr_faheem_admin",ADMIN_USER="Faheem";
 const ALL_PERMS=["distributor","dashboard","newvisit","patients","emr","doctors","lab","ultrasound","injection","billing","expenses","reports","appointments","leads","inventory","staff","agent","users","settings","backup","delete"];
@@ -1928,6 +1928,10 @@ let saving=false;
 const doSave=async print=>{
 if(saving){toast("Already saving — please do not click again","info");return}
 if(!$("#nv-name").value.trim()){toast("Patient name is required","error");return}
+if(!editVisit&&!nv._patientDbId){if(nv._dupAsking)return;const _d=patFindDup(app.patients,$("#nv-name").value,$("#nv-mobile").value);
+if(_d.length){nv._dupAsking=true;let a;try{a=await patDupAsk(_d,true)}finally{nv._dupAsking=false}
+if(!a)return;
+if(a.use){const _p=app.patients.find(x=>x.id===a.use);if(_p){nv._patientDbId=_p.id;$("#nv-name").value=_p.name;$("#nv-age").value=_p.age||"";$("#nv-ageunit").value=_p.ageUnit||"Years";$("#nv-gender").value=_p.gender||"Male";$("#nv-mobile").value=_p.mobile||"";$("#nv-address").value=_p.address||"";toast("Using existing patient "+padMr(_p.patientId),"info")}}}}
 saving=true;setTimeout(()=>{saving=false},8000);
 let token=Math.max(0,Math.trunc(num($("#nv-token").value)));
 if(!editVisit){try{token=await nextSeq(tokKey(),1)}catch(e){toast("Could not generate token: "+e.message,"error");saving=false;return}}
@@ -1994,77 +1998,249 @@ $$("[data-load]",ov).forEach(b=>b.onclick=()=>{const p=app.patients.find(x=>x.id
 $("#pk-q",ov).addEventListener("input",draw);draw();
 }
 /* ============================================================
-PATIENTS
+TASK 2 (v1.2.0) — PATIENT MANAGEMENT & DIRECTORY
+Naye stores: "patdocs" (documents ki list) aur "patdocdata" (asal file) — server.js + security.js mein add hain.
+Baqi sab kuch purane "patients" / "visits" records par chalta hai; purane patients waise hi khulte hain.
+============================================================ */
+/*TASK2-PURE-START*/
+function patDigits(s){return String(s||"").replace(/\D/g,"")}
+function patNameKey(s){return String(s||"").toLowerCase().replace(/[^a-z0-9؀-ۿ ]/g," ").replace(/\s+/g," ").trim()}
+function patPhoneKey(s){let d=patDigits(s);if(d.indexOf("0092")===0)d=d.slice(4);else if(d.indexOf("92")===0&&d.length>=12)d=d.slice(2);if(d.charAt(0)==="0")d=d.slice(1);return d}
+/* duplicate patient dhoondna: same mobile, ya same naam (jab mobile na ho). Sirf warning hai — block nahi (ek ghar ke log ek mobile share karte hain) */
+function patFindDup(list,name,mobile,skipId){
+const nk=patNameKey(name),pk=patPhoneKey(mobile),out=[];
+(list||[]).forEach(p=>{if(!p||p.id===skipId)return;
+const sameName=!!nk&&patNameKey(p.name)===nk,samePhone=pk.length>=9&&patPhoneKey(p.mobile)===pk;
+if(samePhone&&sameName)out.push({p:p,why:"Same name and same mobile number",rank:0});
+else if(samePhone)out.push({p:p,why:"Same mobile number",rank:1});
+else if(sameName&&(!pk||!patPhoneKey(p.mobile)))out.push({p:p,why:"Same name (mobile not available to compare)",rank:2})});
+return out.sort((a,b)=>a.rank-b.rank).slice(0,5)}
+function patMoney(n){return Math.round((Number(n)||0)*100)/100}
+/* payments ka index: har visit ki wasooli tez nikalne ke liye (visitPaid jaisa hi hisaab) */
+function patPaidFn(payments){const m=new Map();(payments||[]).forEach(p=>{if(!p||p.status==="Cancelled"||!p.visitId)return;const k=p.kind||"payment";if(k!=="payment"&&k!=="advanceUse")return;m.set(p.visitId,(m.get(p.visitId)||0)+(Number(p.amount)||0))});
+return v=>patMoney((Number(v.received)||0)+(m.get(v.id)||0))}
+function patGroupVisits(visits){const m=new Map();(visits||[]).forEach(v=>{if(!m.has(v.patientId))m.set(v.patientId,[]);m.get(v.patientId).push(v)});return m}
+/* ek patient ke totals: OPD aur Test alag; cancelled bill hisaab mein nahi */
+function patVisitStats(vs,paidFn){
+const t={count:0,last:"",billed:0,opd:0,lab:0,ultra:0,other:0,received:0,due:0};
+(vs||[]).forEach(v=>{t.count++;if((v.date||"")>t.last)t.last=v.date||"";if(v.status==="Cancelled")return;
+t.billed+=Number(v.total)||0;t.opd+=Number(v.opdFee)||0;t.lab+=Number(v.labTotal)||0;t.ultra+=Number(v.ultraTotal)||0;t.other+=Number(v.otherTotal)||0;t.due+=Number(v.due)||0;
+t.received+=paidFn?paidFn(v):(Number(v.received)||0)});
+["billed","opd","lab","ultra","other","received","due"].forEach(k=>t[k]=patMoney(t[k]));t.test=patMoney(t.lab+t.ultra);return t}
+/* form ki jaanch: purani (pehle se save) galat values ko tab tak nahi roka jata jab tak woh badli na hon */
+function patValidate(v,old){
+old=old||{};const e=[];
+if(!String(v.name||"").trim())e.push("Patient name is required");
+if(v.age!==""&&v.age!=null&&(!/^\d+(\.\d+)?$/.test(String(v.age))||Number(v.age)>150))e.push("Age must be a number between 0 and 150");
+const ph=(x,lbl,o)=>{const s=String(x||"").trim();if(!s||s===String(o||"").trim())return;const d=patDigits(s);if(d.length<10||d.length>13||!/^[\d\s+\-()]+$/.test(s))e.push(lbl+" must have 10 to 13 digits")};
+ph(v.mobile,"Mobile number",old.mobile);ph(v.emergencyPhone,"Emergency contact number",old.emergencyPhone);
+const c=String(v.cnic||"").trim();if(c&&c!==String(old.cnic||"").trim()&&patDigits(c).length!==13)e.push("CNIC must have 13 digits");
+if((v.emergencyPhone||v.emergencyRelation)&&!String(v.emergencyName||"").trim())e.push("Emergency contact name is required when a number is given");
+return e}
+/*TASK2-PURE-END*/
+
+const PAT_DOC_CATS=["Lab Report","X-Ray / Scan","Prescription","CNIC / ID","Insurance / Card","Referral Letter","Other"];
+function patCanEdit(){return canAct("edit","patients")}
+function patBy(){return app.user.fullName||app.user.username}
+
+/* ---- duplicate warning window: resolve({use:id}) / resolve({anyway:true}) / resolve(null) ---- */
+function patDupAsk(dups,allowUse){
+return new Promise(res=>{
+const ov=document.createElement("div");ov.className="modal-overlay";
+ov.innerHTML='<div class="modal" style="max-width:560px"><div class="modal-h danger"><h3>⚠ Possible duplicate patient</h3></div><div class="modal-b">'+
+'<p style="font-size:13px;margin-bottom:10px">A patient with matching details already exists. Please check before creating another record:</p>'+
+'<div class="tbl-wrap"><table class="tbl"><thead><tr><th>MR No</th><th>Name</th><th>Age / Gender</th><th>Mobile</th><th>Match</th>'+(allowUse?"<th></th>":"")+"</tr></thead><tbody>"+
+dups.map(d=>'<tr><td class="mr">'+esc(padMr(d.p.patientId))+'</td><td style="font-weight:600">'+esc(d.p.name)+'</td><td style="font-size:12px">'+esc((d.p.age||"")+" "+(d.p.ageUnit||"")+" • "+(d.p.gender||""))+'</td><td style="font-size:12px">'+esc(d.p.mobile||"-")+'</td><td style="font-size:11px">'+esc(d.why)+"</td>"+(allowUse?'<td><button class="btn btn-primary sm" data-use="'+esc(d.p.id)+'">USE THIS</button></td>':"")+"</tr>").join("")+
+'</tbody></table></div></div><div class="modal-f"><button class="btn btn-neutral" id="pd-no">Cancel</button><button class="btn btn-danger" id="pd-any">'+(allowUse?"Create NEW patient anyway":"Save anyway")+"</button></div></div>";
+document.body.appendChild(ov);
+ov.querySelector("#pd-no").onclick=()=>{ov.remove();res(null)};
+ov.querySelector("#pd-any").onclick=()=>{ov.remove();res({anyway:true})};
+ov.querySelectorAll("[data-use]").forEach(b=>b.onclick=()=>{ov.remove();res({use:b.dataset.use})});
+})}
+
+/* ---- patient form (new + edit dono mein ek hi) ---- */
+function patFormHTML(p){
+p=p||{};const f=(id,label,val,extra)=>'<div class="field"><label>'+label+'</label><input class="inp" id="pf-'+id+'" value="'+esc(val||"")+'" '+(extra||"")+"></div>";
+return '<div class="grid g2">'+
+f("name",'Patient Name <span class="req">*</span>',p.name)+f("mobile","Mobile",p.mobile,'inputmode="tel" placeholder="03XX-XXXXXXX"')+
+'<div class="field"><label>Age</label><div class="flex g8"><input class="inp" id="pf-age" inputmode="decimal" style="width:90px" value="'+esc(p.age||"")+'"><select class="inp" id="pf-ageunit">'+["Years","Months","Days"].map(u=>"<option "+((p.ageUnit||"Years")===u?"selected":"")+">"+u+"</option>").join("")+"</select></div></div>"+
+'<div class="field"><label>Gender</label><select class="inp" id="pf-gender">'+["Male","Female","Other"].map(g=>"<option "+(p.gender===g?"selected":"")+">"+g+"</option>").join("")+"</select></div>"+
+f("guardian","Father / Husband Name",p.guardian)+f("cnic","CNIC",p.cnic,'placeholder="35202-1234567-1"')+
+f("blood","Blood Group",p.bloodGroup,'placeholder="O+"')+f("email","Email (optional)",p.email,'type="email"')+
+'<div class="field" style="grid-column:span 2"><label>Address</label><input class="inp" id="pf-address" value="'+esc(p.address||"")+'"></div>'+
+'<div class="field" style="grid-column:span 2"><div style="font-weight:800;font-size:13px;margin-top:4px">🚨 Emergency Contact</div></div>'+
+f("emgname","Contact Name",p.emergencyName)+f("emgphone","Contact Number",p.emergencyPhone,'inputmode="tel"')+
+f("emgrel","Relation (e.g. Brother, Wife)",p.emergencyRelation)+
+'<div class="field" style="grid-column:span 2"><label>Alert / Allergies (shows as a warning on the patient card)</label><input class="inp" id="pf-notes" value="'+esc(p.notes||"")+'" placeholder="Allergies, chronic conditions…"></div></div>'}
+function patReadForm(ov){const g=i=>($("#pf-"+i,ov).value||"").trim();
+return{name:g("name"),mobile:g("mobile"),age:g("age"),ageUnit:$("#pf-ageunit",ov).value,gender:$("#pf-gender",ov).value,guardian:g("guardian"),cnic:g("cnic"),bloodGroup:g("blood"),email:g("email"),address:g("address"),
+emergencyName:g("emgname"),emergencyPhone:g("emgphone"),emergencyRelation:g("emgrel"),notes:g("notes")}}
+
+/* ---- naya patient (bina visit ke registration) ---- */
+function newPatientModal(onDone){
+const ov=openModal("New Patient Registration",patFormHTML({}),'<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="pf-save">💾 REGISTER PATIENT</button>',true);
+ov.querySelector("[data-close]").onclick=()=>ov.remove();
+let busy=false;
+ov.querySelector("#pf-save").onclick=async()=>{
+if(busy)return;const v=patReadForm(ov),errs=patValidate(v,{});
+if(errs.length){toast(errs[0],"error");return}
+busy=true;
+try{
+const dups=patFindDup(app.patients,v.name,v.mobile);
+if(dups.length){const a=await patDupAsk(dups,false);if(!a){busy=false;return}}
+const now=new Date().toISOString(),pid=await createPatientId(app.settings.patientIdPrefix);
+const rec=Object.assign({id:id("pat"),patientId:pid,createdAt:now,updatedAt:now,createdBy:patBy()},v);
+await qPut("patients",rec);upsertLocal("patients",rec);
+await audit(app.user.username,"CREATE","patients",pid,"New patient "+v.name+" (registered from Patients)");
+toast("Patient registered ✔ "+padMr(pid));ov.remove();await loadData();
+if(onDone)onDone(rec)}catch(e){busy=false;console.error(e);toast(e.message||"Could not save the patient","error")}};
+}
+
+/* ---- patient edit ---- */
+function editPatientModal(p){
+if(!patCanEdit()){toast("You do not have permission to edit patient records","error");return}
+const ov=openModal("Edit Patient — "+padMr(p.patientId),patFormHTML(p),'<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="pf-save">💾 SAVE CHANGES</button>',true);
+ov.querySelector("[data-close]").onclick=()=>ov.remove();
+let busy=false;
+ov.querySelector("#pf-save").onclick=async()=>{
+if(busy)return;const v=patReadForm(ov),errs=patValidate(v,p);
+if(errs.length){toast(errs[0],"error");return}
+busy=true;
+try{
+const cur=app.patients.find(x=>x.id===p.id)||p;
+if(patNameKey(v.name)!==patNameKey(cur.name)||patPhoneKey(v.mobile)!==patPhoneKey(cur.mobile)){
+const dups=patFindDup(app.patients,v.name,v.mobile,cur.id);
+if(dups.length){const a=await patDupAsk(dups,false);if(!a){busy=false;return}}}
+const changed=Object.keys(v).filter(k=>String(v[k]||"")!==String(cur[k]||""));
+const upd=Object.assign({},cur,v,{updatedAt:new Date().toISOString(),updatedBy:patBy()});
+await qPut("patients",upd);upsertLocal("patients",upd);
+await audit(app.user.username,"UPDATE","patients",cur.patientId,"Patient details updated"+(changed.length?" ("+changed.join(", ")+")":""));
+/* purane visits mein bhi naam / mobile wahi rahe taake slips aur reports mein naya naam aaye */
+await loadData();toast("Patient record updated");ov.remove();
+if(app.route==="patients")pagePatients();else if(app.route==="emr")pageEMR(cur.patientId);
+}catch(e){busy=false;console.error(e);toast(e.message||"Could not save changes","error")}};
+}
+
+/* ============================================================
+PATIENT DIRECTORY
 ============================================================ */
 function pagePatients(){
-const s=app.settings;
+const s=app.settings,C=s.currency;
 $("#page").innerHTML='<div class="card"><div class="card-h"><div><h2>Patient Directory</h2><div class="sub">Permanent patient records in the server database</div></div>'+
-'<div class="flex g8"><button class="btn btn-outline sm" id="pt-csv">⬇ EXPORT CSV</button><button class="btn btn-dark sm" id="pt-print">🖨 PRINT LIST</button></div></div>'+
-'<div class="card-b"><div class="grid mb" style="grid-template-columns:2fr 1fr"><input class="inp" id="pt-q" style="font-size:15px;padding:12px" placeholder="🔍 Search by MR No, name, mobile or CNIC…"><select class="inp" id="pt-g"><option value="">All Genders</option><option>Male</option><option>Female</option><option>Other</option></select></div>'+
-'<div class="mb"><select class="inp" id="pt-inv"></select><div class="hint" style="margin-top:4px">Choose an investigation (e.g. Ultrasound or a specific test) — only patients who had it will be shown.</div></div>'+
-'<div class="tbl-wrap"><table class="tbl"><thead><tr><th>MR No</th><th>Name</th><th>Age / Gender</th><th>Mobile</th><th>Visits</th><th>Total Billed</th><th>Due</th><th>Last Visit</th><th>Actions</th></tr></thead><tbody id="pt-rows"></tbody></table></div>'+
-'<p id="pt-more" style="font-size:12px;color:var(--slate-500);margin-top:8px"></p></div></div>';
-const stats=pid=>{const vs=app.visits.filter(v=>v.patientId===pid);
-return{count:vs.length,last:vs[0]?vs[0].date:"",billed:vs.reduce((a,b)=>a+b.total,0),due:vs.reduce((a,b)=>a+b.due,0)}};
+'<div class="flex g8 fw"><button class="btn btn-primary sm" id="pt-new">＋ NEW PATIENT</button><button class="btn btn-outline sm" id="pt-refresh">🔄 REFRESH</button><button class="btn btn-outline sm" id="pt-csv">⬇ EXPORT CSV</button><button class="btn btn-dark sm" id="pt-print">🖨 PRINT LIST</button></div></div>'+
+'<div class="card-b"><div class="grid mb" style="grid-template-columns:2fr 1fr"><input class="inp" id="pt-q" style="font-size:15px;padding:12px" placeholder="🔍 Search by name, mobile, MR No or CNIC…" autocomplete="off"><select class="inp" id="pt-g"><option value="">All Genders</option><option>Male</option><option>Female</option><option>Other</option></select></div>'+
+'<div class="flex g8 fw mb" id="pt-chips"></div>'+
+'<div class="mb"><select class="inp" id="pt-inv"></select><div class="hint" style="margin-top:4px">Filter by a specific test / investigation — only patients who had it are shown.</div></div>'+
+'<div class="grid g3 mb" id="pt-tiles"></div>'+
+'<div class="tbl-wrap"><table class="tbl"><thead><tr><th>MR No</th><th>Name</th><th>Age / Gender</th><th>Mobile</th><th>Visits</th><th>OPD</th><th>Tests</th><th>Total Billed</th><th>Received</th><th>Due</th><th>Last Visit</th><th>Actions</th></tr></thead><tbody id="pt-rows"></tbody></table></div>'+
+'<p id="pt-more" style="font-size:12px;color:var(--slate-500);margin-top:8px"></p><div id="pt-morebtn"></div></div></div>';
+let vmap,paid,limit=200,cat="";
+const build=()=>{vmap=patGroupVisits(app.visits);paid=patPaidFn(app.payments)};build();
+const stats=pid=>patVisitStats(vmap.get(pid)||[],paid);
 const invCat=it=>it.xray||/^x-?ray/i.test(it.description||"")?"xray":it.category==="ultrasound"?"ultrasound":it.category==="lab"?"lab":it.category==="injection"?"injection":"";
-const invNames={};app.visits.forEach(v=>(v.items||[]).forEach(it=>{const c=invCat(it);if(c)invNames[it.description]=c}));
 const grp={ultrasound:"🩻 Ultrasound",xray:"☢️ X-Ray",lab:"🧪 Lab Tests",injection:"💉 Injection / Drip"};
-$("#pt-inv").innerHTML='<option value="">All Investigations</option><option value="c:any">Any investigation done</option>'+Object.keys(grp).map(c=>{const ns=Object.keys(invNames).filter(n=>invNames[n]===c).sort();return ns.length?'<optgroup label="'+grp[c]+'"><option value="c:'+c+'">— All '+grp[c]+' —</option>'+ns.map(n=>'<option value="n:'+esc(n)+'">'+esc(n)+'</option>').join("")+'</optgroup>':""}).join("");
-const invMatch=(pid,f)=>{if(!f)return true;return app.visits.some(v=>v.patientId===pid&&(v.items||[]).some(it=>{const c=invCat(it);if(!c)return false;if(f==="c:any")return true;if(f.indexOf("c:")===0)return c===f.slice(2);return it.description===f.slice(2)}))};
+const fillInv=()=>{const invNames={};app.visits.forEach(v=>(v.items||[]).forEach(it=>{const c=invCat(it);if(c)invNames[it.description]=c}));
+$("#pt-inv").innerHTML='<option value="">All Investigations</option>'+Object.keys(grp).map(c=>{const ns=Object.keys(invNames).filter(n=>invNames[n]===c).sort();return ns.length?'<optgroup label="'+grp[c]+'">'+ns.map(n=>'<option value="n:'+esc(n)+'">'+esc(n)+"</option>").join("")+"</optgroup>":""}).join("")};fillInv();
+const chips=[["","All"],["lab","🧪 Lab"],["injection","💉 Injection"],["ultrasound","🩻 Ultrasound"],["xray","☢️ X-Ray"]];
+const drawChips=()=>{$("#pt-chips").innerHTML=chips.map(c=>'<button class="btn '+(cat===c[0]?"btn-primary":"btn-outline")+' sm" data-cat="'+c[0]+'">'+c[1]+"</button>").join("");
+$$("[data-cat]",$("#pt-chips")).forEach(b=>b.onclick=()=>{cat=b.dataset.cat;limit=200;drawChips();draw()})};
+const has=(pid,c,name)=>(vmap.get(pid)||[]).some(v=>(v.items||[]).some(it=>{const k=invCat(it);if(!k)return false;if(name)return it.description===name;return c?k===c:true}));
+const filtered=()=>{const q=$("#pt-q").value.trim().toLowerCase(),qd=q.replace(/\D/g,""),g=$("#pt-g").value,fi=$("#pt-inv").value;
+return app.patients.filter(p=>(!g||p.gender===g)&&(!cat||has(p.patientId,cat))&&(!fi||has(p.patientId,"",fi.slice(2)))&&(!q||String(p.patientId).toLowerCase().includes(q)||(qd&&(mrDigits(p.patientId).includes(qd)||patPhoneKey(p.mobile).includes(patPhoneKey(qd))))||String(p.name||"").toLowerCase().includes(q)||String(p.cnic||"").toLowerCase().includes(q)))};
 const draw=()=>{
-const q=$("#pt-q").value.trim().toLowerCase(),g=$("#pt-g").value,fi=$("#pt-inv").value;
-const list=app.patients.filter(p=>(!g||p.gender===g)&&invMatch(p.patientId,fi)&&(!q||p.patientId.toLowerCase().includes(q)||mrDigits(p.patientId).includes(q.replace(/\D/g,""))||p.name.toLowerCase().includes(q)||(p.mobile||"").includes(q)||(p.cnic||"").includes(q)));
-$("#pt-more").textContent=list.length>300?"Showing first 300 of "+list.length+". Refine your search.":"";
-$("#pt-rows").innerHTML=list.length?list.slice(0,300).map(p=>{
-const st=stats(p.patientId);
-return '<tr><td class="mr">'+esc(padMr(p.patientId))+'</td><td style="font-weight:600">'+esc(p.name)+'</td><td style="font-size:12px">'+esc(p.age+" "+p.ageUnit+" • "+p.gender)+'</td><td style="font-size:12px">'+esc(p.mobile||"-")+'</td><td style="text-align:center;font-weight:700">'+st.count+'</td><td style="font-size:12px;font-weight:600;white-space:nowrap">'+s.currency+" "+fmtMoney(st.billed)+'</td><td style="font-size:12px;font-weight:700;white-space:nowrap;color:'+(st.due>0?"var(--red)":"var(--slate-400)")+'">'+s.currency+" "+fmtMoney(st.due)+'</td><td style="font-size:12px">'+(st.last?fmtDate(st.last):"—")+"</td>"+
-'<td><div class="flex g8"><button class="btn btn-outline sm" data-hist="'+p.patientId+'">HISTORY</button><button class="btn btn-neutral sm" data-edit="'+p.id+'">✏️</button>'+(can("delete")?'<button class="btn btn-danger sm" data-del="'+p.id+'">🗑</button>':"")+"</div></td></tr>"}).join(""):
-'<tr class="empty-row"><td colspan="9">No records found</td></tr>';
-$$("[data-hist]").forEach(b=>b.onclick=()=>{
-const pid=b.dataset.hist,h="#emr:"+pid;
-if(location.hash===h){go("emr");pageEMR(pid)}else location.hash=h;
-});
-$$("[data-edit]").forEach(b=>b.onclick=()=>{const p=app.patients.find(x=>x.id===b.dataset.edit);editPatientModal(p)});
-$$("[data-del]").forEach(b=>b.onclick=async()=>{
-const p=app.patients.find(x=>x.id===b.dataset.del);
+const list=filtered(),sum={opd:0,test:0,billed:0,received:0,due:0};
+list.forEach(p=>{const t=stats(p.patientId);sum.opd+=t.opd;sum.test+=t.test;sum.billed+=t.billed;sum.received+=t.received;sum.due+=t.due});
+$("#pt-tiles").innerHTML=[["Patients",String(list.length),"var(--blue-50)","#1e40af","var(--blue-200)"],["OPD Charges",C+" "+fmtMoney(sum.opd),"var(--slate-50)","var(--slate-800)","var(--slate-200)"],["Test Charges (Lab + US)",C+" "+fmtMoney(sum.test),"var(--violet-bg)","#5b21b6","#ddd6fe"],["Total Billed",C+" "+fmtMoney(sum.billed),"var(--slate-50)","var(--slate-800)","var(--slate-200)"],["Amount Received",C+" "+fmtMoney(sum.received),"var(--green-bg)","#065f46","var(--green-bd)"],["Remaining Due",C+" "+fmtMoney(sum.due),"var(--red-bg)","#9f1239","var(--red-bd)"]].map(t=>'<div class="mini-stat" style="background:'+t[2]+";border-color:"+t[4]+";color:"+t[3]+'"><div class="lbl">'+t[0]+'</div><div class="val">'+t[1]+"</div></div>").join("");
+$("#pt-more").textContent=list.length>limit?"Showing "+limit+" of "+list.length+" patients.":"";
+$("#pt-morebtn").innerHTML=list.length>limit?'<button class="btn btn-outline sm" id="pt-showmore">SHOW MORE</button>':"";
+const sm=$("#pt-showmore");if(sm)sm.onclick=()=>{limit+=200;draw()};
+$("#pt-rows").innerHTML=list.length?list.slice(0,limit).map(p=>{const t=stats(p.patientId);
+return '<tr><td class="mr">'+esc(padMr(p.patientId))+'</td><td style="font-weight:600">'+esc(p.name)+(p.notes?' <span title="'+esc(p.notes)+'">⚠</span>':"")+'</td><td style="font-size:12px">'+esc((p.age||"")+" "+(p.ageUnit||"")+" • "+(p.gender||""))+'</td><td style="font-size:12px">'+esc(p.mobile||"-")+'</td><td style="text-align:center;font-weight:700">'+t.count+'</td><td style="font-size:12px;white-space:nowrap">'+fmtMoney(t.opd)+'</td><td style="font-size:12px;white-space:nowrap">'+fmtMoney(t.test)+'</td><td style="font-size:12px;font-weight:600;white-space:nowrap">'+fmtMoney(t.billed)+'</td><td style="font-size:12px;color:#047857;white-space:nowrap">'+fmtMoney(t.received)+'</td><td style="font-size:12px;font-weight:700;white-space:nowrap;color:'+(t.due>0?"var(--red)":"var(--slate-400)")+'">'+fmtMoney(t.due)+'</td><td style="font-size:12px">'+(t.last?fmtDate(t.last):"—")+"</td>"+
+'<td><div class="flex g8"><button class="btn btn-outline sm" data-hist="'+esc(p.patientId)+'">PROFILE</button>'+(patCanEdit()?'<button class="btn btn-neutral sm" data-edit="'+esc(p.id)+'">✏️</button>':"")+(can("delete")?'<button class="btn btn-danger sm" data-del="'+esc(p.id)+'">🗑</button>':"")+"</div></td></tr>"}).join(""):
+'<tr class="empty-row"><td colspan="12">No records found</td></tr>';
+$$("[data-hist]",$("#pt-rows")).forEach(b=>b.onclick=()=>{const h="#emr:"+b.dataset.hist;if(location.hash===h){go("emr");pageEMR(b.dataset.hist)}else location.hash=h});
+$$("[data-edit]",$("#pt-rows")).forEach(b=>b.onclick=()=>editPatientModal(app.patients.find(x=>x.id===b.dataset.edit)));
+$$("[data-del]",$("#pt-rows")).forEach(b=>b.onclick=async()=>{
+const p=app.patients.find(x=>x.id===b.dataset.del);if(!p)return;
 const n=app.visits.filter(v=>v.patientId===p.patientId).length;
-if(!await confirmBox({title:"Delete Patient Record",message:"You are about to permanently delete "+p.name+" ("+padMr(p.patientId)+") and unlink "+n+" visit(s). This action cannot be undone. Make sure you have a recent backup.",danger:true,confirmText:"DELETE PERMANENTLY",requireText:"DELETE"}))return;
+if(!await confirmBox({title:"Delete Patient Record",message:"You are about to delete "+p.name+" ("+padMr(p.patientId)+") and unlink "+n+" visit(s). The record goes to the Recycle Bin. Make sure you have a recent backup.",danger:true,confirmText:"DELETE",requireText:"DELETE"}))return;
 await removeRecord("patients",p.id);
 await audit(app.user.username,"DELETE","patients",p.patientId,"Deleted patient "+p.name);
-toast("Patient record deleted","info");draw();
-});
-};
-$("#pt-q").addEventListener("input",draw);$("#pt-g").addEventListener("change",draw);$("#pt-inv").addEventListener("change",draw);
-$("#pt-csv").onclick=()=>downloadCSV("patients.csv",
-["MR No","Name","Age","Unit","Gender","Mobile","Address","CNIC","Blood Group","Visits","Total Billed","Due","Registered"],
-app.patients.map(p=>{const st=stats(p.patientId);return[padMr(p.patientId),p.name,p.age,p.ageUnit,p.gender,p.mobile,p.address,p.cnic,p.bloodGroup,st.count,st.billed,st.due,(p.createdAt||"").slice(0,10)]}));
-$("#pt-print").onclick=()=>printReport({title:"Registered Patients List",subtitle:"Total: "+app.patients.length+" patient(s)",
-headers:["MR No","Name","Age","Gender","Mobile","Visits","Total Billed","Due"],
-align:["left","left","center","center","left","center","right","right"],
-rows:app.patients.map(p=>{const st=stats(p.patientId);return[padMr(p.patientId),p.name,p.age+" "+p.ageUnit,p.gender,p.mobile,st.count,fmtMoney(st.billed),fmtMoney(st.due)]})});
-draw();
+toast("Patient record deleted","info");build();draw()})};
+let _t;$("#pt-q").addEventListener("input",()=>{clearTimeout(_t);_t=setTimeout(()=>{limit=200;draw()},120)});
+$("#pt-g").addEventListener("change",()=>{limit=200;draw()});$("#pt-inv").addEventListener("change",()=>{limit=200;draw()});
+$("#pt-new").onclick=()=>newPatientModal(()=>{if(app.route==="patients"){build();fillInv();draw()}});
+$("#pt-refresh").onclick=async()=>{const b=$("#pt-refresh");b.disabled=true;const o=b.textContent;b.textContent="Refreshing…";
+try{await loadData();build();fillInv();draw();toast("Data refreshed","info")}catch(e){toast("Could not refresh: "+(e.message||e),"error")}b.disabled=false;b.textContent=o};
+const exportRows=()=>filtered().map(p=>{const t=stats(p.patientId);return[padMr(p.patientId),p.name,p.age,p.ageUnit,p.gender,p.mobile,p.address,p.cnic,p.bloodGroup,p.emergencyName,p.emergencyPhone,t.count,t.opd,t.test,t.billed,t.received,t.due,(p.createdAt||"").slice(0,10)]});
+$("#pt-csv").onclick=()=>{downloadCSV("patients.csv",["MR No","Name","Age","Unit","Gender","Mobile","Address","CNIC","Blood Group","Emergency Contact","Emergency Number","Visits","OPD","Tests","Total Billed","Received","Due","Registered"],exportRows());audit(app.user.username,"EXPORT","patients","list","Patient list exported (CSV)")};
+$("#pt-print").onclick=()=>{const list=filtered();printReport({title:"Registered Patients List",subtitle:"Total: "+list.length+" patient(s)"+(cat?" • Filter: "+cat:""),
+headers:["MR No","Name","Age","Gender","Mobile","Visits","OPD","Tests","Billed","Received","Due"],
+align:["left","left","center","center","left","center","right","right","right","right","right"],
+rows:list.map(p=>{const t=stats(p.patientId);return[padMr(p.patientId),p.name,(p.age||"")+" "+(p.ageUnit||""),p.gender,p.mobile,t.count,fmtMoney(t.opd),fmtMoney(t.test),fmtMoney(t.billed),fmtMoney(t.received),fmtMoney(t.due)]})});
+audit(app.user.username,"PRINT","patients","list","Patient list printed")};
+drawChips();draw();
 }
-function editPatientModal(p){
-const ov=openModal("Edit Patient — "+padMr(p.patientId),
-'<div class="grid g2">'+
-'<div class="field"><label>Patient Name <span class="req">*</span></label><input class="inp" id="ep-name" value="'+esc(p.name)+'"></div>'+
-'<div class="field"><label>Mobile</label><input class="inp" id="ep-mobile" value="'+esc(p.mobile||"")+'"></div>'+
-'<div class="field"><label>Age</label><div class="flex g8"><input class="inp" id="ep-age" style="width:90px" value="'+esc(p.age||"")+'"><select class="inp" id="ep-ageunit">'+["Years","Months","Days"].map(u=>'<option '+(p.ageUnit===u?"selected":"")+">"+u+"</option>").join("")+"</select></div></div>"+
-'<div class="field"><label>Gender</label><select class="inp" id="ep-gender">'+["Male","Female","Other"].map(g=>'<option '+(p.gender===g?"selected":"")+">"+g+"</option>").join("")+"</select></div>"+
-'<div class="field"><label>CNIC</label><input class="inp" id="ep-cnic" value="'+esc(p.cnic||"")+'"></div>'+
-'<div class="field"><label>Blood Group</label><input class="inp" id="ep-blood" value="'+esc(p.bloodGroup||"")+'" placeholder="O+"></div>'+
-'<div class="field" style="grid-column:span 2"><label>Address</label><input class="inp" id="ep-address" value="'+esc(p.address||"")+'"></div>'+
-'<div class="field" style="grid-column:span 2"><label>Notes</label><input class="inp" id="ep-notes" value="'+esc(p.notes||"")+'" placeholder="Allergies, chronic conditions…"></div></div>',
-'<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="ep-save">💾 SAVE CHANGES</button>');
-ov.querySelector("[data-close]").onclick=()=>ov.remove();
-ov.querySelector("#ep-save").onclick=async()=>{
-const upd=Object.assign({},p,{name:$("#ep-name",ov).value,mobile:$("#ep-mobile",ov).value,age:$("#ep-age",ov).value,
-ageUnit:$("#ep-ageunit",ov).value,gender:$("#ep-gender",ov).value,cnic:$("#ep-cnic",ov).value,
-bloodGroup:$("#ep-blood",ov).value,address:$("#ep-address",ov).value,notes:$("#ep-notes",ov).value,updatedAt:new Date().toISOString()});
-await qPut("patients",upd);await audit(app.user.username,"UPDATE","patients",p.patientId,"Patient details updated");
-await loadData();toast("Patient record updated");ov.remove();
-if(app.route==="patients")pagePatients();
-};
+
+/* ============================================================
+PATIENT PROFILE EXTRAS (EMR page ke andar): Prescriptions, Notes, Documents
+============================================================ */
+function patExtraHTML(p,vs){
+const rx=vs.filter(v=>v.prescription||v.diagnosis);
+const notes=(p.noteLog||[]).slice().reverse();
+return '<div class="card mb"><div class="card-h"><div><h2>💊 Previous Prescriptions</h2><div class="sub">Diagnosis and prescription from every visit</div></div>'+(rx.length?'<button class="btn btn-dark sm" id="pe-rxprint">🖨 PRINT</button>':"")+'</div><div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Doctor</th><th>Diagnosis</th><th>Prescription</th></tr></thead><tbody>'+
+(rx.length?rx.map(v=>"<tr><td style=\"font-size:12px;white-space:nowrap\">"+fmtDate(v.date)+"</td><td style=\"font-size:12px\">"+esc(v.doctorName||"—")+'</td><td style="font-size:12px">'+esc(v.diagnosis||"—")+'</td><td style="font-size:12px;white-space:pre-wrap">'+esc(v.prescription||"—")+"</td></tr>").join(""):'<tr class="empty-row"><td colspan="4">No prescriptions recorded</td></tr>')+"</tbody></table></div></div></div>"+
+'<div class="card mb"><div class="card-h"><div><h2>📝 Patient Notes</h2><div class="sub">Dated notes with the staff name</div></div></div><div class="card-b">'+
+'<div class="flex g8 mb"><textarea class="inp" id="pe-note" rows="2" style="flex:1" placeholder="Write a note about this patient…"></textarea><button class="btn btn-success" id="pe-noteadd">ADD NOTE</button></div>'+
+(notes.length?notes.map(n=>'<div style="border:1px solid var(--slate-200);border-radius:8px;padding:8px 10px;margin-bottom:6px"><div style="font-size:11px;color:var(--slate-500)">'+fmtDate(String(n.at||"").slice(0,10))+" "+esc(String(n.at||"").slice(11,16))+" • "+esc(n.by||"")+(can("delete")?' <a href="#" data-ndel="'+esc(n.id)+'" style="color:var(--red);margin-left:8px">delete</a>':"")+'</div><div style="font-size:13px;white-space:pre-wrap">'+esc(n.text)+"</div></div>").join(""):'<div style="color:var(--slate-400);font-size:13px">No notes yet</div>')+"</div></div>"+
+'<div class="card mb"><div class="card-h"><div><h2>📎 Documents / Attachments</h2><div class="sub">Photos (JPG / PNG) and PDF files, up to 2 MB each</div></div></div><div class="card-b">'+
+'<div class="grid g3 mb"><div class="field"><label>Title</label><input class="inp" id="pe-dtitle" placeholder="e.g. Blood report 12 Dec"></div><div class="field"><label>Type</label><select class="inp" id="pe-dcat">'+PAT_DOC_CATS.map(c=>"<option>"+c+"</option>").join("")+'</select></div><div class="field"><label>File</label><input class="inp" type="file" id="pe-dfile" accept="image/*,application/pdf"></div></div>'+
+'<button class="btn btn-primary sm mb" id="pe-dadd">⬆ UPLOAD DOCUMENT</button><div id="pe-dlist"><div style="color:var(--slate-400);font-size:13px">Loading documents…</div></div></div></div>'}
+function patFileData(f){return new Promise((ok,no)=>{
+if(!f)return no(new Error("Please choose a file first"));
+if(/^image\//.test(f.type))return xrResize(f,1600).then(d=>{if(d.length>2.8e6)no(new Error("Image is too large"));else ok({data:d,mime:"image/jpeg",size:Math.round(d.length*.75)})},no);
+if(f.type==="application/pdf"){if(f.size>2*1024*1024)return no(new Error("PDF must be smaller than 2 MB"));const fr=new FileReader();fr.onerror=()=>no(new Error("Could not read the file"));fr.onload=()=>ok({data:fr.result,mime:"application/pdf",size:f.size});return fr.readAsDataURL(f)}
+no(new Error("Only photos (JPG / PNG) and PDF files are allowed"))})}
+async function patDocOpen(d,download){
+try{const rec=await qGet("patdocdata",d.id);if(!rec||!rec.data){toast("File data not found","error");return}
+const blob=await (await fetch(rec.data)).blob();audit(app.user.username,download?"DOWNLOAD":"VIEW","patient-document",d.id,d.title+" ("+d.patientId+")");
+const ext=d.mime==="application/pdf"?".pdf":".jpg";
+if(download){download2(blob,(d.title||"document").replace(/[^\w\- ]+/g,"")+ext);return}
+if(d.mime==="application/pdf"){const u=URL.createObjectURL(blob);const w=window.open(u,"_blank");if(!w)download2(blob,(d.title||"document").replace(/[^\w\- ]+/g,"")+ext);setTimeout(()=>URL.revokeObjectURL(u),60000)}
+else{const ov=openModal(d.title||"Document",'<div style="text-align:center"><img src="'+esc(rec.data)+'" style="max-width:100%;max-height:70vh"></div>','<button class="btn btn-neutral" data-close>Close</button>',true);ov.querySelector("[data-close]").onclick=()=>ov.remove()}
+}catch(e){toast("Could not open the document: "+(e.message||e),"error")}}
+function download2(blob,name){download(name,blob)}
+function patExtraBind(root,p,vs,redraw){
+const C=app.settings.currency;
+const rxb=$("#pe-rxprint",root);if(rxb)rxb.onclick=()=>{printReport({title:"Prescription History",subtitle:padMr(p.patientId)+" — "+p.name+" • "+p.age+" "+p.ageUnit+" • "+p.gender,headers:["Date","Doctor","Diagnosis","Prescription"],align:["left","left","left","left"],rows:vs.filter(v=>v.prescription||v.diagnosis).map(v=>[fmtDate(v.date),v.doctorName||"-",v.diagnosis||"-",v.prescription||"-"])});audit(app.user.username,"PRINT","patients",p.patientId,"Prescription history printed")};
+const nb=$("#pe-noteadd",root);
+if(nb)nb.onclick=async()=>{const t=($("#pe-note",root).value||"").trim();if(!t){toast("Write a note first","error");return}
+if(!patCanEdit()){toast("You do not have permission to add notes","error");return}
+nb.disabled=true;try{const cur=app.patients.find(x=>x.id===p.id)||p;const upd=Object.assign({},cur,{noteLog:(cur.noteLog||[]).concat([{id:id("n"),text:t,by:patBy(),at:new Date().toISOString()}]),updatedAt:new Date().toISOString()});
+await qPut("patients",upd);upsertLocal("patients",upd);await audit(app.user.username,"UPDATE","patients",p.patientId,"Patient note added");await loadData();toast("Note saved");redraw()}catch(e){nb.disabled=false;toast(e.message||"Could not save note","error")}};
+$$("[data-ndel]",root).forEach(a=>a.onclick=async e=>{e.preventDefault();if(!can("delete"))return;
+if(!await confirmBox({title:"Delete Note",message:"Delete this patient note?",danger:true,confirmText:"DELETE"}))return;
+const cur=app.patients.find(x=>x.id===p.id)||p;const upd=Object.assign({},cur,{noteLog:(cur.noteLog||[]).filter(n=>n.id!==a.dataset.ndel),updatedAt:new Date().toISOString()});
+await qPut("patients",upd);upsertLocal("patients",upd);await audit(app.user.username,"DELETE","patients",p.patientId,"Patient note deleted");await loadData();redraw()});
+/* documents */
+const list=$("#pe-dlist",root);
+const drawDocs=async()=>{let docs=[];try{docs=(await qGetAll("patdocs")).filter(d=>d.patientId===p.patientId).sort((a,b)=>String(a.createdAt)<String(b.createdAt)?1:-1)}catch(e){list.innerHTML='<div style="color:var(--red);font-size:13px">Documents could not be loaded: '+esc(e.message||e)+"</div>";return}
+list.innerHTML=docs.length?'<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Title</th><th>Type</th><th>Size</th><th>Uploaded by</th><th></th></tr></thead><tbody>'+docs.map(d=>"<tr><td style=\"font-size:12px\">"+fmtDate(String(d.createdAt||"").slice(0,10))+'</td><td style="font-weight:600">'+esc(d.title)+'</td><td style="font-size:12px">'+esc(d.category||"")+'</td><td style="font-size:12px">'+Math.max(1,Math.round((d.size||0)/1024))+' KB</td><td style="font-size:12px">'+esc(d.by||"")+'</td><td><div class="flex g8"><button class="btn btn-outline sm" data-dv="'+esc(d.id)+'">VIEW</button><button class="btn btn-neutral sm" data-dd="'+esc(d.id)+'">⬇</button>'+(can("delete")?'<button class="btn btn-danger sm" data-dx="'+esc(d.id)+'">🗑</button>':"")+"</div></td></tr>").join("")+"</tbody></table></div>":'<div style="color:var(--slate-400);font-size:13px">No documents attached</div>';
+$$("[data-dv]",list).forEach(b=>b.onclick=()=>patDocOpen(docs.find(x=>x.id===b.dataset.dv),false));
+$$("[data-dd]",list).forEach(b=>b.onclick=()=>patDocOpen(docs.find(x=>x.id===b.dataset.dd),true));
+$$("[data-dx]",list).forEach(b=>b.onclick=async()=>{const d=docs.find(x=>x.id===b.dataset.dx);if(!d)return;
+if(!await confirmBox({title:"Delete Document",message:"Permanently delete “"+d.title+"”? This cannot be undone.",danger:true,confirmText:"DELETE",requireText:"DELETE"}))return;
+try{await qDel("patdocdata",d.id);await qDel("patdocs",d.id);await audit(app.user.username,"DELETE","patient-document",d.id,d.title+" ("+d.patientId+")");toast("Document deleted","info");drawDocs()}catch(e){toast(e.message||"Could not delete","error")}})};
+drawDocs();
+const add=$("#pe-dadd",root);
+if(add)add.onclick=async()=>{
+if(!(can("patients")||can("emr"))){toast("You do not have permission to attach documents","error");return}
+const f=$("#pe-dfile",root).files[0];add.disabled=true;
+try{const fd=await patFileData(f);const did=id("pdoc"),title=($("#pe-dtitle",root).value||"").trim()||(f.name||"Document").replace(/\.[^.]+$/,"");
+await qPut("patdocdata",{id:did,data:fd.data,mime:fd.mime});
+try{await qPut("patdocs",{id:did,patientId:p.patientId,title:title,category:$("#pe-dcat",root).value,mime:fd.mime,fileName:f.name||"",size:fd.size,by:patBy(),createdAt:new Date().toISOString()})}catch(e2){try{await qDel("patdocdata",did)}catch(x){}throw e2}
+await audit(app.user.username,"CREATE","patient-document",did,title+" ("+p.patientId+")");toast("Document uploaded ✔");$("#pe-dfile",root).value="";$("#pe-dtitle",root).value="";drawDocs()}
+catch(e){toast(e.message||"Upload failed","error")}add.disabled=false};
 }
 /* ============================================================
 EMR / PATIENT HISTORY
@@ -2074,8 +2250,8 @@ const s=app.settings;let pid=focusPatient||"";
 const draw=()=>{
 const p=app.patients.find(x=>x.patientId===pid);
 const vs=app.visits.filter(v=>v.patientId===pid).sort((a,b)=>(a.date+a.time)<(b.date+b.time)?1:-1);
-const tot=vs.reduce((a,v)=>({billed:a.billed+v.total,received:a.received+v.received,due:a.due+v.due,lab:a.lab+v.labTotal,ultra:a.ultra+v.ultraTotal}),{billed:0,received:0,due:0,lab:0,ultra:0});
-const tiles=[["Total Visits",String(vs.length),"var(--blue-50)","#1e40af","var(--blue-200)"],["Total Billed",s.currency+" "+fmtMoney(tot.billed),"var(--slate-50)","var(--slate-800)","var(--slate-200)"],["Total Received",s.currency+" "+fmtMoney(tot.received),"var(--green-bg)","#065f46","var(--green-bd)"],["Outstanding Due",s.currency+" "+fmtMoney(tot.due),"var(--red-bg)","#9f1239","var(--red-bd)"],["Lab Charges",s.currency+" "+fmtMoney(tot.lab),"var(--violet-bg)","#5b21b6","#ddd6fe"],["Ultrasound Charges",s.currency+" "+fmtMoney(tot.ultra),"var(--cyan-bg)","#155e75","#a5f3fc"]];
+const tot=patVisitStats(vs,visitPaid),adv=p?advBalance(p.patientId):0;
+const tiles=[["Total Visits",String(vs.length),"var(--blue-50)","#1e40af","var(--blue-200)"],["Total Billed",s.currency+" "+fmtMoney(tot.billed),"var(--slate-50)","var(--slate-800)","var(--slate-200)"],["Total Received",s.currency+" "+fmtMoney(tot.received),"var(--green-bg)","#065f46","var(--green-bd)"],["Outstanding Due",s.currency+" "+fmtMoney(tot.due),"var(--red-bg)","#9f1239","var(--red-bd)"],["OPD Charges",s.currency+" "+fmtMoney(tot.opd),"var(--slate-50)","var(--slate-800)","var(--slate-200)"],["Test Charges (Lab + US)",s.currency+" "+fmtMoney(tot.test),"var(--violet-bg)","#5b21b6","#ddd6fe"],["Lab Charges",s.currency+" "+fmtMoney(tot.lab),"var(--violet-bg)","#5b21b6","#ddd6fe"],["Ultrasound Charges",s.currency+" "+fmtMoney(tot.ultra),"var(--cyan-bg)","#155e75","#a5f3fc"],["Injection / Other",s.currency+" "+fmtMoney(tot.other),"var(--amber-bg)","#92400e","#fde68a"],["Advance Balance",s.currency+" "+fmtMoney(adv),"var(--green-bg)","#065f46","var(--green-bd)"]];
 $("#emr-body").innerHTML=!p?
 '<div class="card"><div class="card-b" style="text-align:center;padding:40px;color:var(--slate-400)">No patient loaded. Search above by MR number or mobile number.</div></div>':
 '<div class="grid mb" style="grid-template-columns:1fr 3fr">'+
@@ -2086,9 +2262,9 @@ $("#emr-body").innerHTML=!p?
 '<p style="color:var(--slate-600);font-size:13px">📞 '+esc(p.mobile||"—")+"</p>"+
 '<p style="color:var(--slate-600);font-size:13px">🏠 '+esc(p.address||"—")+"</p>"+
 (p.bloodGroup?'<p style="color:var(--slate-600);font-size:13px">🩸 Blood Group: '+esc(p.bloodGroup)+"</p>":"")+
-(p.cnic?'<p style="color:var(--slate-600);font-size:13px">🆔 '+esc(p.cnic)+"</p>":"")+
+(p.cnic?'<p style="color:var(--slate-600);font-size:13px">🆔 '+esc(p.cnic)+"</p>":"")+(p.guardian?'<p style="color:var(--slate-600);font-size:13px">👤 '+esc(p.guardian)+"</p>":"")+(p.email?'<p style="color:var(--slate-600);font-size:13px">✉ '+esc(p.email)+"</p>":"")+(p.emergencyName?'<p style="background:var(--red-bg);color:#9f1239;border-radius:6px;padding:8px;font-size:12px;margin-top:6px">🚨 <b>Emergency:</b> '+esc(p.emergencyName)+(p.emergencyRelation?" ("+esc(p.emergencyRelation)+")":"")+(p.emergencyPhone?"<br>📞 "+esc(p.emergencyPhone):"")+"</p>":"")+
 (p.notes?'<p style="background:var(--amber-bg);color:#92400e;border-radius:6px;padding:8px;font-size:12px;margin-top:6px">⚠ '+esc(p.notes)+"</p>":"")+
-'<p style="font-size:11px;color:var(--slate-400);margin-top:10px">Registered: '+fmtDate((p.createdAt||"").slice(0,10))+"</p></div></div>"+
+'<p style="font-size:11px;color:var(--slate-400);margin-top:10px">Registered: '+fmtDate((p.createdAt||"").slice(0,10))+'</p><div class="flex g8 fw" style="margin-top:10px">'+(patCanEdit()?'<button class="btn btn-neutral sm" id="emr-edit">✏️ EDIT PROFILE</button>':"")+'<button class="btn btn-outline sm" id="emr-pay">💳 PAYMENTS</button></div></div></div>'+
 '<div><div class="grid g3 mb">'+tiles.map(t=>'<div class="mini-stat" style="background:'+t[2]+';border-color:'+t[4]+';color:'+t[3]+'"><div class="lbl">'+t[0]+'</div><div class="val">'+t[1]+"</div></div>").join("")+"</div>"+
 '<div class="card"><div class="card-h"><div><h2>Visit History / EMR</h2><div class="sub">All previous visits, doctors, charges, payments and clinical notes</div></div>'+
 '<div class="flex g8"><button class="btn btn-outline sm" id="emr-csv">⬇ CSV</button><button class="btn btn-dark sm" id="emr-print">🖨 PRINT HISTORY</button></div></div>'+
@@ -2099,25 +2275,26 @@ $("#emr-body").innerHTML=!p?
 '<td style="font-size:12px"><b>'+esc(v.doctorName||"—")+'</b><div style="color:var(--slate-500)">Ref: '+esc(v.referredBy)+"</div></td>"+
 '<td style="font-size:12px"><ul style="list-style:none">'+v.items.map(i=>"<li style=\"color:var(--slate-600)\">• "+esc(i.description)+(i.qty>1?" x"+i.qty:"")+" <b>"+fmtMoney(i.amount)+"</b></li>").join("")+"</ul>"+
 ((v.diagnosis||v.prescription||v.notes)?'<div style="background:var(--amber-bg);color:#78350f;border-radius:6px;padding:6px;font-size:11px;margin-top:4px">'+(v.diagnosis?"<div><b>Dx:</b> "+esc(v.diagnosis)+"</div>":"")+(v.prescription?"<div><b>Rx:</b> "+esc(v.prescription)+"</div>":"")+(v.notes?"<div><b>Note:</b> "+esc(v.notes)+"</div>":"")+"</div>":"")+"</td>"+
-'<td style="font-weight:700;white-space:nowrap">'+fmtMoney(v.total)+'</td><td style="color:#047857;white-space:nowrap">'+fmtMoney(v.received)+'</td><td style="font-weight:700;white-space:nowrap;color:'+(v.due>0?"var(--red)":"var(--slate-400)")+'">'+fmtMoney(v.due)+"</td>"+
+'<td style="font-weight:700;white-space:nowrap">'+fmtMoney(v.total)+'</td><td style="color:#047857;white-space:nowrap">'+fmtMoney(visitPaid(v))+'</td><td style="font-weight:700;white-space:nowrap;color:'+(v.due>0?"var(--red)":"var(--slate-400)")+'">'+fmtMoney(v.due)+"</td>"+
 '<td><span class="badge '+(v.status==="Paid"?"green":v.status==="Partial"?"amber":v.status==="Due"?"red":"slate")+'">'+esc(v.status)+"</span></td>"+
 '<td><div style="display:flex;flex-direction:column;gap:4px"><button class="btn btn-outline sm" data-slip2="'+v.id+'">SLIP</button><button class="btn btn-neutral sm" data-notes="'+v.id+'">NOTES</button></div></td></tr>').join(""):
 '<tr class="empty-row"><td colspan="9">No visits found</td></tr>')+
 "</tbody></table></div></div></div>"+
-usPatientCard(pid)+lbPatientCard(pid)+'<div id="emr-notes-slot"></div></div></div>';
+usPatientCard(pid)+lbPatientCard(pid)+patExtraHTML(p,vs)+'<div id="emr-notes-slot"></div></div></div>';
 $$("[data-slip2]").forEach(b=>b.onclick=()=>{const v=app.visits.find(x=>x.id===b.dataset.slip2);if(v)printSlip(v)});
 $$("[data-notes]").forEach(b=>b.onclick=()=>{const v=app.visits.find(x=>x.id===b.dataset.notes);openNotes(v)});
-{const _eb=$("#emr-body");if(_eb&&p){usBind(_eb,()=>draw());lbBind(_eb,()=>draw())}}
+{const _eb=$("#emr-body");if(_eb&&p){usBind(_eb,()=>draw());lbBind(_eb,()=>draw());patExtraBind(_eb,p,vs,draw);const ee=$("#emr-edit",_eb);if(ee)ee.onclick=()=>editPatientModal(p);const ep=$("#emr-pay",_eb);if(ep)ep.onclick=()=>payHistoryModal(p.patientId,p.name)}}
 const pr=$("#emr-print"),cv=$("#emr-csv");
 if(pr)pr.onclick=()=>printReport({title:"Patient History / EMR Report",
 subtitle:padMr(p.patientId)+" — "+p.name+" • "+p.age+" "+p.ageUnit+" • "+p.gender+" • "+p.mobile,
 headers:["Date","Token","Doctor","OPD","Lab","Ultrasound","Other","Total","Received","Due","Diagnosis"],
 align:["left","center","left","right","right","right","right","right","right","right","left"],
-rows:vs.map(v=>[fmtDate(v.date),v.token,v.doctorName||"-",fmtMoney(v.opdFee),fmtMoney(v.labTotal),fmtMoney(v.ultraTotal),fmtMoney(v.otherTotal),fmtMoney(v.total),fmtMoney(v.received),fmtMoney(v.due),v.diagnosis||"-"]),
-summary:[["Total Visits",String(vs.length)],["Total Billed",s.currency+" "+fmtMoney(tot.billed)],["Total Received",s.currency+" "+fmtMoney(tot.received)],["Outstanding Due",s.currency+" "+fmtMoney(tot.due)]]});
-if(cv)cv.onclick=()=>downloadCSV("history_"+(pid||"patient")+".csv",
+rows:vs.map(v=>[fmtDate(v.date),v.token,v.doctorName||"-",fmtMoney(v.opdFee),fmtMoney(v.labTotal),fmtMoney(v.ultraTotal),fmtMoney(v.otherTotal),fmtMoney(v.total),fmtMoney(visitPaid(v)),fmtMoney(v.due),v.diagnosis||"-"]),
+summary:[["Mobile / Address",(p.mobile||"-")+" • "+(p.address||"-")],["Emergency Contact",p.emergencyName?p.emergencyName+(p.emergencyRelation?" ("+p.emergencyRelation+")":"")+" "+(p.emergencyPhone||""):"-"],["Blood Group / Alert",(p.bloodGroup||"-")+" / "+(p.notes||"-")],["Total Visits",String(vs.length)],["OPD Charges",s.currency+" "+fmtMoney(tot.opd)],["Test Charges (Lab + Ultrasound)",s.currency+" "+fmtMoney(tot.test)],["Total Billed",s.currency+" "+fmtMoney(tot.billed)],["Total Received",s.currency+" "+fmtMoney(tot.received)],["Outstanding Due",s.currency+" "+fmtMoney(tot.due)]]});
+if(pr)audit(app.user.username,"PRINT","patients",p.patientId,"Patient history printed");
+if(cv)cv.onclick=()=>{downloadCSV("history_"+(pid||"patient")+".csv",
 ["Date","Time","Token","Doctor","OPD","Lab","Ultrasound","Other","Discount","Total","Received","Due","Status","Diagnosis","Prescription","Notes"],
-vs.map(v=>[v.date,v.time,v.token,v.doctorName,v.opdFee,v.labTotal,v.ultraTotal,v.otherTotal,v.discount,v.total,v.received,v.due,v.status,v.diagnosis,v.prescription,v.notes]));
+vs.map(v=>[v.date,v.time,v.token,v.doctorName,v.opdFee,v.labTotal,v.ultraTotal,v.otherTotal,v.discount,v.total,visitPaid(v),v.due,v.status,v.diagnosis,v.prescription,v.notes]));audit(app.user.username,"EXPORT","patients",pid,"Patient history exported (CSV)")};
 };
 const openNotes=v=>{
 const ov=openModal("Clinical Notes — Visit "+fmtDate(v.date)+" (Token "+v.token+")",
@@ -2131,7 +2308,7 @@ await loadData();toast("Clinical notes saved to patient record");ov.remove();dra
 };
 };
 $("#page").innerHTML='<div class="card"><div class="card-h"><h2>Find Patient</h2><div class="sub">Search by MR number or mobile number to load the complete record</div></div><div class="card-b">'+
-'<div class="grid" style="grid-template-columns:1fr auto auto"><input class="inp" id="emr-q" style="font-size:15px;padding:12px" placeholder="Enter MR No (e.g. 2026/0001) or mobile number…" value="'+esc(focusPatient||"")+'"><button class="btn btn-primary lg" id="emr-load">🔍 LOAD RECORD</button><button class="btn btn-outline lg" id="emr-browse">BROWSE LIST</button></div></div></div><div id="emr-body"></div>';
+'<div class="grid" style="grid-template-columns:1fr auto auto"><input class="inp" id="emr-q" style="font-size:15px;padding:12px" placeholder="Enter MR No (e.g. 2026/0001) or mobile number…" value="'+esc(focusPatient||"")+'"><button class="btn btn-primary lg" id="emr-load">🔍 LOAD RECORD</button><button class="btn btn-outline lg" id="emr-browse">BROWSE LIST</button></div><div style="margin-top:8px"><button class="btn btn-outline sm" id="emr-refresh">🔄 REFRESH DATA</button></div></div></div><div id="emr-body"></div>';
 const load=()=>{
 const q=$("#emr-q").value.trim().toLowerCase();if(!q)return;
 const dg=q.replace(/\D/g,"");
@@ -2143,6 +2320,7 @@ else toast("No patient found for that ID / mobile number","error");
 };
 $("#emr-load").onclick=load;
 $("#emr-q").addEventListener("keydown",e=>{if(e.key==="Enter")load()});
+$("#emr-refresh").onclick=async()=>{const b=$("#emr-refresh");b.disabled=true;try{await loadData();draw();toast("Data refreshed","info")}catch(e){toast("Could not refresh: "+(e.message||e),"error")}b.disabled=false};
 $("#emr-browse").onclick=()=>patientPicker(p=>{pid=p.patientId;$("#emr-q").value=p.patientId;draw()});
 draw();
 }
@@ -4106,7 +4284,7 @@ ov.querySelector("#vb-printlab").onclick=()=>printLabSlip(v);
    payments store ke naye records: kind = payment | advance | advanceUse | refund | closing
 ============================================================ */
 /*TASK1-PURE-START*/
-const ZM_VERSION="1.1.0";
+const ZM_VERSION="1.2.0";
 const PAY_DIGITAL=/jazz|easypais|bank|card|raast|online/i;
 function payIsDigital(m){return PAY_DIGITAL.test(String(m||""))}
 function payKind(p){return p&&p.kind?p.kind:"payment"}
@@ -6262,7 +6440,7 @@ counts.map(c=>"<tr><td style=\"font-weight:600\">"+c[0]+'</td><td style="font-fa
 '<div><p style="font-weight:700;color:#9f1239">Erase entire server database</p><p style="font-size:12px;color:#be123c">Removes all records from the MySQL database. Requires typing a confirmation word.</p></div>'+
 '<button class="btn btn-danger" id="bk-erase">🗑 ERASE DATABASE</button></div></div></div>';
 $("#bk-json").onclick=async()=>{
-const data={};for(const st of STORES)data[st]=await qGetAll(st);
+const data={};for(const st of STORES){try{data[st]=await qGetAll(st)}catch(e){if(st==='patdocs'||st==='patdocdata')data[st]=[];else throw e}}
 const pkg={app:"ZAINMED_MCMS",version:3,exportedAt:new Date().toISOString(),data:data};
 download((CLINIC||"clinic").toUpperCase()+"_BACKUP_"+today()+"_"+new Date().getHours()+String(new Date().getMinutes()).padStart(2,"0")+".json",JSON.stringify(pkg,null,2),"application/json");
 await saveSettingsObj(Object.assign({},app.settings,{lastBackupAt:new Date().toISOString()}));
@@ -6288,7 +6466,7 @@ message:mode==="replace"?"This will DELETE all current records in the database a
 danger:mode==="replace",confirmText:mode==="replace"?"REPLACE ALL DATA":"MERGE DATA",requireText:mode==="replace"?"RESTORE":null});
 if(!ok)return;
 for(const st of STORES){const arr=pkg.data[st];if(!Array.isArray(arr))continue;if((st==="users"||st==="settings")&&!isOwner())continue;
-if(mode==="replace")await qClear(st);await qBulk(st,arr)}
+try{if(mode==="replace")await qClear(st);await qBulk(st,arr)}catch(e){if(st!=='patdocs'&&st!=='patdocdata')throw e}}
 await loadData();
 await audit(app.user.username,"RESTORE","database","all",mode+" restore of "+total+" records");
 toast("Database restored successfully ("+total+" records)");go("backup");
