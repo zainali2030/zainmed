@@ -645,6 +645,7 @@ const NAV=[
 {key:"ultrasound",label:"Ultrasound",icon:"📡",perm:"ultrasound"},
 {key:"injection",label:"Injections / Drips",icon:"💉",perm:"injection"},
 {key:"billing",label:"Billing / Charges",icon:"🧾",perm:"billing"},
+{key:"payments",label:"Payments & Cashier",icon:"🏦",perm:"billing"},
 {key:"delivery",label:"Delivery / Maternity",icon:"🤰",perm:"billing"},
 {key:"mlc",label:"MLC / Medico-Legal",icon:"⚖️",perm:"emr"},
 {key:"dist_dash",label:"Distributor Dashboard",icon:"📊",perm:"distributor",grp:"dist"},
@@ -1555,9 +1556,12 @@ function printReport(cfg){printHTML(reportHTML(cfg,app.settings),"A4")}
 function calcPeriod(visits,expenses,payments,from,to){
 const v=visits.filter(x=>x.status!=="Cancelled"&&inRange(x.date,from,to));
 const ex=expenses.filter(x=>inRange(x.date,from,to));
-const extra=payments.filter(x=>inRange(x.date,from,to));
+const vm=new Map(visits.map(x=>[x.id,x]));
+/* v1.1.0: cancel hui payment, advance-adjustment aur closing shamil nahi; refund minus hota hai; cancelled bill ki payment/refund bill ke saath hi bahar rehti hai */
+const liveBill=x=>{if(!x.visitId)return true;const b=vm.get(x.visitId);return !b||b.status!=="Cancelled"};
+const extra=payments.filter(x=>inRange(x.date,from,to)&&x.status!=="Cancelled"&&liveBill(x));
 const sum=a=>a.reduce((t,n)=>t+(n||0),0);
-const extraAmt=sum(extra.map(x=>x.amount));
+const extraAmt=sum(extra.map(x=>{const k=x.kind||"payment";return (k==="payment"||k==="advance")?x.amount:(k==="refund"?-(x.amount||0):0)}));
 const received=sum(v.map(x=>x.received))+extraAmt;
 const exp=sum(ex.map(x=>x.amount));
 return{count:v.length,opd:sum(v.map(x=>x.opdFee)),lab:sum(v.map(x=>x.labTotal)),ultra:sum(v.map(x=>x.ultraTotal)),
@@ -1685,7 +1689,7 @@ renderShell();
 const t=NAV.find(n=>n.key===route);
 $("#page-title").textContent=t?(t.grp==="ms"?"Medical Store • "+t.label:t.grp==="dist"?"Distributor • "+t.label:t.label):"Dashboard";
 const PAGES={dashboard:pageDashboard,newvisit:pageNewVisit,patients:pagePatients,emr:pageEMR,doctors:pageDoctors,
-lab:()=>pageTestModule("lab"),ultrasound:()=>pageTestModule("ultrasound"),injection:()=>pageTestModule("injection"),billing:pageBilling,delivery:pageDelivery,mlc:pageMLC,distributor:()=>pageDistributor(),dist_order:()=>pageDistributor("book"),dist_dash:()=>dmsPage("dash"),dist_companies:()=>dmsPage("companies"),dist_products:()=>dmsPage("products"),dist_purchase:()=>dmsPage("purchase"),dist_recovery:()=>dmsPage("recovery"),dist_reports:()=>dmsPage("reports"),ms_dashboard:()=>{app.msTab="dashboard";pageMedicalStore()},ms_stock:()=>{app.msTab="stock";pageMedicalStore()},ms_purchase:()=>{app.msTab="purchase";pageMedicalStore()},ms_sale:()=>{app.msTab="sale";pageMedicalStore()},ms_customers:()=>{app.msTab="customers";pageMedicalStore()},ms_reports:()=>{app.msTab="reports";pageMedicalStore()},expenses:pageExpenses,
+lab:()=>pageTestModule("lab"),ultrasound:()=>pageTestModule("ultrasound"),injection:()=>pageTestModule("injection"),billing:pageBilling,payments:pageCashier,delivery:pageDelivery,mlc:pageMLC,distributor:()=>pageDistributor(),dist_order:()=>pageDistributor("book"),dist_dash:()=>dmsPage("dash"),dist_companies:()=>dmsPage("companies"),dist_products:()=>dmsPage("products"),dist_purchase:()=>dmsPage("purchase"),dist_recovery:()=>dmsPage("recovery"),dist_reports:()=>dmsPage("reports"),ms_dashboard:()=>{app.msTab="dashboard";pageMedicalStore()},ms_stock:()=>{app.msTab="stock";pageMedicalStore()},ms_purchase:()=>{app.msTab="purchase";pageMedicalStore()},ms_sale:()=>{app.msTab="sale";pageMedicalStore()},ms_customers:()=>{app.msTab="customers";pageMedicalStore()},ms_reports:()=>{app.msTab="reports";pageMedicalStore()},expenses:pageExpenses,
 reports:pageReports,agent:pageAgent,staff:pageStaff,users:pageUsers,settings:pageSettings,backup:pageBackup,trash:pageTrash,plan:pagePlan};
 (PAGES[route]||pageDashboard)();
 showBanner();
@@ -4026,17 +4030,17 @@ return app.visits.filter(v=>inRange(v.date,from,to)&&(!st||v.status===st)&&
 };
 const draw=()=>{
 const list=filt();
-const sum=list.reduce((a,v)=>({total:a.total+(v.status==="Cancelled"?0:v.total),received:a.received+(v.status==="Cancelled"?0:v.received),due:a.due+(v.status==="Cancelled"?0:v.due),discount:a.discount+(v.status==="Cancelled"?0:v.discount)}),{total:0,received:0,due:0,discount:0});
+const sum=list.reduce((a,v)=>({total:a.total+(v.status==="Cancelled"?0:v.total),received:a.received+(v.status==="Cancelled"?0:visitPaid(v)),due:a.due+(v.status==="Cancelled"?0:v.due),discount:a.discount+(v.status==="Cancelled"?0:v.discount)}),{total:0,received:0,due:0,discount:0});
 $("#bl-stats").innerHTML=[["Gross Billing",sum.total,"var(--blue-50)","var(--blue-200)","#1e3a8a"],["Discount",sum.discount,"var(--amber-bg)","var(--amber-bd)","#92400e"],["Received",sum.received,"var(--green-bg)","var(--green-bd)","#065f46"],["Outstanding Due",sum.due,"var(--red-bg)","var(--red-bd)","#9f1239"]]
 .map(x=>'<div class="mini-stat" style="background:'+x[2]+';border-color:'+x[3]+';color:'+x[4]+'"><div class="lbl">'+x[0]+'</div><div class="val">'+C+" "+fmtMoney(x[1])+"</div></div>").join("");
 $("#bl-rows").innerHTML=list.length?list.map(v=>
 '<tr><td style="font-size:12px;white-space:nowrap">'+fmtDate(v.date)+'<div style="color:var(--slate-500)">'+fmtTime(v.time)+"</div></td>"+
 '<td><span class="tok">'+v.token+"</span></td><td><b>"+esc(v.patientName)+'</b><div class="mr">'+esc(padMr(v.patientId))+"</div></td>"+
-'<td style="font-size:12px">'+esc(v.doctorName||"-")+'</td><td style="font-weight:700;white-space:nowrap">'+C+" "+fmtMoney(v.total)+'</td><td style="color:#047857;white-space:nowrap">'+fmtMoney(v.received)+"</td>"+
+'<td style="font-size:12px">'+esc(v.doctorName||"-")+'</td><td style="font-weight:700;white-space:nowrap">'+C+" "+fmtMoney(v.total)+'</td><td style="color:#047857;white-space:nowrap">'+fmtMoney(visitPaid(v))+"</td>"+
 '<td style="font-weight:700;white-space:nowrap;color:'+(v.due>0?"var(--red)":"var(--slate-400)")+'">'+fmtMoney(v.due)+"</td>"+
 '<td><span class="badge '+(v.status==="Paid"?"green":v.status==="Partial"?"amber":v.status==="Due"?"red":"slate")+'">'+esc(v.status)+"</span></td>"+
 '<td><div class="flex g8 fw"><button class="btn btn-outline sm" data-view="'+v.id+'">VIEW</button><button class="btn btn-neutral sm" data-slip3="'+v.id+'">🖨</button>'+
-(v.due>0&&v.status!=="Cancelled"?'<button class="btn btn-success sm" data-pay="'+v.id+'">PAY</button>':"")+
+(v.due>0&&v.status!=="Cancelled"?'<button class="btn btn-success sm" data-pay="'+v.id+'">PAY</button>':"")+(can("delete")&&visitPaid(v)-visitRefunded(v)>0.001?'<button class="btn btn-warn sm" data-refund="'+v.id+'">↩ REFUND</button>':"")+'<button class="btn btn-neutral sm" data-phist="'+v.id+'" title="Payment history">📜</button>'+
 '<button class="btn btn-neutral sm" data-edit="'+v.id+'">✏️</button>'+
 (can("delete")&&v.status!=="Cancelled"?'<button class="btn btn-warn sm" data-cancel="'+v.id+'">✕</button>':"")+
 (can("delete")?'<button class="btn btn-danger sm" data-del="'+v.id+'">🗑</button>':"")+"</div></td></tr>").join(""):
@@ -4044,6 +4048,8 @@ $("#bl-rows").innerHTML=list.length?list.map(v=>
 $$("[data-view]").forEach(b=>b.onclick=()=>viewBill(app.visits.find(x=>x.id===b.dataset.view)));
 $$("[data-slip3]").forEach(b=>b.onclick=()=>printSlip(app.visits.find(x=>x.id===b.dataset.slip3)));
 $$("[data-pay]").forEach(b=>b.onclick=()=>payModal(app.visits.find(x=>x.id===b.dataset.pay)));
+$$("[data-refund]").forEach(b=>b.onclick=()=>refundModal(app.visits.find(x=>x.id===b.dataset.refund)));
+$$("[data-phist]").forEach(b=>b.onclick=()=>{const v=app.visits.find(x=>x.id===b.dataset.phist);payHistoryModal(v.patientId,v.patientName)});
 $$("[data-edit]").forEach(b=>b.onclick=()=>pageNewVisit(app.visits.find(x=>x.id===b.dataset.edit)));
 $$("[data-cancel]").forEach(b=>b.onclick=async()=>{const v=app.visits.find(x=>x.id===b.dataset.cancel);
 if(!await confirmBox({title:"Cancel Visit",message:"Mark visit of "+v.patientName+" (Token "+v.token+") as CANCELLED? It will be excluded from collections but the record is kept.",danger:true,confirmText:"CANCEL VISIT"}))return;
@@ -4065,12 +4071,12 @@ $("#bl-from").addEventListener("change",e=>{from=e.target.value;draw()});
 $("#bl-to").addEventListener("change",e=>{to=e.target.value;draw()});
 $("#bl-csv").onclick=()=>downloadCSV("billing_"+from+"_to_"+to+".csv",
 ["Date","Token","MR No","Patient","Doctor","OPD","Lab","Ultrasound","Other","Discount","Total","Received","Due","Payment","Status"],
-filt().map(v=>[v.date,v.token,padMr(v.patientId),v.patientName,v.doctorName,v.opdFee,v.labTotal,v.ultraTotal,v.otherTotal,v.discount,v.total,v.received,v.due,v.paymentMethod,v.status]));
-$("#bl-print").onclick=()=>{const list=filt();const sum=list.reduce((a,v)=>({t:a.t+v.total,r:a.r+v.received,d:a.d+v.due,dc:a.dc+v.discount}),{t:0,r:0,d:0,dc:0});
+filt().map(v=>[v.date,v.token,padMr(v.patientId),v.patientName,v.doctorName,v.opdFee,v.labTotal,v.ultraTotal,v.otherTotal,v.discount,v.total,visitPaid(v),v.due,v.paymentMethod,v.status]));
+$("#bl-print").onclick=()=>{const list=filt();const sum=list.reduce((a,v)=>({t:a.t+v.total,r:a.r+visitPaid(v),d:a.d+v.due,dc:a.dc+v.discount}),{t:0,r:0,d:0,dc:0});
 printReport({title:"Billing & Charges Report",subtitle:"Period: "+fmtDate(from)+" to "+fmtDate(to)+" • "+list.length+" bill(s)",
 headers:["Date","Token","MR No","Patient","Doctor","Total","Received","Due","Status"],
 align:["left","center","left","left","left","right","right","right","center"],
-rows:list.map(v=>[fmtDate(v.date),v.token,padMr(v.patientId),v.patientName,v.doctorName||"-",fmtMoney(v.total),fmtMoney(v.received),fmtMoney(v.due),v.status]),
+rows:list.map(v=>[fmtDate(v.date),v.token,padMr(v.patientId),v.patientName,v.doctorName||"-",fmtMoney(v.total),fmtMoney(visitPaid(v)),fmtMoney(v.due),v.status]),
 summary:[["Gross Billing",C+" "+fmtMoney(sum.t)],["Discount Given",C+" "+fmtMoney(sum.dc)],["Received",C+" "+fmtMoney(sum.r)],["Outstanding Due",C+" "+fmtMoney(sum.d)]]})};
 draw();
 }
@@ -4087,31 +4093,400 @@ v.items.map((it,i)=>"<tr><td>"+(i+1)+'</td><td style="font-weight:600">'+esc(it.
 '<div class="sum-row total"><span style="font-weight:800">TOTAL NET BILL</span><b>'+C+" "+fmtMoney(v.total)+"</b></div>"+
 '<div class="sum-row"><span style="font-weight:700;color:#047857">RECEIVED</span><b style="color:#047857">'+C+" "+fmtMoney(v.received)+"</b></div>"+
 '<div class="sum-row"><span style="font-weight:700;color:#be123c">DUE / BALANCE</span><b style="color:#be123c">'+C+" "+fmtMoney(v.due)+"</b></div></div>"+
-(pays.length?'<div style="margin-top:12px"><p style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--slate-600);margin-bottom:6px">Additional Payments Received</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Time</th><th>Amount</th><th>Method</th><th>By</th></tr></thead><tbody>'+
-pays.map(p=>"<tr><td>"+fmtDate(p.date)+"</td><td>"+fmtTime(p.time)+'</td><td style="font-weight:700">'+C+" "+fmtMoney(p.amount)+"</td><td>"+esc(p.method)+"</td><td>"+esc(p.createdBy)+"</td></tr>").join("")+"</tbody></table></div></div>":""),
+(pays.length?'<div style="margin-top:12px"><p style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--slate-600);margin-bottom:6px">Payments / Refunds on this bill</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Receipt</th><th>Type</th><th>Amount</th><th>Method / Txn</th><th>By</th><th>Status</th></tr></thead><tbody>'+
+pays.map(p=>"<tr><td>"+fmtDate(p.date)+" "+fmtTime(p.time)+"</td><td>"+esc(p.receiptNo||"-")+"</td><td>"+esc(KIND_LABEL[payKind(p)]||payKind(p))+'</td><td style="font-weight:700">'+(payKind(p)==="refund"?"-":"")+C+" "+fmtMoney(p.amount)+"</td><td>"+esc(p.method)+(p.txnId?'<div style="font-size:11px;color:var(--slate-500)">'+esc(p.txnId)+"</div>":"")+"</td><td>"+esc(p.createdBy)+"</td><td>"+(p.status==="Cancelled"?"Cancelled":"Active")+"</td></tr>").join("")+"</tbody></table></div></div>":""),
 '<button class="btn btn-neutral" data-close>Close</button><button class="btn btn-warn" id="vb-printlab">🧪 LAB SLIP</button><button class="btn btn-primary" id="vb-print">🖨 PRINT SLIP</button>',true);
 ov.querySelector("[data-close]").onclick=()=>ov.remove();
 ov.querySelector("#vb-print").onclick=()=>printSlip(v);
 ov.querySelector("#vb-printlab").onclick=()=>printLabSlip(v);
 }
+/* ============================================================
+   TASK 1 (v1.1.0) — PAYMENT & BILLING SYSTEM
+   Purane payments (bina kind/status wale) "payment" / "Active" maane jate hain, isliye purana data waisa hi chalta hai.
+   payments store ke naye records: kind = payment | advance | advanceUse | refund | closing
+============================================================ */
+/*TASK1-PURE-START*/
+const ZM_VERSION="1.1.0";
+const PAY_DIGITAL=/jazz|easypais|bank|card|raast|online/i;
+function payIsDigital(m){return PAY_DIGITAL.test(String(m||""))}
+function payKind(p){return p&&p.kind?p.kind:"payment"}
+function payActive(p){return !!p&&p.status!=="Cancelled"}
+function r2(n){return Math.round((Number(n)||0)*100)/100}
+function txnKey(t){return String(t||"").trim().toLowerCase().replace(/\s+/g,"")}
+function visitPays(v){return (app.payments||[]).filter(p=>p.visitId===v.id&&payActive(p))}
+function visitPaid(v){return r2((Number(v.received)||0)+visitPays(v).filter(p=>{const k=payKind(p);return k==="payment"||k==="advanceUse"}).reduce((t,p)=>t+(Number(p.amount)||0),0))}
+function visitRefunded(v){return r2(visitPays(v).filter(p=>payKind(p)==="refund").reduce((t,p)=>t+(Number(p.amount)||0),0))}
+function advBalance(pid){let b=0;(app.payments||[]).forEach(p=>{if(p.patientId!==pid||!payActive(p))return;const k=payKind(p),a=Number(p.amount)||0;if(k==="advance")b+=a;else if(k==="advanceUse")b-=a;else if(k==="refund"&&p.advance)b-=a});return r2(b)}
+function txnSet(skipId){const s=new Set();(app.payments||[]).forEach(p=>{if(p.id!==skipId&&payActive(p)&&p.txnId)s.add(txnKey(p.txnId))});(app.visits||[]).forEach(v=>{if(v.txnId)s.add(txnKey(v.txnId))});return s}
+/* bill ka baqaya badalna: deltaDue negative = payment aayi, positive = payment wapas hui */
+function applyDue(v,deltaDue){const total=Number(v.total)||0;let due=r2((Number(v.due)||0)+deltaDue);due=Math.min(Math.max(due,0),total);
+const o=Object.assign({},v,{due:due,updatedAt:new Date().toISOString()});if(v.status!=="Cancelled")o.status=due<=0?"Paid":(due<total?"Partial":"Due");return o}
+/* payment rows ki jaanch: overpayment, transaction ID, duplicate, advance balance */
+function payPlan(rows,ctx){
+const out=[],seen=new Set();let total=0,advTot=0;
+for(const r of rows){
+const amt=r2(r.amount);
+if(!(amt>0)){if(!String(r.amount||"").trim()&&!String(r.txn||"").trim())continue;return{ok:false,error:"Har payment ki amount 0 se zyada honi chahiye"}}
+const adv=!!r.adv,method=adv?"Advance Adjustment":String(r.method||"").trim();
+if(!method)return{ok:false,error:"Payment method select karein"};
+const txn=String(r.txn||"").trim();
+if(!adv&&payIsDigital(method)&&txn.length<4)return{ok:false,error:method+" ke liye Transaction ID zaroori hai"};
+if(txn&&!adv){const k=txnKey(txn);
+if(seen.has(k))return{ok:false,error:"Transaction ID "+txn+" is payment mein dobara likha hai"};
+if(ctx.txns&&ctx.txns.has(k))return{ok:false,error:"Transaction ID "+txn+" pehle se use ho chuka hai (duplicate)"};seen.add(k)}
+total=r2(total+amt);if(adv)advTot=r2(advTot+amt);out.push({method:method,amount:amt,txn:adv?"":txn,adv:adv})}
+if(!out.length)return{ok:false,error:"Kam az kam ek payment ki amount likhein"};
+if(total>r2(ctx.due)+0.001)return{ok:false,error:"Total "+total+" bill ke baqaya ("+r2(ctx.due)+") se zyada hai"};
+if(advTot>r2(ctx.advBal)+0.001)return{ok:false,error:"Advance balance sirf "+r2(ctx.advBal)+" hai"};
+return{ok:true,rows:out,total:total}}
+/* ---- ledger: bill ke saath li gayi raqam + payments store ke tamam records ek jagah ---- */
+function payLedger(){
+const rows=[],vm=new Map((app.visits||[]).map(v=>[v.id,v]));
+(app.visits||[]).forEach(v=>{if((Number(v.received)||0)>0)rows.push({src:"visit",id:"v:"+v.id,kind:"payment",date:v.date,time:v.time||"",amount:Number(v.received)||0,method:v.paymentMethod||"Cash",txn:v.txnId||"",receipt:"",cashier:v.createdBy||"",pid:v.patientId,pname:v.patientName,token:v.token,visitId:v.id,status:v.status==="Cancelled"?"Bill Cancelled":"Active",note:"Bill payment (at visit)",verified:false})});
+(app.payments||[]).forEach(p=>{const k=payKind(p);if(k==="closing")return;const v=vm.get(p.visitId);
+rows.push({src:"pay",id:p.id,p:p,kind:k,date:p.date,time:p.time||"",amount:Number(p.amount)||0,method:p.method||"",txn:p.txnId||"",receipt:p.receiptNo||"",cashier:p.createdBy||"",pid:p.patientId,pname:p.patientName||(v&&v.patientName)||"",token:v?v.token:"",visitId:p.visitId||"",
+status:p.status==="Cancelled"?"Cancelled":(v&&v.status==="Cancelled"&&k!=="refund"?"Bill Cancelled":"Active"),note:p.reason||p.note||"",verified:!!p.verified})});
+return rows.sort((a,b)=>(a.date+" "+a.time)<(b.date+" "+b.time)?1:-1)}
+/* paisa asal mein jahan hilta hai: cancel hui payment shamil nahi; bill cancel hone par bhi raqam cashier ke paas thi, isliye shamil */
+function payTotals(rows){
+const o={cin:0,out:0,net:0,count:0,byMethod:{},byCashier:{}};
+const bump=(m,k,f,a)=>{const e=m[k]||(m[k]={in:0,out:0,n:0});e[f]+=a;e.n++};
+rows.filter(r=>r.status!=="Cancelled").forEach(r=>{
+if(r.kind==="payment"||r.kind==="advance"){o.cin+=r.amount;o.count++;bump(o.byMethod,r.method||"-","in",r.amount);bump(o.byCashier,r.cashier||"-","in",r.amount)}
+else if(r.kind==="refund"){o.out+=r.amount;o.count++;bump(o.byMethod,r.method||"-","out",r.amount);bump(o.byCashier,r.cashier||"-","out",r.amount)}});
+o.cin=r2(o.cin);o.out=r2(o.out);o.net=r2(o.cin-o.out);return o}
+/*TASK1-PURE-END*/
+
+/* ---- receipt ---- */
+async function nextReceiptNo(prefix){const n=await nextSeq(prefix==="RF"?"refundno":"receipt",1);return prefix+"-"+String(n).padStart(6,"0")}
+function receiptHTML(recs,size){
+size=size||app.settings.printSize||"80";const s=app.settings,C=s.currency||"Rs.",A4=size==="A4";
+const r0=recs[0],k0=payKind(r0),isRef=k0==="refund",v=app.visits.find(x=>x.id===r0.visitId);
+const total=r2(recs.reduce((t,p)=>t+(Number(p.amount)||0),0));
+const fs=A4?14:(size==="58"?11:12),w=A4?"100%":(size==="58"?"54mm":"74mm");
+const title=isRef?"REFUND RECEIPT":(k0==="advance"?"ADVANCE RECEIPT":"PAYMENT RECEIPT");
+const ln=(a,b,bold)=>'<tr><td style="padding:2px 0;'+(bold?"font-weight:900;":"")+'">'+a+'</td><td style="padding:2px 0;text-align:right;'+(bold?"font-weight:900;":"")+'">'+b+"</td></tr>";
+const hr='<div style="border-top:2px dashed #000;margin:6px 0"></div>';
+const lines=recs.map(p=>ln(esc(p.method||"")+(p.txnId?'<div style="font-size:'+(fs-2)+'px">Txn: '+esc(p.txnId)+"</div>":""),C+" "+fmtMoney(Number(p.amount)||0))).join("");
+const due=v?v.due:null;
+return '<div style="width:'+w+';'+(A4?"max-width:720px;margin:0 auto;":"")+'font-family:Arial,sans-serif;font-size:'+fs+'px;color:#000">'+
+'<div style="text-align:center"><div style="font-size:'+(fs+4)+'px;font-weight:900">'+esc(s.clinicName||"")+"</div>"+
+(s.address?'<div style="font-size:'+(fs-2)+'px">'+esc(s.address)+"</div>":"")+(s.phone?'<div style="font-size:'+(fs-2)+'px">Ph: '+esc(s.phone)+"</div>":"")+"</div>"+hr+
+'<div style="text-align:center;font-weight:900;font-size:'+(fs+2)+'px;background:#000;color:#fff;padding:3px 0;-webkit-print-color-adjust:exact;print-color-adjust:exact">'+title+"</div>"+
+'<table style="width:100%;border-collapse:collapse;margin-top:6px">'+ln("Receipt No",esc(r0.receiptNo||"-"),true)+ln("Date / Time",esc(fmtDate(r0.date)+" "+fmtTime(r0.time)))+
+ln("Patient",esc(r0.patientName||(v&&v.patientName)||""))+ln("MR No",esc(padMr(r0.patientId||"")))+(v?ln("Bill Token",esc(String(v.token))):"")+"</table>"+hr+
+'<table style="width:100%;border-collapse:collapse">'+lines+"</table>"+hr+
+'<table style="width:100%;border-collapse:collapse">'+ln(isRef?"TOTAL REFUNDED":"TOTAL RECEIVED",C+" "+fmtMoney(total),true)+
+(isRef&&r0.reason?ln("Reason",esc(r0.reason)):"")+
+(!isRef&&due!==null&&k0!=="advance"?ln("Remaining Due",C+" "+fmtMoney(due),true):"")+
+(k0==="advance"?ln("Advance Balance",C+" "+fmtMoney(advBalance(r0.patientId)),true):"")+
+ln("Received By",esc(r0.createdBy||""))+"</table>"+hr+
+'<div style="text-align:center;font-size:'+(fs-2)+'px">'+esc(s.footerText||"Thank you.")+"</div></div>"}
+function showReceiptModal(recs){
+const no=recs[0].receiptNo||"",total=r2(recs.reduce((t,p)=>t+(Number(p.amount)||0),0)),C=app.settings.currency;
+const ov=openModal((payKind(recs[0])==="refund"?"Refund Saved — ":"Payment Saved — ")+no,
+'<div class="inp mb" style="background:var(--green-bg);border-color:var(--green-bd);color:#065f46;font-weight:700">'+C+" "+fmtMoney(total)+" • "+esc(recs.map(p=>p.method).join(" + "))+"</div>",
+'<button class="btn btn-neutral" data-close>Close</button><button class="btn btn-outline" id="rc-a4">🖨 A4 / PDF</button><button class="btn btn-primary" id="rc-80">🖨 THERMAL / PRINT</button>');
+ov.querySelector("[data-close]").onclick=()=>ov.remove();
+ov.querySelector("#rc-80").onclick=()=>{const sz=app.settings.printSize==="A4"?"80":(app.settings.printSize||"80");printHTML(receiptHTML(recs,sz),sz)};
+ov.querySelector("#rc-a4").onclick=()=>printHTML(receiptHTML(recs,"A4"),"A4")}
+/* sabab (reason) poochne wala chhota dialog */
+function reasonModal(title,intro,okText,cb){
+const ov=openModal(title,(intro?'<p class="mb" style="font-size:13px">'+intro+"</p>":"")+'<div class="field"><label>Reason <span class="req">*</span></label><textarea class="inp" id="rs-text" rows="3" placeholder="Wajah likhein (zaroori)"></textarea></div>',
+'<button class="btn btn-neutral" data-close>Back</button><button class="btn btn-danger" id="rs-ok">'+okText+"</button>");
+ov.querySelector("[data-close]").onclick=()=>ov.remove();
+let busy=false;ov.querySelector("#rs-ok").onclick=async()=>{if(busy)return;const r=ov.querySelector("#rs-text").value.trim();
+if(r.length<3){toast("Reason likhna zaroori hai","error");return}busy=true;try{await cb(r,ov)}catch(e){toast(String(e&&e.message||e),"error")}finally{busy=false}}}
+const payBy=()=>app.user.fullName||app.user.username||"Reception";
+async function savePay(rec){await qPut("payments",rec);upsertLocal("payments",rec)}
+async function saveVisit(v){await qPut("visits",v);upsertLocal("visits",v)}
+function payMethodsList(){return (app.settings.paymentMethods||["Cash"]).filter(m=>!/credit|due/i.test(m))}
+
+/* ---- RECEIVE PAYMENT (split, partial, advance adjustment) ---- */
 function payModal(v){
-const s=app.settings,C=s.currency;
+const s=app.settings,C=s.currency,methods=payMethodsList();
+const adv=advBalance(v.patientId);
+let busy=false;
+const rowHTML=(first)=>'<div class="pm-row" style="display:flex;flex-wrap:wrap;gap:6px;align-items:flex-end;margin-bottom:8px;padding:8px;border:1px solid var(--slate-200,#e2e8f0);border-radius:8px">'+
+'<div style="flex:1 1 130px"><label style="font-size:11px;font-weight:700">Method</label><select class="inp pm-m">'+methods.map(m=>"<option>"+esc(m)+"</option>").join("")+(adv>0?'<option value="__ADV__">Advance Adjustment</option>':"")+"</select></div>"+
+'<div style="flex:1 1 100px"><label style="font-size:11px;font-weight:700">Amount</label><input class="inp pm-a" inputmode="decimal" style="font-weight:700" value="'+(first?r2(v.due):"")+'"></div>'+
+'<div class="pm-tw" style="flex:2 1 160px"><label style="font-size:11px;font-weight:700">Transaction ID <span class="req">*</span></label><input class="inp pm-t" placeholder="JazzCash / Easypaisa / Bank / Card ref"></div>'+
+(first?"":'<button class="btn btn-neutral sm pm-x" type="button">✕</button>')+"</div>";
 const ov=openModal("Receive Payment — "+v.patientName,
-'<div class="inp mb" style="background:var(--red-bg);border-color:var(--red-bd);color:#9f1239;font-weight:700">Outstanding balance: '+C+" "+fmtMoney(v.due)+"</div>"+
-'<div class="grid g2"><div class="field"><label>Amount Received <span class="req">*</span></label><input class="inp" id="pm-amt" style="font-weight:700;font-size:15px" inputmode="numeric" value="'+v.due+'"></div>'+
-'<div class="field"><label>Payment Method</label><select class="inp" id="pm-method">'+s.paymentMethods.map(m=>"<option>"+m+"</option>").join("")+"</select></div></div>",
+'<div class="inp mb" style="background:var(--red-bg);border-color:var(--red-bd);color:#9f1239;font-weight:700">Outstanding balance: '+C+" "+fmtMoney(v.due)+(adv>0?' • Advance available: '+C+" "+fmtMoney(adv):"")+"</div>"+
+'<div id="pm-rows">'+rowHTML(true)+"</div>"+
+'<button class="btn btn-outline sm mb" id="pm-add" type="button">＋ SPLIT (another method)</button>'+
+'<div class="field"><label>Note</label><input class="inp" id="pm-note" placeholder="Optional" value="Balance payment"></div>'+
+'<div id="pm-sum" class="inp" style="font-weight:700"></div>'+
+'<p style="font-size:11px;color:var(--slate-500);margin-top:6px">JazzCash / Easypaisa / Bank / Card: abhi Transaction ID haath se likhi jati hai aur <b>“Unverified (manual)”</b> mark hoti hai. Automatic verification ke liye official merchant API chahiye.</p>',
 '<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="pm-save">💵 RECEIVE PAYMENT</button>');
 ov.querySelector("[data-close]").onclick=()=>ov.remove();
-ov.querySelector("#pm-save").onclick=async()=>{
-const amt=num($("#pm-amt",ov).value);
-if(amt<=0){toast("Enter a valid amount","error");return}
-await qPut("payments",{id:id("pay"),visitId:v.id,patientId:v.patientId,amount:amt,method:$("#pm-method",ov).value,date:today(),time:timeNow(),note:"Balance payment",createdBy:app.user.fullName||"Reception",createdAt:new Date().toISOString()});
-const due=Math.max(0,v.due-amt);
-await qPut("visits",Object.assign({},v,{due:due,status:due<=0?"Paid":"Partial",updatedAt:new Date().toISOString()}));
-await audit(app.user.username,"PAYMENT","visits",v.id,"Received "+amt+" for "+v.patientId);
-await loadData();toast("Payment of "+C+" "+fmtMoney(amt)+" recorded");ov.remove();pageBilling();
-};
+const read=()=>Array.from(ov.querySelectorAll(".pm-row")).map(r=>{const m=r.querySelector(".pm-m").value;return{method:m==="__ADV__"?"":m,adv:m==="__ADV__",amount:num(r.querySelector(".pm-a").value),txn:(m!=="__ADV__"&&payIsDigital(m))?r.querySelector(".pm-t").value:""}});
+const sync=()=>{ov.querySelectorAll(".pm-row").forEach(r=>{const m=r.querySelector(".pm-m").value;r.querySelector(".pm-tw").style.display=(m!=="__ADV__"&&payIsDigital(m))?"":"none"});
+const tot=r2(read().reduce((t,r)=>t+num(r.amount),0));
+ov.querySelector("#pm-sum").innerHTML="Total entering: "+C+" "+fmtMoney(tot)+" • Remaining after: <span style=\"color:"+(tot>v.due?"#be123c":"#047857")+"\">"+C+" "+fmtMoney(r2(v.due-tot))+"</span>"+(tot>v.due?" ⚠ baqaya se zyada":"")};
+ov.addEventListener("input",sync);ov.addEventListener("change",sync);
+ov.querySelector("#pm-add").onclick=()=>{const d=document.createElement("div");d.innerHTML=rowHTML(false);const row=d.firstChild;ov.querySelector("#pm-rows").appendChild(row);row.querySelector(".pm-x").onclick=()=>{row.remove();sync()};sync()};
+sync();
+const btn=ov.querySelector("#pm-save");
+btn.onclick=async()=>{
+if(busy)return;busy=true;btn.disabled=true;
+try{
+if(netOK()){try{await loadData()}catch(e){}}
+const cur=app.visits.find(x=>x.id===v.id)||v;
+if(cur.status==="Cancelled"){toast("Yeh bill cancel ho chuka hai","error");return}
+const plan=payPlan(read().map(r=>({method:r.method,adv:r.adv,amount:r.amount,txn:r.txn})),{due:cur.due,advBal:advBalance(cur.patientId),txns:txnSet()});
+if(!plan.ok){toast(plan.error,"error");return}
+const receiptNo=await nextReceiptNo("RC"),gid=id("pg"),now=new Date().toISOString(),note=ov.querySelector("#pm-note").value.trim()||"Balance payment";
+const recs=plan.rows.map(r=>({id:id("pay"),kind:r.adv?"advanceUse":"payment",visitId:cur.id,patientId:cur.patientId,patientName:cur.patientName,amount:r.amount,method:r.method,txnId:r.txn,
+receiptNo:receiptNo,groupId:gid,status:"Active",verified:false,date:today(),time:timeNow(),note:note,createdBy:payBy(),createdAt:now,history:[]}));
+for(const r of recs)await savePay(r);
+await saveVisit(applyDue(cur,-plan.total));
+await audit(app.user.username,"PAYMENT","visits",cur.id,"Received "+plan.total+" ("+recs.map(r=>r.method+(r.txnId?" #"+r.txnId:"")).join(", ")+") receipt "+receiptNo+" for "+cur.patientId);
+loadData().catch(()=>{});ov.remove();toast("Payment of "+C+" "+fmtMoney(plan.total)+" recorded • "+receiptNo);
+showReceiptModal(recs);if(app.route==="billing")pageBilling();else if(app.route==="payments")pageCashier();
+}catch(e){toast("Payment save nahi hui: "+String(e&&e.message||e),"error")}
+finally{busy=false;btn.disabled=false}}}
+
+/* ---- REFUND (reason ke saath; alag record) ---- */
+function refundModal(v){
+const C=app.settings.currency,max=r2(visitPaid(v)-visitRefunded(v));
+if(max<=0){toast("Is bill par wapas karne ke liye koi raqam nahi","info");return}
+const ov=openModal("Refund — "+v.patientName,
+'<div class="inp mb" style="background:var(--amber-bg);border-color:var(--amber-bd);color:#92400e;font-weight:700">Refundable (received − already refunded): '+C+" "+fmtMoney(max)+"</div>"+
+'<div class="grid g2"><div class="field"><label>Refund Amount <span class="req">*</span></label><input class="inp" id="rf-amt" inputmode="decimal" value="'+max+'"></div>'+
+'<div class="field"><label>Refund Method</label><select class="inp" id="rf-m">'+payMethodsList().map(m=>"<option>"+esc(m)+"</option>").join("")+"</select></div></div>"+
+'<div class="field"><label>Transaction ID (digital refund ho to)</label><input class="inp" id="rf-t"></div>'+
+'<div class="field"><label>Reason <span class="req">*</span></label><textarea class="inp" id="rf-r" rows="2" placeholder="Refund ki wajah"></textarea></div>'+
+(v.status!=="Cancelled"?'<label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="rf-c"> Bill ko bhi CANCEL kar dein</label>':""),
+'<button class="btn btn-neutral" data-close>Back</button><button class="btn btn-danger" id="rf-ok">↩ SAVE REFUND</button>');
+ov.querySelector("[data-close]").onclick=()=>ov.remove();
+let busy=false;const btn=ov.querySelector("#rf-ok");
+btn.onclick=async()=>{if(busy)return;busy=true;btn.disabled=true;
+try{
+const cur=app.visits.find(x=>x.id===v.id)||v,lim=r2(visitPaid(cur)-visitRefunded(cur));
+const amt=r2(num(ov.querySelector("#rf-amt").value)),reason=ov.querySelector("#rf-r").value.trim(),m=ov.querySelector("#rf-m").value,t=ov.querySelector("#rf-t").value.trim();
+if(!(amt>0)){toast("Refund amount likhein","error");return}
+if(amt>lim+0.001){toast("Refund "+lim+" se zyada nahi ho sakta","error");return}
+if(reason.length<3){toast("Refund ki reason likhna zaroori hai","error");return}
+if(t&&txnSet().has(txnKey(t))){toast("Yeh Transaction ID pehle se use ho chuki hai","error");return}
+const no=await nextReceiptNo("RF"),rec={id:id("pay"),kind:"refund",visitId:cur.id,patientId:cur.patientId,patientName:cur.patientName,amount:amt,method:m,txnId:t,receiptNo:no,reason:reason,status:"Active",date:today(),time:timeNow(),note:"Refund",createdBy:payBy(),createdAt:new Date().toISOString(),history:[]};
+await savePay(rec);
+const cancel=ov.querySelector("#rf-c")&&ov.querySelector("#rf-c").checked;
+if(cancel)await saveVisit(Object.assign({},cur,{status:"Cancelled",updatedAt:new Date().toISOString()}));
+await audit(app.user.username,"REFUND","payments",rec.id,"Refund "+amt+" for "+cur.patientId+" ("+reason+")"+(cancel?" • bill cancelled":""));
+loadData().catch(()=>{});ov.remove();toast("Refund "+C+" "+fmtMoney(amt)+" recorded • "+no);showReceiptModal([rec]);
+if(app.route==="billing")pageBilling();else if(app.route==="payments")pageCashier();
+}catch(e){toast("Refund save nahi hua: "+String(e&&e.message||e),"error")}finally{busy=false;btn.disabled=false}}}
+
+/* ---- EDIT / CANCEL / VERIFY ek payment ---- */
+function editPayModal(p){
+const C=app.settings.currency,v=app.visits.find(x=>x.id===p.visitId);
+const ov=openModal("Edit Payment — "+(p.receiptNo||p.id),
+'<div class="grid g2"><div class="field"><label>Amount</label><input class="inp" id="ep-a" inputmode="decimal" value="'+p.amount+'"></div>'+
+'<div class="field"><label>Method</label><select class="inp" id="ep-m">'+payMethodsList().map(m=>"<option"+(m===p.method?" selected":"")+">"+esc(m)+"</option>").join("")+"</select></div></div>"+
+'<div class="field"><label>Transaction ID</label><input class="inp" id="ep-t" value="'+esc(p.txnId||"")+'"></div>'+
+'<div class="field"><label>Note</label><input class="inp" id="ep-n" value="'+esc(p.note||"")+'"></div>'+
+'<div class="field"><label>Edit ki wajah <span class="req">*</span></label><textarea class="inp" id="ep-r" rows="2"></textarea></div>',
+'<button class="btn btn-neutral" data-close>Back</button><button class="btn btn-primary" id="ep-ok">💾 SAVE EDIT</button>');
+ov.querySelector("[data-close]").onclick=()=>ov.remove();
+let busy=false;const btn=ov.querySelector("#ep-ok");
+btn.onclick=async()=>{if(busy)return;busy=true;btn.disabled=true;
+try{
+const cur=app.payments.find(x=>x.id===p.id)||p;if(!payActive(cur)){toast("Cancelled payment edit nahi ho sakti","error");return}
+const amt=r2(num(ov.querySelector("#ep-a").value)),m=ov.querySelector("#ep-m").value,t=ov.querySelector("#ep-t").value.trim(),n=ov.querySelector("#ep-n").value.trim(),reason=ov.querySelector("#ep-r").value.trim();
+if(!(amt>0)){toast("Amount 0 se zyada likhein","error");return}
+if(reason.length<3){toast("Edit ki wajah likhna zaroori hai","error");return}
+if(payIsDigital(m)&&t.length<4){toast(m+" ke liye Transaction ID zaroori hai","error");return}
+if(t&&txnSet(cur.id).has(txnKey(t))){toast("Yeh Transaction ID pehle se use ho chuki hai","error");return}
+const k=payKind(cur),old=Number(cur.amount)||0;let vNew=null;
+if(k==="payment"&&v){const fresh=app.visits.find(x=>x.id===v.id)||v;if(amt-old>fresh.due+0.001){toast("Amount bill ke baqaya se zyada ho jati hai","error");return}vNew=applyDue(fresh,old-amt)}
+if(k==="advance"&&advBalance(cur.patientId)-old+amt<-0.001){toast("Advance pehle hi istemal ho chuka hai, itni kam nahi ho sakti","error");return}
+const upd=Object.assign({},cur,{amount:amt,method:m,txnId:t,note:n,verified:(m===cur.method&&t===(cur.txnId||"")&&amt===old)?cur.verified:false,updatedAt:new Date().toISOString()});
+upd.history=(cur.history||[]).concat([{at:new Date().toISOString(),by:payBy(),action:"EDIT",reason:reason,before:{amount:old,method:cur.method,txnId:cur.txnId||"",note:cur.note||""},after:{amount:amt,method:m,txnId:t,note:n}}]);
+await savePay(upd);if(vNew)await saveVisit(vNew);
+await audit(app.user.username,"PAYMENT_EDIT","payments",cur.id,"Amount "+old+" → "+amt+", method "+cur.method+" → "+m+" ("+reason+")");
+loadData().catch(()=>{});ov.remove();toast("Payment update ho gayi (history save)");refreshPayViews();
+}catch(e){toast(String(e&&e.message||e),"error")}finally{busy=false;btn.disabled=false}}}
+function cancelPayModal(p){
+reasonModal("Cancel Payment — "+(p.receiptNo||p.id),"Payment cancel hogi, record history mein rahega aur bill ka baqaya wapas barh jayega.","CANCEL PAYMENT",async(reason,ov)=>{
+const cur=app.payments.find(x=>x.id===p.id)||p;if(!payActive(cur)){toast("Pehle se cancel hai","error");return}
+const k=payKind(cur),amt=Number(cur.amount)||0;
+if(k==="advance"&&advBalance(cur.patientId)-amt<-0.001){toast("Advance ka kuch hissa bill par lag chuka hai, pehle woh adjustment cancel karein","error");return}
+const upd=Object.assign({},cur,{status:"Cancelled",cancelReason:reason,cancelledBy:payBy(),cancelledAt:new Date().toISOString()});
+upd.history=(cur.history||[]).concat([{at:new Date().toISOString(),by:payBy(),action:"CANCEL",reason:reason}]);
+await savePay(upd);
+if((k==="payment"||k==="advanceUse")&&cur.visitId){const v=app.visits.find(x=>x.id===cur.visitId);if(v)await saveVisit(applyDue(v,amt))}
+await audit(app.user.username,"PAYMENT_CANCEL","payments",cur.id,"Cancelled "+amt+" "+(cur.receiptNo||"")+" ("+reason+")");
+loadData().catch(()=>{});ov.remove();toast("Payment cancel ho gayi","info");refreshPayViews()})}
+async function verifyPay(p){
+if(!await confirmBox({title:"Mark Verified",message:"Kya aap ne is Transaction ID ("+(p.txnId||"-")+") ko apne JazzCash/Easypaisa/Bank statement se khud check kar liya hai? Yeh MANUAL verification hai, provider API se nahi.",confirmText:"HAAN, VERIFIED"}))return;
+const upd=Object.assign({},p,{verified:true,verifiedBy:payBy(),verifiedAt:new Date().toISOString()});
+upd.history=(p.history||[]).concat([{at:new Date().toISOString(),by:payBy(),action:"VERIFY_MANUAL"}]);
+await savePay(upd);await audit(app.user.username,"PAYMENT_VERIFY","payments",p.id,"Manual verify "+(p.txnId||""));loadData().catch(()=>{});toast("Manually verified mark ho gayi");refreshPayViews()}
+function refreshPayViews(){if(app.route==="billing")pageBilling();else if(app.route==="payments")pageCashier()}
+
+/* ---- patient ki payment history ---- */
+function payHistoryModal(pid,pname){
+const C=app.settings.currency,vs=app.visits.filter(x=>x.patientId===pid);
+const billed=r2(vs.filter(x=>x.status!=="Cancelled").reduce((t,x)=>t+(Number(x.total)||0),0)),paid=r2(vs.reduce((t,x)=>t+visitPaid(x),0)),ref=r2(vs.reduce((t,x)=>t+visitRefunded(x),0)),due=r2(vs.filter(x=>x.status!=="Cancelled").reduce((t,x)=>t+(Number(x.due)||0),0)),adv=advBalance(pid);
+const rows=payLedger().filter(r=>r.pid===pid);
+const stat=(l,v)=>'<div class="mini-stat"><div class="lbl">'+l+'</div><div class="val">'+C+" "+fmtMoney(v)+"</div></div>";
+const ov=openModal("Payment History — "+pname,
+'<div class="grid g4 mb">'+stat("Total Billed",billed)+stat("Paid",paid)+stat("Refunded",ref)+stat("Due",due)+"</div>"+(adv>0?'<div class="inp mb" style="font-weight:700">Advance balance: '+C+" "+fmtMoney(adv)+"</div>":"")+
+'<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Receipt</th><th>Type</th><th>Method</th><th>Txn ID</th><th>Amount</th><th>Status</th></tr></thead><tbody>'+
+(rows.length?rows.map(r=>"<tr><td>"+fmtDate(r.date)+'<div style="font-size:11px;color:var(--slate-500)">'+fmtTime(r.time)+"</div></td><td>"+esc(r.receipt||"-")+"</td><td>"+esc(KIND_LABEL[r.kind]||r.kind)+"</td><td>"+esc(r.method)+"</td><td>"+esc(r.txn||"-")+'</td><td style="font-weight:700;'+(r.kind==="refund"?"color:#be123c":"")+'">'+(r.kind==="refund"?"-":"")+fmtMoney(r.amount)+"</td><td>"+esc(r.status)+"</td></tr>").join(""):'<tr class="empty-row"><td colspan="7">Koi payment record nahi</td></tr>')+"</tbody></table></div>",
+'<button class="btn btn-neutral" data-close>Close</button>',true);
+ov.querySelector("[data-close]").onclick=()=>ov.remove()}
+const KIND_LABEL={payment:"Payment",advance:"Advance",advanceUse:"Advance Adjusted",refund:"Refund"};
+
+/* ---- ADVANCE receive / refund ---- */
+function advanceModal(){
+const C=app.settings.currency,methods=payMethodsList();
+const ov=openModal("Receive Advance Payment",
+'<div class="field"><label>Patient dhoondein (naam / mobile / MR) <span class="req">*</span></label><input class="inp" id="ad-q" placeholder="Search…"></div><div class="field"><select class="inp" id="ad-p" size="5"></select></div>'+
+'<div class="grid g2"><div class="field"><label>Amount <span class="req">*</span></label><input class="inp" id="ad-a" inputmode="decimal"></div><div class="field"><label>Method</label><select class="inp" id="ad-m">'+methods.map(m=>"<option>"+esc(m)+"</option>").join("")+"</select></div></div>"+
+'<div class="field" id="ad-tw" style="display:none"><label>Transaction ID <span class="req">*</span></label><input class="inp" id="ad-t"></div>'+
+'<div class="field"><label>Note</label><input class="inp" id="ad-n" placeholder="Optional"></div>',
+'<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="ad-ok">💵 SAVE ADVANCE</button>');
+ov.querySelector("[data-close]").onclick=()=>ov.remove();
+const sel=ov.querySelector("#ad-p"),q=ov.querySelector("#ad-q");
+const fill=()=>{const t=q.value.trim().toLowerCase();const list=app.patients.filter(p=>!t||(p.name||"").toLowerCase().includes(t)||(p.mobile||"").includes(t)||(p.patientId||"").toLowerCase().includes(t)).slice(0,40);
+sel.innerHTML=list.map(p=>'<option value="'+esc(p.patientId)+'">'+esc(p.name||"")+" • "+esc(padMr(p.patientId))+(p.mobile?" • "+esc(p.mobile):"")+"</option>").join("")};
+q.oninput=fill;fill();
+const mm=ov.querySelector("#ad-m");mm.onchange=()=>{ov.querySelector("#ad-tw").style.display=payIsDigital(mm.value)?"":"none"};mm.onchange();
+let busy=false;const btn=ov.querySelector("#ad-ok");
+btn.onclick=async()=>{if(busy)return;busy=true;btn.disabled=true;
+try{
+const pid=sel.value,pt=app.patients.find(p=>p.patientId===pid);if(!pt){toast("Patient select karein","error");return}
+const amt=r2(num(ov.querySelector("#ad-a").value)),m=mm.value,t=ov.querySelector("#ad-t").value.trim();
+if(!(amt>0)){toast("Amount likhein","error");return}
+if(payIsDigital(m)&&t.length<4){toast(m+" ke liye Transaction ID zaroori hai","error");return}
+if(t&&txnSet().has(txnKey(t))){toast("Yeh Transaction ID pehle se use ho chuki hai","error");return}
+const no=await nextReceiptNo("RC"),rec={id:id("pay"),kind:"advance",visitId:"",patientId:pid,patientName:pt.name,amount:amt,method:m,txnId:t,receiptNo:no,status:"Active",verified:false,date:today(),time:timeNow(),note:ov.querySelector("#ad-n").value.trim()||"Advance",createdBy:payBy(),createdAt:new Date().toISOString(),history:[]};
+await savePay(rec);await audit(app.user.username,"ADVANCE","payments",rec.id,"Advance "+amt+" from "+pid+" receipt "+no);
+loadData().catch(()=>{});ov.remove();toast("Advance "+C+" "+fmtMoney(amt)+" saved • "+no);showReceiptModal([rec]);refreshPayViews()
+}catch(e){toast(String(e&&e.message||e),"error")}finally{busy=false;btn.disabled=false}}}
+function advRefundModal(pid,pname){
+const C=app.settings.currency,bal=advBalance(pid);if(bal<=0){toast("Advance balance nahi hai","info");return}
+const ov=openModal("Refund Advance — "+pname,'<div class="inp mb" style="font-weight:700">Balance: '+C+" "+fmtMoney(bal)+'</div><div class="field"><label>Amount</label><input class="inp" id="ar-a" value="'+bal+'" inputmode="decimal"></div><div class="field"><label>Reason <span class="req">*</span></label><textarea class="inp" id="ar-r" rows="2"></textarea></div>',
+'<button class="btn btn-neutral" data-close>Back</button><button class="btn btn-danger" id="ar-ok">↩ REFUND</button>');
+ov.querySelector("[data-close]").onclick=()=>ov.remove();let busy=false;
+ov.querySelector("#ar-ok").onclick=async()=>{if(busy)return;busy=true;try{
+const amt=r2(num(ov.querySelector("#ar-a").value)),reason=ov.querySelector("#ar-r").value.trim(),b2=advBalance(pid);
+if(!(amt>0)||amt>b2+0.001){toast("Amount 0 se zyada aur balance ("+b2+") se kam ho","error");return}
+if(reason.length<3){toast("Reason likhna zaroori hai","error");return}
+const no=await nextReceiptNo("RF"),rec={id:id("pay"),kind:"refund",advance:true,visitId:"",patientId:pid,patientName:pname,amount:amt,method:"Cash",txnId:"",receiptNo:no,reason:reason,status:"Active",date:today(),time:timeNow(),note:"Advance refund",createdBy:payBy(),createdAt:new Date().toISOString(),history:[]};
+await savePay(rec);await audit(app.user.username,"REFUND","payments",rec.id,"Advance refund "+amt+" to "+pid+" ("+reason+")");
+loadData().catch(()=>{});ov.remove();toast("Advance refund saved • "+no);showReceiptModal([rec]);refreshPayViews()
+}catch(e){toast(String(e&&e.message||e),"error")}finally{busy=false}}}
+
+/* ============================================================
+   PAGE: PAYMENTS & CASHIER (ledger • reports • daily closing • advance)
+============================================================ */
+const PAYST={tab:"ledger",from:null,to:null,method:"",cashier:"",kind:"",q:"",cDate:null,cCashier:null};
+function pageCashier(){
+const C=app.settings.currency;
+if(!PAYST.from){PAYST.from=today();PAYST.to=today();PAYST.cDate=today()}
+if(PAYST.cCashier===null)PAYST.cCashier=payBy();
+const canDel=can("delete"),canEd=canAct("edit","billing");
+const tabs=[["ledger","📒 Ledger"],["reports","📊 Reports"],["closing","🔒 Daily Closing"],["advance","💼 Advance"]];
+$("#page").innerHTML='<div class="card mb"><div class="card-h"><div><h2>Payments & Cashier</h2><div class="sub">v'+ZM_VERSION+' • Cash, JazzCash, Easypaisa, Bank, Card • Split, Refund, Receipt, Closing</div></div></div><div class="card-b"><div class="flex g8 fw">'+
+tabs.map(t=>'<button class="btn '+(PAYST.tab===t[0]?"btn-primary":"btn-outline")+' sm" data-ptab="'+t[0]+'">'+t[1]+"</button>").join("")+'</div></div></div><div id="pc-body"></div>';
+$$("[data-ptab]").forEach(b=>b.onclick=()=>{PAYST.tab=b.dataset.ptab;pageCashier()});
+const body=$("#pc-body");
+const stat=(l,v,bg,bd,col)=>'<div class="mini-stat" style="background:'+bg+";border-color:"+bd+";color:"+col+'"><div class="lbl">'+l+'</div><div class="val">'+C+" "+fmtMoney(v)+"</div></div>";
+const filtered=()=>{const q=PAYST.q.trim().toLowerCase();return payLedger().filter(r=>inRange(r.date,PAYST.from,PAYST.to)&&(!PAYST.method||r.method===PAYST.method)&&(!PAYST.cashier||r.cashier===PAYST.cashier)&&(!PAYST.kind||r.kind===PAYST.kind)&&
+(!q||(r.pname||"").toLowerCase().includes(q)||(r.pid||"").toLowerCase().includes(q)||(r.txn||"").toLowerCase().includes(q)||(r.receipt||"").toLowerCase().includes(q)||String(r.token)===q))};
+const filterBar=()=>{const L=payLedger(),meths=Array.from(new Set(L.map(r=>r.method).concat(payMethodsList()))).filter(Boolean),cash=Array.from(new Set(L.map(r=>r.cashier).filter(Boolean)));
+return '<div class="grid g4 mb"><input class="inp" id="pf-q" placeholder="🔍 Patient / MR / Txn ID / Receipt" value="'+esc(PAYST.q)+'"><input class="inp" type="date" id="pf-from" value="'+PAYST.from+'"><input class="inp" type="date" id="pf-to" value="'+PAYST.to+'">'+
+'<select class="inp" id="pf-m"><option value="">All Methods</option>'+meths.map(m=>"<option"+(PAYST.method===m?" selected":"")+">"+esc(m)+"</option>").join("")+"</select>"+
+'<select class="inp" id="pf-c"><option value="">All Cashiers</option>'+cash.map(m=>"<option"+(PAYST.cashier===m?" selected":"")+">"+esc(m)+"</option>").join("")+"</select>"+
+'<select class="inp" id="pf-k"><option value="">All Types</option>'+Object.keys(KIND_LABEL).map(k=>'<option value="'+k+'"'+(PAYST.kind===k?" selected":"")+">"+KIND_LABEL[k]+"</option>").join("")+"</select></div>"};
+const bindFilters=(redraw)=>{const set=(id,k)=>{const e=$(id);if(e)e.onchange=ev=>{PAYST[k]=ev.target.value;redraw()}};set("#pf-from","from");set("#pf-to","to");set("#pf-m","method");set("#pf-c","cashier");set("#pf-k","kind");const q=$("#pf-q");if(q)q.oninput=ev=>{PAYST.q=ev.target.value;drawRows()}};
+const badge=r=>{const t=r.status==="Active"?"green":(r.status==="Cancelled"?"slate":"amber");return '<span class="badge '+t+'">'+esc(r.status)+"</span>"+(r.src==="pay"&&payIsDigital(r.method)&&r.kind!=="advanceUse"?(r.verified?'<div style="font-size:10px;color:#047857">✔ manually verified</div>':'<div style="font-size:10px;color:#b45309">unverified (manual)</div>'):"")};
+let drawRows=()=>{};
+if(PAYST.tab==="ledger"){
+body.innerHTML='<div class="card"><div class="card-h"><div><h2>Payment Ledger</h2><div class="sub">Bill ke saath li gayi raqam, baad ki payments, advance aur refund</div></div><div class="flex g8"><button class="btn btn-outline sm" id="pl-csv">⬇ CSV</button><button class="btn btn-dark sm" id="pl-print">🖨 PRINT / PDF</button></div></div><div class="card-b">'+filterBar()+'<div class="grid g4 mb" id="pl-stats"></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Receipt</th><th>Patient</th><th>Type</th><th>Method / Txn</th><th>Amount</th><th>Cashier</th><th>Status</th><th>Actions</th></tr></thead><tbody id="pl-rows"></tbody></table></div></div></div>';
+drawRows=()=>{const list=filtered(),T=payTotals(list);
+$("#pl-stats").innerHTML=stat("Received",T.cin,"var(--green-bg)","var(--green-bd)","#065f46")+stat("Refunded",T.out,"var(--red-bg)","var(--red-bd)","#9f1239")+stat("Net Cash",T.net,"var(--blue-50)","var(--blue-200)","#1e3a8a")+'<div class="mini-stat"><div class="lbl">Entries</div><div class="val">'+list.length+"</div></div>";
+$("#pl-rows").innerHTML=list.length?list.map(r=>{const p=r.p,act=[];
+if(r.src==="pay"){
+if(r.kind!=="closing")act.push('<button class="btn btn-neutral sm" data-prc="'+r.id+'">🧾</button>');
+if(r.status!=="Cancelled"&&canEd&&(r.kind==="payment"||r.kind==="advance"))act.push('<button class="btn btn-neutral sm" data-pedit="'+r.id+'">✏️</button>');
+if(r.status!=="Cancelled"&&payIsDigital(r.method)&&!r.verified&&r.kind!=="advanceUse"&&r.kind!=="refund")act.push('<button class="btn btn-outline sm" data-pver="'+r.id+'">✔ VERIFY</button>');
+if(r.status!=="Cancelled"&&canDel)act.push('<button class="btn btn-warn sm" data-pcan="'+r.id+'">✕</button>')}
+else act.push('<span style="font-size:11px;color:var(--slate-500)">Billing se</span>');
+return "<tr><td style=\"white-space:nowrap\">"+fmtDate(r.date)+'<div style="font-size:11px;color:var(--slate-500)">'+fmtTime(r.time)+"</div></td><td>"+esc(r.receipt||"-")+"</td><td><b>"+esc(r.pname||"")+'</b><div class="mr">'+esc(padMr(r.pid||""))+(r.token?" • T"+esc(String(r.token)):"")+"</div></td><td>"+esc(KIND_LABEL[r.kind]||r.kind)+"</td><td>"+esc(r.method)+(r.txn?'<div style="font-size:11px;color:var(--slate-500)">'+esc(r.txn)+"</div>":"")+"</td>"+
+'<td style="font-weight:700;white-space:nowrap;'+(r.kind==="refund"?"color:#be123c":"")+'">'+(r.kind==="refund"?"-":"")+C+" "+fmtMoney(r.amount)+(r.kind==="advanceUse"?'<div style="font-size:10px;font-weight:400">(cash nahi)</div>':"")+"</td><td>"+esc(r.cashier)+"</td><td>"+badge(r)+(r.note&&r.kind==="refund"?'<div style="font-size:10px">'+esc(r.note)+"</div>":"")+'</td><td><div class="flex g8 fw">'+act.join("")+"</div></td></tr>"}).join(""):'<tr class="empty-row"><td colspan="9">Koi record nahi</td></tr>';
+$$("[data-prc]").forEach(b=>b.onclick=()=>{const p=app.payments.find(x=>x.id===b.dataset.prc);const grp=p.groupId?app.payments.filter(x=>x.groupId===p.groupId&&payActive(x)):[p];showReceiptModal(grp.length?grp:[p])});
+$$("[data-pedit]").forEach(b=>b.onclick=()=>editPayModal(app.payments.find(x=>x.id===b.dataset.pedit)));
+$$("[data-pcan]").forEach(b=>b.onclick=()=>cancelPayModal(app.payments.find(x=>x.id===b.dataset.pcan)));
+$$("[data-pver]").forEach(b=>b.onclick=()=>verifyPay(app.payments.find(x=>x.id===b.dataset.pver)))};
+bindFilters(()=>{drawRows()});drawRows();
+$("#pl-csv").onclick=()=>downloadCSV("payment_ledger_"+PAYST.from+"_to_"+PAYST.to+".csv",["Date","Time","Receipt","Patient","MR No","Type","Method","Txn ID","Amount","Cashier","Status","Verified","Note"],filtered().map(r=>[r.date,r.time,r.receipt,r.pname,padMr(r.pid||""),KIND_LABEL[r.kind]||r.kind,r.method,r.txn,(r.kind==="refund"?-1:1)*r.amount,r.cashier,r.status,r.verified?"manual":"",r.note]));
+$("#pl-print").onclick=()=>{const list=filtered(),T=payTotals(list);printReport({title:"Payment Ledger",subtitle:"Period: "+fmtDate(PAYST.from)+" to "+fmtDate(PAYST.to),headers:["Date","Receipt","Patient","Type","Method","Txn ID","Amount","Cashier","Status"],align:["left","left","left","left","left","left","right","left","center"],
+rows:list.map(r=>[fmtDate(r.date),r.receipt||"-",r.pname,KIND_LABEL[r.kind]||r.kind,r.method,r.txn||"-",(r.kind==="refund"?"-":"")+fmtMoney(r.amount),r.cashier,r.status]),summary:[["Received",C+" "+fmtMoney(T.cin)],["Refunded",C+" "+fmtMoney(T.out)],["Net Cash",C+" "+fmtMoney(T.net)]]})};
 }
+else if(PAYST.tab==="reports"){
+body.innerHTML='<div class="card"><div class="card-h"><div><h2>Payment Reports</h2><div class="sub">Method-wise, cashier-wise, due recovery, refunds aur cancelled records</div></div><div class="flex g8"><button class="btn btn-dark sm" id="pr-print">🖨 PRINT / PDF</button></div></div><div class="card-b">'+filterBar()+'<div id="pr-out"></div></div></div>';
+const build=()=>{const list=filtered(),T=payTotals(list);
+const tbl=(h,rows)=>'<div class="tbl-wrap mb"><table class="tbl"><thead><tr>'+h.map(x=>"<th>"+x+"</th>").join("")+"</tr></thead><tbody>"+(rows.length?rows.map(r=>"<tr>"+r.map(c=>"<td>"+c+"</td>").join("")+"</tr>").join(""):'<tr class="empty-row"><td colspan="'+h.length+'">Koi record nahi</td></tr>')+"</tbody></table></div>";
+const sec=t=>'<h3 style="font-size:13px;margin:10px 0 6px">'+t+"</h3>";
+const byM=Object.keys(T.byMethod).sort().map(k=>{const e=T.byMethod[k];return[esc(k),e.n,fmtMoney(e.in),fmtMoney(e.out),"<b>"+fmtMoney(r2(e.in-e.out))+"</b>"]});
+const byC=Object.keys(T.byCashier).sort().map(k=>{const e=T.byCashier[k];return[esc(k),e.n,fmtMoney(e.in),fmtMoney(e.out),"<b>"+fmtMoney(r2(e.in-e.out))+"</b>"]});
+const recov=list.filter(r=>r.src==="pay"&&r.kind==="payment"&&r.status!=="Cancelled").map(r=>[fmtDate(r.date),esc(r.pname),esc(padMr(r.pid||"")),esc(r.method),fmtMoney(r.amount),esc(r.cashier)]);
+const refs=list.filter(r=>r.kind==="refund").map(r=>[fmtDate(r.date),esc(r.receipt),esc(r.pname),esc(r.method),fmtMoney(r.amount),esc(r.note||""),esc(r.status)]);
+const canc=list.filter(r=>r.status==="Cancelled"||r.status==="Bill Cancelled").map(r=>[fmtDate(r.date),esc(r.pname),esc(KIND_LABEL[r.kind]||r.kind),fmtMoney(r.amount),esc(r.status),esc((r.p&&r.p.cancelReason)||"")]);
+const pend=app.visits.filter(v=>v.status==="Cancelled"&&inRange(v.date,PAYST.from,PAYST.to)&&visitPaid(v)-visitRefunded(v)>0.001).map(v=>[fmtDate(v.date),esc(v.patientName),esc(String(v.token)),fmtMoney(r2(visitPaid(v)-visitRefunded(v)))]);
+const html=sec("Payment method-wise")+tbl(["Method","Entries","Received","Refunded","Net"],byM)+sec("Cashier-wise collection")+tbl(["Cashier","Entries","Received","Refunded","Net"],byC)+
+sec("Due recovery (baad mein li gayi payments)")+tbl(["Date","Patient","MR","Method","Amount","Cashier"],recov)+sec("Refunds")+tbl(["Date","Receipt","Patient","Method","Amount","Reason","Status"],refs)+
+sec("Cancelled bills / payments")+tbl(["Date","Patient","Type","Amount","Status","Reason"],canc)+sec("⚠ Cancelled bills — refund baqi")+tbl(["Date","Patient","Token","Refund baqi"],pend);
+$("#pr-out").innerHTML='<div class="grid g4 mb">'+stat("Received",T.cin,"var(--green-bg)","var(--green-bd)","#065f46")+stat("Refunded",T.out,"var(--red-bg)","var(--red-bd)","#9f1239")+stat("Net",T.net,"var(--blue-50)","var(--blue-200)","#1e3a8a")+"</div>"+html;
+return{T,byM,byC,refs}};
+let last=build();
+bindFilters(()=>{last=build()});
+drawRows=()=>{last=build()};
+$("#pr-print").onclick=()=>{printReport({title:"Payment Method & Cashier Report",subtitle:"Period: "+fmtDate(PAYST.from)+" to "+fmtDate(PAYST.to),headers:["Method / Cashier","Entries","Received","Refunded","Net"],align:["left","right","right","right","right"],
+rows:last.byM.map(r=>["Method: "+r[0],r[1],r[2],r[3],r[4].replace(/<[^>]+>/g,"")]).concat(last.byC.map(r=>["Cashier: "+r[0],r[1],r[2],r[3],r[4].replace(/<[^>]+>/g,"")])),summary:[["Received",C+" "+fmtMoney(last.T.cin)],["Refunded",C+" "+fmtMoney(last.T.out)],["Net",C+" "+fmtMoney(last.T.net)]]})};
+}
+else if(PAYST.tab==="closing"){
+const L=payLedger(),cashiers=Array.from(new Set(L.filter(r=>r.date===PAYST.cDate).map(r=>r.cashier).concat([payBy()]).filter(Boolean)));
+body.innerHTML='<div class="card mb"><div class="card-h"><div><h2>Cashier Daily Closing</h2><div class="sub">Din ke end par cash gin kar closing save karein</div></div></div><div class="card-b"><div class="grid g4 mb"><div class="field"><label>Date</label><input class="inp" type="date" id="cl-d" value="'+PAYST.cDate+'"></div><div class="field"><label>Cashier</label><select class="inp" id="cl-c">'+cashiers.map(c=>"<option"+(c===PAYST.cCashier?" selected":"")+">"+esc(c)+"</option>").join("")+'</select></div></div><div id="cl-out"></div></div></div><div class="card"><div class="card-h"><h2>Closing History</h2></div><div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Cashier</th><th>Expected Cash</th><th>Counted</th><th>Difference</th><th>Note</th></tr></thead><tbody id="cl-hist"></tbody></table></div></div></div>';
+$("#cl-d").onchange=e=>{PAYST.cDate=e.target.value;pageCashier()};$("#cl-c").onchange=e=>{PAYST.cCashier=e.target.value;pageCashier()};
+const rowsDay=L.filter(r=>r.date===PAYST.cDate),mine=rowsDay.filter(r=>r.cashier===PAYST.cCashier),T=payTotals(mine),TA=payTotals(rowsDay);
+const isCash=m=>/^cash$/i.test(String(m||"").trim());
+const cashIn=Object.keys(T.byMethod).filter(isCash).reduce((t,k)=>t+T.byMethod[k].in,0),cashOut=Object.keys(T.byMethod).filter(isCash).reduce((t,k)=>t+T.byMethod[k].out,0),expected=r2(cashIn-cashOut);
+const exist=app.payments.filter(p=>payKind(p)==="closing"&&p.date===PAYST.cDate&&p.cashier===PAYST.cCashier&&payActive(p))[0];
+/* reconciliation: ledger ka net cash bamuqabil report ki "Received" */
+const P=calcPeriod(app.visits,app.expenses,app.payments,PAYST.cDate,PAYST.cDate);
+const vmap=new Map(app.visits.map(v=>[v.id,v]));
+const cancelledIn=rowsDay.filter(r=>r.status==="Bill Cancelled"&&(r.kind==="payment"||r.kind==="advance")).reduce((t,r)=>t+r.amount,0);
+const cancelledRef=rowsDay.filter(r=>r.kind==="refund"&&r.status!=="Cancelled"&&r.visitId&&vmap.get(r.visitId)&&vmap.get(r.visitId).status==="Cancelled").reduce((t,r)=>t+r.amount,0);
+const explained=r2(cancelledIn-cancelledRef),resid=r2(TA.net-P.received-explained);
+$("#cl-out").innerHTML='<div class="grid g4 mb">'+stat("Total Received",T.cin,"var(--green-bg)","var(--green-bd)","#065f46")+stat("Refunds",T.out,"var(--red-bg)","var(--red-bd)","#9f1239")+stat("Expected CASH in hand",expected,"var(--blue-50)","var(--blue-200)","#1e3a8a")+"</div>"+
+'<div class="tbl-wrap mb"><table class="tbl"><thead><tr><th>Method</th><th>Received</th><th>Refunded</th><th>Net</th></tr></thead><tbody>'+(Object.keys(T.byMethod).length?Object.keys(T.byMethod).sort().map(k=>"<tr><td>"+esc(k)+"</td><td>"+fmtMoney(T.byMethod[k].in)+"</td><td>"+fmtMoney(T.byMethod[k].out)+"</td><td><b>"+fmtMoney(r2(T.byMethod[k].in-T.byMethod[k].out))+"</b></td></tr>").join(""):'<tr class="empty-row"><td colspan="4">Is cashier ki is din koi entry nahi</td></tr>')+"</tbody></table></div>"+
+(exist?'<div class="inp mb" style="background:var(--amber-bg);border-color:var(--amber-bd);color:#92400e;font-weight:700">🔒 Is cashier ki is din ki closing ho chuki hai (counted '+C+" "+fmtMoney(exist.countedCash)+", difference "+C+" "+fmtMoney(exist.diff)+"). Dobara closing nahi ho sakti.</div>":
+'<div class="grid g2"><div class="field"><label>Counted CASH (asal gina hua) <span class="req">*</span></label><input class="inp" id="cl-cnt" inputmode="decimal" placeholder="0"></div><div class="field"><label>Note</label><input class="inp" id="cl-n" placeholder="Optional"></div></div><button class="btn btn-success" id="cl-save">🔒 SAVE DAILY CLOSING</button>')+
+'<div class="inp mt" style="margin-top:12px;font-size:13px"><b>Reconciliation ('+fmtDate(PAYST.cDate)+', tamam cashiers):</b> Ledger net cash '+C+" "+fmtMoney(TA.net)+" • Reports/Dashboard received "+C+" "+fmtMoney(P.received)+" • Cancelled bills ka farq "+C+" "+fmtMoney(explained)+" → "+(Math.abs(resid)<0.5?'<b style="color:#047857">✔ Matched</b>':'<b style="color:#be123c">⚠ Unexplained difference '+C+" "+fmtMoney(resid)+"</b> (bills ya payments check karein)")+"</div>";
+const sv=$("#cl-save");if(sv)sv.onclick=async()=>{
+if(sv.disabled)return;const cnt=$("#cl-cnt").value;if(!String(cnt).trim()||num(cnt)<0){toast("Counted cash likhein","error");return}
+sv.disabled=true;try{const counted=r2(num(cnt));
+const rec={id:id("cls"),kind:"closing",status:"Active",amount:0,date:PAYST.cDate,cashier:PAYST.cCashier,createdBy:payBy(),expectedCash:expected,countedCash:counted,diff:r2(counted-expected),byMethod:T.byMethod,received:T.cin,refunded:T.out,note:$("#cl-n").value.trim(),time:timeNow(),createdAt:new Date().toISOString()};
+await savePay(rec);await audit(app.user.username,"CLOSING","payments",rec.id,"Closing "+rec.date+" "+rec.cashier+" expected "+expected+" counted "+counted);loadData().catch(()=>{});toast("Daily closing save ho gayi");pageCashier()}catch(e){toast(String(e&&e.message||e),"error");sv.disabled=false}};
+const hist=app.payments.filter(p=>payKind(p)==="closing"&&payActive(p)).sort((a,b)=>(b.date+(b.time||""))>(a.date+(a.time||""))?1:-1);
+$("#cl-hist").innerHTML=hist.length?hist.map(h=>"<tr><td>"+fmtDate(h.date)+"</td><td>"+esc(h.cashier)+"</td><td>"+fmtMoney(h.expectedCash)+"</td><td>"+fmtMoney(h.countedCash)+'</td><td style="font-weight:700;color:'+(Math.abs(h.diff)<0.5?"#047857":"#be123c")+'">'+fmtMoney(h.diff)+"</td><td>"+esc(h.note||"")+"</td></tr>").join(""):'<tr class="empty-row"><td colspan="6">Abhi koi closing nahi</td></tr>';
+}
+else{
+const bal={};app.payments.forEach(p=>{if(payActive(p)&&["advance","advanceUse"].indexOf(payKind(p))>=0||payActive(p)&&payKind(p)==="refund"&&p.advance)bal[p.patientId]=1});
+const list=Object.keys(bal).map(pid=>({pid,name:(app.patients.find(p=>p.patientId===pid)||{}).name||((app.payments.find(p=>p.patientId===pid)||{}).patientName||""),bal:advBalance(pid)})).filter(x=>x.bal>0.001);
+body.innerHTML='<div class="card"><div class="card-h"><div><h2>Advance Payments</h2><div class="sub">Advance leen, bill par adjust karein (Billing → PAY → Advance Adjustment) ya wapas karein</div></div><div class="flex g8"><button class="btn btn-success sm" id="ad-new">＋ RECEIVE ADVANCE</button></div></div><div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Patient</th><th>MR</th><th>Advance Balance</th><th></th></tr></thead><tbody>'+
+(list.length?list.map(x=>"<tr><td><b>"+esc(x.name)+"</b></td><td>"+esc(padMr(x.pid))+'</td><td style="font-weight:700">'+C+" "+fmtMoney(x.bal)+'</td><td><div class="flex g8"><button class="btn btn-neutral sm" data-ah="'+esc(x.pid)+'">📜</button><button class="btn btn-warn sm" data-ar="'+esc(x.pid)+'">↩ REFUND</button></div></td></tr>').join(""):'<tr class="empty-row"><td colspan="4">Kisi patient ka advance balance nahi</td></tr>')+"</tbody></table></div></div></div>";
+$("#ad-new").onclick=advanceModal;
+$$("[data-ah]").forEach(b=>b.onclick=()=>{const x=list.find(y=>y.pid===b.dataset.ah);payHistoryModal(x.pid,x.name)});
+$$("[data-ar]").forEach(b=>b.onclick=()=>{if(!can("delete")){toast("Refund ki ijazat nahi","error");return}const x=list.find(y=>y.pid===b.dataset.ar);advRefundModal(x.pid,x.name)})}
+}
+
 /* ============================================================
 EXPENSES
 ============================================================ */
