@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f766e">
+<title>Book an Appointment</title>
+<style>
+:root{--pri:#0f766e;--pri2:#115e59;--bg:#f1f5f9;--card:#fff;--bd:#e2e8f0;--tx:#0f172a;--mu:#64748b;--ok:#047857;--okbg:#ecfdf5;--er:#be123c;--erbg:#fff1f2;--wa:#d97706;--wabg:#fffbeb}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--tx);line-height:1.45}
+.wrap{max-width:760px;margin:0 auto;padding:0 12px 40px}
+header{background:linear-gradient(135deg,var(--pri),var(--pri2));color:#fff;padding:20px 14px 26px}
+header .in{max-width:760px;margin:0 auto;display:flex;gap:14px;align-items:center}
+header img{width:64px;height:64px;border-radius:14px;background:#fff;object-fit:contain;padding:4px;flex:none}
+header h1{margin:0;font-size:22px;line-height:1.2}header p{margin:2px 0 0;font-size:13px;opacity:.92}
+.tabs{display:flex;gap:6px;margin:-14px 0 12px;position:relative}
+.tab{flex:1;padding:12px 8px;border:0;border-radius:12px;font-weight:800;font-size:14px;background:#fff;color:var(--mu);box-shadow:0 2px 8px rgba(15,23,42,.12);cursor:pointer}
+.tab.on{background:var(--pri);color:#fff}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:14px;margin-bottom:12px}
+.card h2{margin:0 0 10px;font-size:15px;display:flex;gap:8px;align-items:center}
+.step{width:24px;height:24px;border-radius:50%;background:var(--pri);color:#fff;font-size:13px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.dim{opacity:.45;pointer-events:none}
+.docs{display:grid;gap:8px}
+.doc{display:flex;gap:10px;align-items:center;padding:10px;border:2px solid var(--bd);border-radius:12px;background:#fff;text-align:left;width:100%;cursor:pointer;font:inherit}
+.doc.on{border-color:var(--pri);background:#f0fdfa}
+.av{width:42px;height:42px;border-radius:50%;background:#ccfbf1;color:var(--pri2);display:flex;align-items:center;justify-content:center;font-weight:900;flex:none}
+.doc b{display:block}.doc small{color:var(--mu)}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch}
+.chip{flex:none;min-width:78px;padding:8px 10px;border:2px solid var(--bd);border-radius:12px;background:#fff;text-align:center;cursor:pointer;font:inherit}
+.chip b{display:block;font-size:15px}.chip small{color:var(--mu);font-size:11px}
+.chip.on{border-color:var(--pri);background:var(--pri);color:#fff}.chip.on small{color:#ccfbf1}
+.slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px}
+.slot{padding:10px 4px;border:2px solid var(--bd);border-radius:10px;background:#fff;font-weight:700;font:inherit;font-weight:700;cursor:pointer}
+.slot.on{border-color:var(--pri);background:var(--pri);color:#fff}
+.slot:disabled{background:#f1f5f9;color:#94a3b8;text-decoration:line-through;cursor:not-allowed;border-color:#e2e8f0}
+label{display:block;font-size:12px;font-weight:700;color:var(--mu);margin:0 0 4px}
+input,select,textarea{width:100%;padding:12px;border:1.5px solid #cbd5e1;border-radius:10px;font:inherit;font-size:16px;background:#fff;color:var(--tx)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3px rgba(15,118,110,.18)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.f{margin-bottom:10px}
+.btn{display:inline-flex;gap:6px;align-items:center;justify-content:center;border:0;border-radius:12px;padding:13px 16px;font:inherit;font-weight:800;cursor:pointer;background:var(--pri);color:#fff}
+.btn.block{width:100%}.btn.o{background:#fff;color:var(--pri);border:2px solid var(--pri)}.btn.r{background:var(--er)}.btn.g{background:#16a34a}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.msg{padding:10px 12px;border-radius:10px;font-size:14px;margin:8px 0}.msg.e{background:var(--erbg);color:var(--er);border:1px solid #fecdd3}.msg.i{background:var(--wabg);color:#92400e;border:1px solid #fde68a}.msg.s{background:var(--okbg);color:var(--ok);border:1px solid #a7f3d0}
+.spin{display:inline-block;width:18px;height:18px;border:3px solid #cbd5e1;border-top-color:var(--pri);border-radius:50%;animation:sp .7s linear infinite;vertical-align:middle}
+@keyframes sp{to{transform:rotate(360deg)}}
+.big{font-size:30px;letter-spacing:2px;font-weight:900;color:var(--pri2);text-align:center;padding:10px;background:#f0fdfa;border:2px dashed var(--pri);border-radius:14px;margin:10px 0;word-break:break-all}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:4px 10px;font-size:14px}.kv span{color:var(--mu)}
+.badge{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:800}
+.b-Pending{background:#fef3c7;color:#92400e}.b-Confirmed{background:#d1fae5;color:#065f46}.b-Cancelled{background:#fee2e2;color:#991b1b}.b-Completed{background:#dbeafe;color:#1e40af}.b-Missed{background:#e5e7eb;color:#374151}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.hide{display:none!important}
+footer{text-align:center;color:var(--mu);font-size:12px;margin-top:18px}
+#slip{display:none}
+@media print{body{background:#fff}.wrap,header{display:none!important}#slip{display:block!important;font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:16px;border:2px solid #000}#slip h2{margin:0;text-align:center}#slip .big{border-color:#000;color:#000;background:#fff}#slip table{width:100%;border-collapse:collapse;margin-top:8px}#slip td{padding:5px;border-bottom:1px solid #ccc;font-size:14px}}
+</style>
+</head>
+<body>
+<header><div class="in"><img id="logo" class="hide" alt=""><div><h1 id="cn">Book an Appointment</h1><p id="cm"></p></div></div></header>
+<div class="wrap">
+<noscript><div class="msg e">Please enable JavaScript to book an appointment online.</div></noscript>
+<div id="boot" class="card" style="margin-top:14px;text-align:center"><span class="spin"></span> Loading…</div>
+<div id="fatal" class="card hide"></div>
+<div id="app" class="hide">
+ <div class="tabs"><button class="tab on" id="tb1">📅 Book Appointment</button><button class="tab" id="tb2">🔎 Check / Manage</button></div>
+
+ <section id="v1">
+  <div id="s1" class="card"><h2><span class="step">1</span> Choose a doctor</h2><div id="docs" class="docs"></div></div>
+  <div id="s2" class="card dim"><h2><span class="step">2</span> Choose a date</h2><div id="days" class="chips"><small style="color:var(--mu)">Select a doctor first</small></div></div>
+  <div id="s3" class="card dim"><h2><span class="step">3</span> Choose a time</h2><div id="slots" class="slots"><small style="color:var(--mu)">Select a date first</small></div></div>
+  <div id="s4" class="card dim"><h2><span class="step">4</span> Patient details</h2>
+   <div class="hp" aria-hidden="true"><label>Website</label><input id="website" tabindex="-1" autocomplete="off"></div>
+   <div class="f"><label for="name">Patient name *</label><input id="name" autocomplete="name" maxlength="80" placeholder="Full name"></div>
+   <div class="f"><label for="mobile">Mobile number *</label><input id="mobile" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="03XX-XXXXXXX"></div>
+   <div class="row"><div class="f"><label for="age">Age</label><input id="age" inputmode="numeric" maxlength="5" placeholder="e.g. 25"></div>
+    <div class="f"><label for="ageUnit">Age unit</label><select id="ageUnit"><option>Years</option><option>Months</option><option>Days</option></select></div></div>
+   <div class="row"><div class="f"><label for="gender">Gender</label><select id="gender"><option value="">Select</option><option>Male</option><option>Female</option><option>Other</option></select></div>
+    <div class="f"><label for="pid">Patient ID (if already registered)</label><input id="pid" maxlength="30" placeholder="e.g. 2026/0001"></div></div>
+   <div class="f"><label for="reason">Reason / problem (optional)</label><textarea id="reason" rows="2" maxlength="200"></textarea></div>
+   <div id="err" class="msg e hide"></div>
+   <button class="btn block" id="go">✅ CONFIRM APPOINTMENT</button>
+   <p style="font-size:12px;color:var(--mu);margin:8px 0 0">Existing patient? Enter your Patient ID with the same mobile number the clinic has on file. Leave it empty if this is your first visit.</p>
+  </div>
+ </section>
+
+ <section id="done" class="hide">
+  <div class="card"><div class="msg s" style="margin-top:0"><b>✔ Appointment request received</b></div>
+   <div id="doneNote" class="msg i hide"></div>
+   <p style="margin:6px 0;color:var(--mu);font-size:13px;text-align:center">Your Booking ID</p><div class="big" id="bid"></div>
+   <div class="kv" id="dtl"></div>
+   <p style="font-size:12px;color:var(--mu)">Please save your Booking ID. You can use it (or your mobile number) to check status, cancel or reschedule.</p>
+   <div class="row" style="margin-top:8px"><button class="btn o" id="prt">🖨 Print slip</button><a class="btn g" id="wa" target="_blank" rel="noopener">WhatsApp</a></div>
+   <button class="btn block" style="margin-top:8px" id="again">＋ Book another appointment</button>
+  </div>
+ </section>
+
+ <section id="v2" class="hide">
+  <div class="card"><h2>🔎 Find your appointment</h2>
+   <div class="f"><label for="qid">Booking ID</label><input id="qid" maxlength="12" placeholder="ZM-XXXXXX" style="text-transform:uppercase"></div>
+   <div class="f"><label for="qmob">…or mobile number</label><input id="qmob" type="tel" inputmode="tel" maxlength="20" placeholder="03XX-XXXXXXX"></div>
+   <div id="qerr" class="msg e hide"></div><button class="btn block" id="qgo">Check status</button></div>
+  <div id="qres"></div>
+ </section>
+ <footer id="ft"></footer>
+</div>
+</div>
+
+<div id="slip"></div>
+
+<script>
+(function(){
+"use strict";
+var $=function(s){return document.querySelector(s)};
+var parts=location.pathname.split("/").filter(Boolean);
+var CODE=(parts[0]==="book"&&parts[1])||new URLSearchParams(location.search).get("c")||"default";
+CODE=String(CODE).toLowerCase().replace(/[^a-z0-9_-]/g,"");
+var API="/api/public/"+encodeURIComponent(CODE)+"/";
+var S={info:null,doc:null,date:null,time:null,busy:false,last:null};
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function api(path,body){
+  var o=body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{};
+  return fetch(API+path,o).then(function(r){return r.json().catch(function(){return{ok:false,error:"Unexpected server response."}}).then(function(j){if(!r.ok&&!j.error)j.error="Request failed ("+r.status+")";j._s=r.status;return j})}).catch(function(){return{ok:false,error:"No internet connection. Please check and try again.",_s:0}});
+}
+function fmtDate(d){var x=new Date(d+"T00:00:00");return x.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"})}
+function fmtLong(d){var x=new Date(d+"T00:00:00");return x.toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}
+function fmtTime(t){var p=t.split(":"),h=+p[0],m=p[1];return(h%12||12)+":"+m+" "+(h<12?"AM":"PM")}
+function show(el,on){el.classList.toggle("hide",!on)}
+function showErr(el,msg){el.textContent=msg;show(el,!!msg)}
+function enable(id,on){$(id).classList.toggle("dim",!on)}
+function spin(el){el.innerHTML='<span class="spin"></span> Loading…'}
+
+/* ---------- start ---------- */
+api("info").then(function(j){
+  show($("#boot"),false);
+  if(!j.ok){var f=$("#fatal");f.innerHTML="<h2>Online booking is not available</h2><p>"+esc(j.error||"Please try again later.")+"</p>";show(f,true);return}
+  S.info=j;var c=j.clinic;document.title="Book an Appointment — "+c.name;$("#cn").textContent=c.name;
+  $("#cm").innerHTML=esc([c.tagline,c.address,c.phone?("📞 "+c.phone):"",c.timing?("🕒 "+c.timing):""].filter(Boolean).join(" • "));
+  if(c.logo){$("#logo").src=c.logo;show($("#logo"),true)}
+  $("#ft").textContent=c.name+(c.phone?" • "+c.phone:"");
+  show($("#app"),true);drawDocs();
+  try{var m=localStorage.getItem("zm_last_mobile");if(m)$("#qmob").value=m}catch(e){}
+});
+function drawDocs(){
+  var d=S.info.doctors,box=$("#docs");
+  if(!d.length){box.innerHTML='<div class="msg i">No doctors are available for online booking right now. Please call the clinic'+(S.info.clinic.phone?" on <b>"+esc(S.info.clinic.phone)+"</b>":"")+".</div>";return}
+  box.innerHTML=d.map(function(x){return'<button type="button" class="doc" data-id="'+esc(x.id)+'"><div class="av">'+esc((x.name||"D").replace(/^dr\.?\s*/i,"").charAt(0).toUpperCase())+'</div><div><b>'+esc(x.name)+'</b><small>'+esc([x.specialization,x.qualification].filter(Boolean).join(" • "))+(x.fee?" • Fee Rs. "+esc(x.fee):"")+'</small></div></button>'}).join("");
+  box.querySelectorAll(".doc").forEach(function(b){b.onclick=function(){pickDoc(b.getAttribute("data-id"))}});
+  if(d.length===1)pickDoc(d[0].id);
+}
+function pickDoc(id){
+  S.doc=S.info.doctors.filter(function(x){return x.id===id})[0];S.date=null;S.time=null;
+  $("#docs").querySelectorAll(".doc").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-id")===id)});
+  enable("#s2",true);enable("#s3",false);enable("#s4",false);spin($("#days"));$("#slots").innerHTML='<small style="color:var(--mu)">Select a date first</small>';
+  loadDays(id,$("#days"),function(date){S.date=date;S.time=null;enable("#s3",true);enable("#s4",false);loadSlots(S.doc.id,date,$("#slots"),function(t){S.time=t;enable("#s4",true);setTimeout(function(){$("#s4").scrollIntoView({behavior:"smooth",block:"start"})},100)})});
+}
+function loadDays(docId,box,onPick){
+  api("availability?doctor="+encodeURIComponent(docId)).then(function(j){
+    if(!j.ok){box.innerHTML='<div class="msg e">'+esc(j.error)+"</div>";return}
+    if(!j.days.length){box.innerHTML='<div class="msg i">No free appointments in the next '+S.info.advanceDays+" days. Please call the clinic.</div>";return}
+    box.innerHTML=j.days.map(function(d){return'<button type="button" class="chip" data-d="'+d.date+'"><b>'+esc(fmtDate(d.date))+'</b><small>'+d.free+" free</small></button>"}).join("");
+    box.querySelectorAll(".chip").forEach(function(b){b.onclick=function(){box.querySelectorAll(".chip").forEach(function(x){x.classList.remove("on")});b.classList.add("on");onPick(b.getAttribute("data-d"))}});
+  });
+}
+function loadSlots(docId,date,box,onPick){
+  spin(box);
+  api("slots?doctor="+encodeURIComponent(docId)+"&date="+date).then(function(j){
+    if(!j.ok){box.innerHTML='<div class="msg e">'+esc(j.error)+"</div>";return}
+    if(!j.slots.length){box.innerHTML='<div class="msg i">No slots on this day.</div>';return}
+    box.innerHTML=j.slots.map(function(s){return'<button type="button" class="slot" data-t="'+s.t+'"'+(s.free?"":" disabled")+">"+fmtTime(s.t)+"</button>"}).join("");
+    box.querySelectorAll(".slot").forEach(function(b){b.onclick=function(){box.querySelectorAll(".slot").forEach(function(x){x.classList.remove("on")});b.classList.add("on");onPick(b.getAttribute("data-t"))}});
+  });
+}
+
+/* ---------- submit ---------- */
+$("#go").onclick=function(){
+  if(S.busy)return;var e=$("#err");showErr(e,"");
+  if(!S.doc||!S.date||!S.time){showErr(e,"Please choose a doctor, date and time first.");return}
+  var name=$("#name").value.trim(),mob=$("#mobile").value.trim();
+  if(name.length<2){showErr(e,"Please enter the patient's name.");$("#name").focus();return}
+  if(mob.replace(/\D/g,"").length<10){showErr(e,"Please enter a valid mobile number.");$("#mobile").focus();return}
+  var age=$("#age").value.trim();if(age&&!/^\d{1,3}(\.\d)?$/.test(age)){showErr(e,"Please enter a valid age.");return}
+  S.busy=true;var b=$("#go");b.disabled=true;b.innerHTML='<span class="spin"></span> Booking…';
+  api("book",{doctorId:S.doc.id,date:S.date,time:S.time,name:name,mobile:mob,age:age,ageUnit:$("#ageUnit").value,gender:$("#gender").value,patientId:$("#pid").value.trim(),reason:$("#reason").value.trim(),website:$("#website").value}).then(function(j){
+    S.busy=false;b.disabled=false;b.textContent="✅ CONFIRM APPOINTMENT";
+    if(!j.ok){showErr(e,j.error||"Booking failed.");if(j.code==="TAKEN"||j.code==="NOSLOT"){loadSlots(S.doc.id,S.date,$("#slots"),function(t){S.time=t});S.time=null}return}
+    try{localStorage.setItem("zm_last_mobile",mob)}catch(x){}
+    S.last=j.booking;S.last.docName=S.doc.name;showDone(j.booking,S.doc);
+  });
+};
+function showDone(b,doc){
+  show($("#v1"),false);show($("#done"),true);window.scrollTo(0,0);
+  $("#bid").textContent=b.bookingId;
+  var rows=[["Status",'<span class="badge b-'+esc(b.status)+'">'+esc(b.status)+"</span>"],["Patient",esc(b.fullName)],["Doctor",esc(b.doctorName)+(b.specialization?" <small>("+esc(b.specialization)+")</small>":"")],["Date",esc(fmtLong(b.date))],["Time",esc(fmtTime(b.time))],["Mobile",esc(b.mobile)],["Clinic",esc(S.info.clinic.name)],["Address",esc(S.info.clinic.address||"-")],["Phone",esc(S.info.clinic.phone||"-")]];
+  $("#dtl").innerHTML=rows.map(function(r){return"<span>"+r[0]+"</span><div>"+r[1]+"</div>"}).join("");
+  var n=$("#doneNote");
+  if(b.status==="Pending"){n.textContent="Your appointment is pending confirmation by the clinic. Please check its status later with your Booking ID.";show(n,true)}else show(n,false);
+  var txt="Appointment "+b.status+" — "+S.info.clinic.name+"\nBooking ID: "+b.bookingId+"\nDoctor: "+b.doctorName+"\nDate: "+fmtLong(b.date)+"\nTime: "+fmtTime(b.time)+(S.info.clinic.phone?"\nPhone: "+S.info.clinic.phone:"");
+  $("#wa").href="https://wa.me/?text="+encodeURIComponent(txt);
+  $("#slip").innerHTML="<h2>"+esc(S.info.clinic.name)+"</h2><p style='text-align:center;margin:2px'>"+esc(S.info.clinic.address||"")+" "+esc(S.info.clinic.phone||"")+"</p><h3 style='text-align:center;margin:10px 0 0'>APPOINTMENT SLIP</h3><div class='big'>"+esc(b.bookingId)+"</div><table>"+rows.map(function(r){return"<tr><td><b>"+r[0]+"</b></td><td>"+r[1].replace(/<[^>]+>/g,function(m){return/^<small|<\/small/.test(m)?m:(/badge/.test(m)?"":m)})+"</td></tr>"}).join("")+"</table><p style='font-size:12px;margin-top:10px'>Please arrive 10 minutes early and bring this slip or your Booking ID. Keep your mobile phone with you.</p>";
+}
+$("#prt").onclick=function(){window.print()};
+$("#again").onclick=function(){
+  show($("#done"),false);show($("#v1"),true);S.doc=null;S.date=null;S.time=null;
+  ["#name","#age","#pid","#reason","#gender"].forEach(function(s){$(s).value=""});enable("#s2",false);enable("#s3",false);enable("#s4",false);
+  $("#days").innerHTML='<small style="color:var(--mu)">Select a doctor first</small>';$("#slots").innerHTML='<small style="color:var(--mu)">Select a date first</small>';drawDocs();window.scrollTo(0,0)};
+
+/* ---------- tabs ---------- */
+$("#tb1").onclick=function(){show($("#v2"),false);$("#tb1").classList.add("on");$("#tb2").classList.remove("on");var d=S.last&&!$("#done").classList.contains("hide");show($("#v1"),!d)};
+$("#tb2").onclick=function(){show($("#v1"),false);show($("#v2"),true);$("#tb2").classList.add("on");$("#tb1").classList.remove("on")};
+
+/* ---------- status / cancel / reschedule ---------- */
+$("#qgo").onclick=function(){
+  var e=$("#qerr");showErr(e,"");var id=$("#qid").value.trim(),mob=$("#qmob").value.trim();
+  if(!id&&mob.replace(/\D/g,"").length<10){showErr(e,"Enter your Booking ID or your mobile number.");return}
+  var b=$("#qgo");b.disabled=true;b.innerHTML='<span class="spin"></span> Checking…';
+  api("status",{bookingId:id,mobile:mob}).then(function(j){
+    b.disabled=false;b.textContent="Check status";
+    if(!j.ok){showErr(e,j.error);$("#qres").innerHTML="";return}
+    S.qmob=mob;drawList(j.appointments);
+  });
+};
+function drawList(list){
+  $("#qres").innerHTML=list.map(function(a,i){
+    return'<div class="card" id="ap'+i+'"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b style="letter-spacing:1px">'+esc(a.bookingId)+'</b><span class="badge b-'+esc(a.status)+'">'+esc(a.status)+"</span></div>"+
+    '<div class="kv" style="margin-top:8px"><span>Doctor</span><div>'+esc(a.doctorName)+"</div><span>Date</span><div>"+esc(fmtLong(a.date))+"</div><span>Time</span><div>"+esc(fmtTime(a.time))+"</div><span>Patient</span><div>"+esc(a.name)+"</div>"+(a.queueNo?"<span>Queue No.</span><div><b>"+esc(a.queueNo)+"</b></div>":"")+(a.token?"<span>OPD Token</span><div><b>"+esc(a.token)+"</b></div>":"")+"</div>"+
+    (a.note?'<div class="msg i">'+esc(a.note)+"</div>":"")+
+    ((a.canCancel||a.canReschedule)?'<div class="row" style="margin-top:10px">'+(a.canReschedule?'<button class="btn o" data-rs="'+i+'">Reschedule</button>':"<span></span>")+(a.canCancel?'<button class="btn r" data-cn="'+i+'">Cancel</button>':"<span></span>")+"</div>":((a.status==="Pending"||a.status==="Confirmed")?'<p style="font-size:12px;color:var(--mu);margin:8px 0 0">To change this appointment please call the clinic'+(S.info.clinic.phone?": <b>"+esc(S.info.clinic.phone)+"</b>":"")+".</p>":""))+
+    '<div id="rs'+i+'"></div></div>'}).join("");
+  $("#qres").querySelectorAll("[data-cn]").forEach(function(b){b.onclick=function(){doCancel(list[+b.getAttribute("data-cn")],b)}});
+  $("#qres").querySelectorAll("[data-rs]").forEach(function(b){b.onclick=function(){openResched(list[+b.getAttribute("data-rs")],+b.getAttribute("data-rs"))}});
+}
+function mobFor(){var m=$("#qmob").value.trim();if(m.replace(/\D/g,"").length>=10)return m;return window.prompt("For your security, please enter the mobile number used for this booking:")||""}
+function doCancel(a,btn){
+  if(!window.confirm("Cancel this appointment?\n"+a.doctorName+" — "+fmtLong(a.date)+" "+fmtTime(a.time)))return;
+  var m=mobFor();if(!m)return;btn.disabled=true;btn.innerHTML='<span class="spin"></span>';
+  api("cancel",{bookingId:a.bookingId,mobile:m}).then(function(j){
+    if(!j.ok){btn.disabled=false;btn.textContent="Cancel";showErr($("#qerr"),j.error);window.scrollTo(0,0);return}
+    $("#qid").value=a.bookingId;$("#qgo").click();
+  });
+}
+function openResched(a,i){
+  var m=mobFor();if(!m)return;var box=$("#rs"+i);
+  box.innerHTML='<h3 style="font-size:14px;margin:12px 0 6px">Choose a new date</h3><div class="chips" id="rd'+i+'"></div><h3 style="font-size:14px;margin:8px 0 6px">Choose a new time</h3><div class="slots" id="rt'+i+'"><small style="color:var(--mu)">Select a date first</small></div><div id="re'+i+'" class="msg e hide"></div><button class="btn block" style="margin-top:8px" id="rg'+i+'" disabled>Confirm new time</button>';
+  var pick={d:null,t:null};spin($("#rd"+i));
+  loadDays(a.doctorId,$("#rd"+i),function(d){pick.d=d;pick.t=null;$("#rg"+i).disabled=true;loadSlots(a.doctorId,d,$("#rt"+i),function(t){pick.t=t;$("#rg"+i).disabled=false})});
+  $("#rg"+i).onclick=function(){var b=this;b.disabled=true;b.innerHTML='<span class="spin"></span> Saving…';
+    api("reschedule",{bookingId:a.bookingId,mobile:m,date:pick.d,time:pick.t}).then(function(j){
+      if(!j.ok){b.disabled=false;b.textContent="Confirm new time";showErr($("#re"+i),j.error);return}
+      $("#qid").value=a.bookingId;$("#qgo").click()})};
+}
+})();
+</script>
+</body>
+</html>

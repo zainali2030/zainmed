@@ -1,5 +1,5 @@
 /* ZainMed Service Worker — app internet ke baghair bhi khulti hai (offline shell) */
-const V = "zainmed-shell-v36-pat120-en";
+const V = "zainmed-shell-v37-appt130-en";
 const SHELL = ["/", "/index.html", "/distributor.js", "/master.html", "/manifest.json", "/icon-192.png", "/icon-512.png", "/login-bg.jpg", "/login-bg.jpg.jpeg"];
 
 self.addEventListener("install", e => {
@@ -34,6 +34,7 @@ self.addEventListener("fetch", e => {
     return;
   }
   if (url.origin !== location.origin) return;
+  if (url.pathname === "/book" || url.pathname.indexOf("/book/") === 0 || url.pathname === "/booking.html") return;   /* public booking page hamesha seedha internet se */
   if (url.pathname.startsWith("/api/")) return;          /* data hamesha app ka offline layer sambhalta hai */
   e.respondWith((async () => {
     const cache = await caches.open(V);

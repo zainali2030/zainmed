@@ -264,7 +264,7 @@ app.use((req, res, next) => {
 app.use((req, res, next) => { res.setHeader("Permissions-Policy", "camera=(self), microphone=()"); next(); });
 app.use(express.json({ limit: "25mb" }));
 /* SECURITY: sirf ye files browser ko milengi (config.json, server.js waghera kabhi nahi) */
-const PUBLIC_FILES = new Set(["index.html","master.html","login-bg.jpg","manifest.json","sw.js","distributor.js","icon-192.png","icon-512.png"]);
+const PUBLIC_FILES = new Set(["index.html","booking.html","master.html","login-bg.jpg","manifest.json","sw.js","distributor.js","icon-192.png","icon-512.png"]);
 /* HTML / JS / JSON files gzip ho kar jati hain (index.html ~600KB se ~120KB) */
 const gzCache = new Map();
 function sendPublic(name, req, res) {
@@ -280,6 +280,8 @@ function sendPublic(name, req, res) {
   } catch (e) { res.sendFile(file); }
 }
 app.get("/", (req, res) => sendPublic("index.html", req, res));
+/* Patients ka public appointment booking page: /book  ya  /book/<clinic-code>  (login ki zaroorat nahi) */
+app.get(["/book", "/book/:code"], (req, res) => sendPublic("booking.html", req, res));
 app.get("/:f", (req, res, next) => PUBLIC_FILES.has(req.params.f) ? sendPublic(req.params.f, req, res) : next());
 
 /* ---------- PUBLIC routes (clinic ID ki zaroorat nahi) ---------- */
@@ -342,6 +344,74 @@ app.get("/api/clinic/:code", async (req, res) => {
     res.json({ code: c.code, name: c.name, address: c.address, phone: c.phone, adminUser: c.admin_user, expiry: c.expiry, type: c.clinic_type || "clinic", plan: c.plan || "pro" });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
+
+
+/* ============================================================
+   TASK 3 (v1.3.0): PUBLIC ONLINE APPOINTMENT BOOKING  (bina login — sirf in 7 routes)
+   Poora logic booking.js mein hai. Yahan sirf routes, rate-limit aur MySQL adapter hai.
+   Slot double-booking: har doctor+din ke liye transaction mein row-lock (FOR UPDATE) lagta hai.
+============================================================ */
+const BOOKING = require("./booking");
+const pubIp = req => String(req.get("x-forwarded-for") || "").split(",")[0].trim() || clientIp(req);
+const bookWriteLim = SEC.makeLimiter({ max: 15, windowMs: 10 * 60000, lockMs: 1000 });   /* ek IP: 15 booking/cancel/reschedule har 10 min */
+const bookReadLim  = SEC.makeLimiter({ max: 150, windowMs: 60000, lockMs: 1000 });       /* ek IP: 150 dekhne wali requests per minute */
+const bookFindLim  = SEC.makeLimiter({ max: 30, windowMs: 10 * 60000, lockMs: 1000 });   /* status check: ID guess karne walon ke liye sakht */
+const BOOK_READ_STORES = new Set(["doctors", "patients", "appointments"]);
+const bookDb = {
+  async getClinic(code) {
+    const c = await getClinic(code); if (!c) return null;
+    let readOnly = false;
+    try { readOnly = !!PLANS.planStatus(c, await getPlansCfg(), todayStr()).readOnly; } catch (e) { /* plan check fail ho to booking band nahi */ }
+    return { name: c.name, address: c.address, phone: c.phone, active: !!c.active, readOnly };
+  },
+  async getSettings(code) {
+    const [rows] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='settings' AND id='app'", [code]);
+    return rows.length ? parseRow(rows[0]) : null;
+  },
+  async list(code, store) { if (!BOOK_READ_STORES.has(store)) throw new Error("store not allowed"); return loadStore(code, store); },
+  async getRecord(code, store, id) {
+    if (!BOOK_READ_STORES.has(store)) throw new Error("store not allowed");
+    const [rows] = await pool.query("SELECT data FROM records WHERE clinic=? AND store=? AND id=?", [code, store, id]);
+    return rows.length ? parseRow(rows[0]) : null;
+  },
+  async put(code, store, rec) {
+    if (store !== "appointments") throw new Error("store not allowed");
+    await pool.query("INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE data=VALUES(data)", [code, store, rec.id, JSON.stringify(rec)]);
+  },
+  /* transaction + row-lock: do log ek hi waqt par ek hi slot nahi le sakte */
+  async locked(code, key, fn) {
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      await conn.query("INSERT IGNORE INTO records (clinic,store,id,data) VALUES (?,?,?,?)", [code, "apptlocks", key.slice(0, 64), "{}"]);
+      await conn.query("SELECT id FROM records WHERE clinic=? AND store=? AND id=? FOR UPDATE", [code, "apptlocks", key.slice(0, 64)]);
+      const tx = {
+        async list(store) { if (!BOOK_READ_STORES.has(store)) throw new Error("store not allowed"); const [rows] = await conn.query("SELECT data FROM records WHERE clinic=? AND store=?", [code, store]); return rows.map(parseRow).filter(Boolean); },
+        async put(store, rec) { if (store !== "appointments") throw new Error("store not allowed"); await conn.query("INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE data=VALUES(data)", [code, store, rec.id, JSON.stringify(rec)]); }
+      };
+      const out = await fn(tx);
+      await conn.commit();
+      return out;
+    } catch (e) { try { await conn.rollback(); } catch (x) { /* ignore */ } throw e; }
+    finally { conn.release(); }
+  }
+};
+const pubRoute = (lim, fn, fromBody) => async (req, res) => {
+  try {
+    if (!lim.hit(pubIp(req))) return res.status(429).json({ ok: false, error: "Too many requests. Please wait a few minutes and try again.", code: "RATE" });
+    let code = cleanCode(req.params.code); if (code === "default") code = DEFAULT_CLINIC;      /* /book (bina code) = default clinic */
+    if (!validCode(code)) return res.status(404).json({ ok: false, error: "Clinic not found.", code: "NOCLINIC" });
+    const out = await fn({ db: bookDb, tz: TZ }, code, fromBody ? (req.body || {}) : (req.query || {}));
+    res.set("Cache-Control", "no-store"); res.status(out.status).json(out.body);
+  } catch (e) { console.error("public booking error:", errMsg(e)); res.status(500).json({ ok: false, error: "Something went wrong. Please try again.", code: "ERR" }); }
+};
+app.get("/api/public/:code/info", pubRoute(bookReadLim, BOOKING.handlers.info, false));
+app.get("/api/public/:code/availability", pubRoute(bookReadLim, BOOKING.handlers.availability, false));
+app.get("/api/public/:code/slots", pubRoute(bookReadLim, BOOKING.handlers.slots, false));
+app.post("/api/public/:code/status", pubRoute(bookFindLim, BOOKING.handlers.status, true));
+app.post("/api/public/:code/book", pubRoute(bookWriteLim, BOOKING.handlers.book, true));
+app.post("/api/public/:code/cancel", pubRoute(bookWriteLim, BOOKING.handlers.cancel, true));
+app.post("/api/public/:code/reschedule", pubRoute(bookWriteLim, BOOKING.handlers.reschedule, true));
 
 /* ---------- MASTER panel API (sirf Zain Ali ke liye) ---------- */
 function masterAuth(req, res, next) {

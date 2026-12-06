@@ -639,6 +639,7 @@ const NAV=[
 {key:"dashboard",label:"Dashboard",icon:"📊",perm:"dashboard"},
 {key:"newvisit",label:"New Visit / Patient",icon:"🩺",perm:"newvisit"},
 {key:"patients",label:"Patients",icon:"👥",perm:"patients"},
+{key:"appointments",label:"Appointments",icon:"📅",perm:"appointments"},
 {key:"emr",label:"Patient History / EMR",icon:"📋",perm:"emr"},
 {key:"doctors",label:"Doctors",icon:"⚕️",perm:"doctors"},
 {key:"lab",label:"Lab / Tests",icon:"🧪",perm:"lab"},
@@ -1219,7 +1220,7 @@ if(OB.length&&netOK()){await flushOutbox();return}
 if(!OB.length&&NET.state==="off"&&navigator.onLine!==false&&Date.now()>=NET.offlineUntil-1){try{await api("GET","/api/ping",undefined,{force:true,timeout:5000});setNetState()}catch(e){}}
 else setNetState()},15000);
 /* ================= APP STATE ================= */
-const app={user:null,patients:[],visits:[],doctors:[],tests:[],payments:[],expenses:[],users:[],audit:[],usreports:[],labreports:[],staff:[],attendance:[],leads:[],settings:DEFAULT_SETTINGS,route:"dashboard"};
+const app={user:null,patients:[],visits:[],doctors:[],tests:[],payments:[],appointments:[],expenses:[],users:[],audit:[],usreports:[],labreports:[],staff:[],attendance:[],leads:[],settings:DEFAULT_SETTINGS,route:"dashboard"};
 function audit(user,action,entity,entityId,details){
 try{qPut("audit",{id:id("log"),ts:new Date().toISOString(),user:user,action:action,entity:entity,entityId:entityId,details:details||""}).catch(()=>{})}catch(e){}
 return Promise.resolve();
@@ -1227,10 +1228,10 @@ return Promise.resolve();
 async function loadData(){
 const planP=api("GET","/api/plan",undefined,{timeout:8000}).catch(()=>null);
 xrImgLoad();
-const [p,v,d,t,pay,ex,u,au,s,usr,lbr,stf,att,ld]=await Promise.all([
+const [p,v,d,t,pay,ex,u,au,s,usr,lbr,stf,att,ld,apt]=await Promise.all([
 qGetAll("patients"),qGetAll("visits"),qGetAll("doctors"),qGetAll("tests"),qGetAll("payments"),
 qGetAll("expenses"),qGetAll("users"),qGetAll("audit"),qGet("settings","app"),usGetAll().catch(e=>{console.error("usreports",e);return app.usreports||[]}),lbGetAll().catch(e=>{console.error("labreports",e);return app.labreports||[]}),
-qGetAll("staff").catch(e=>{console.error("staff",e);return app.staff||[]}),qGetAll("attendance").catch(e=>{console.error("attendance",e);return app.attendance||[]}),qGetAll("leads").catch(e=>app.leads||[])]);
+qGetAll("staff").catch(e=>{console.error("staff",e);return app.staff||[]}),qGetAll("attendance").catch(e=>{console.error("attendance",e);return app.attendance||[]}),qGetAll("leads").catch(e=>app.leads||[]),qGetAll("appointments").catch(e=>app.appointments||[])]);
 app.plan=(await planP)||app.plan||null;try{if(app.plan)localStorage.setItem("zm_plan_"+(CLINIC||""),JSON.stringify(app.plan));else if(!app.plan)app.plan=JSON.parse(localStorage.getItem("zm_plan_"+(CLINIC||""))||"null")}catch(e){}
 try{drawPlanBar()}catch(e){}
 app.patients=p.sort((a,b)=>a.patientId<b.patientId?1:-1);
@@ -1242,7 +1243,7 @@ app.labreports=(lbr||[]).sort((a,b)=>(a.createdAt||"")<(b.createdAt||"")?1:-1);
 app.payments=pay;app.expenses=ex.sort((a,b)=>a.date<b.date?1:-1);
 app.users=u;app.audit=au.sort((a,b)=>a.ts<b.ts?1:-1).slice(0,600);
 app.staff=(stf||[]).sort((a,b)=>(a.staffId||"").localeCompare(b.staffId||""));
-app.attendance=att||[];app.leads=ld||[];
+app.attendance=att||[];app.leads=ld||[];app.appointments=apt||[];
 app.settings=Object.assign({},DEFAULT_SETTINGS,s||{});
 try{document.title=(app.settings.clinicName||"Clinic")+" • ZainMed"}catch(e){}
 }
@@ -1688,7 +1689,7 @@ if(!can((NAV.find(n=>n.key===route)||{}).perm||"dashboard")&&route!=="dashboard"
 renderShell();
 const t=NAV.find(n=>n.key===route);
 $("#page-title").textContent=t?(t.grp==="ms"?"Medical Store • "+t.label:t.grp==="dist"?"Distributor • "+t.label:t.label):"Dashboard";
-const PAGES={dashboard:pageDashboard,newvisit:pageNewVisit,patients:pagePatients,emr:pageEMR,doctors:pageDoctors,
+const PAGES={dashboard:pageDashboard,newvisit:pageNewVisit,patients:pagePatients,appointments:pageAppointments,emr:pageEMR,doctors:pageDoctors,
 lab:()=>pageTestModule("lab"),ultrasound:()=>pageTestModule("ultrasound"),injection:()=>pageTestModule("injection"),billing:pageBilling,payments:pageCashier,delivery:pageDelivery,mlc:pageMLC,distributor:()=>pageDistributor(),dist_order:()=>pageDistributor("book"),dist_dash:()=>dmsPage("dash"),dist_companies:()=>dmsPage("companies"),dist_products:()=>dmsPage("products"),dist_purchase:()=>dmsPage("purchase"),dist_recovery:()=>dmsPage("recovery"),dist_reports:()=>dmsPage("reports"),ms_dashboard:()=>{app.msTab="dashboard";pageMedicalStore()},ms_stock:()=>{app.msTab="stock";pageMedicalStore()},ms_purchase:()=>{app.msTab="purchase";pageMedicalStore()},ms_sale:()=>{app.msTab="sale";pageMedicalStore()},ms_customers:()=>{app.msTab="customers";pageMedicalStore()},ms_reports:()=>{app.msTab="reports";pageMedicalStore()},expenses:pageExpenses,
 reports:pageReports,agent:pageAgent,staff:pageStaff,users:pageUsers,settings:pageSettings,backup:pageBackup,trash:pageTrash,plan:pagePlan};
 (PAGES[route]||pageDashboard)();
@@ -1924,6 +1925,7 @@ $("#nv-name").value=p.name;$("#nv-age").value=p.age;$("#nv-ageunit").value=p.age
 $("#nv-gender").value=p.gender;$("#nv-mobile").value=p.mobile||"";$("#nv-address").value=p.address||"";
 nv._patientDbId=p.id;toast("Patient "+padMr(p.patientId)+" loaded","info");updBill();
 });
+try{apptPrefillNV(nv)}catch(e){console.error(e)}
 let saving=false;
 const doSave=async print=>{
 if(saving){toast("Already saving — please do not click again","info");return}
@@ -1957,6 +1959,7 @@ await audit(app.user.username,"CREATE","patients",patientId,"New patient "+$("#n
 const v=buildVisitObj(patientId,token,doc?doc.name:"");
 await qPut("visits",v);
 await audit(app.user.username,"CREATE","visits",v.id,"Visit "+patientId+" token "+token+" total "+v.total);
+try{if(nv._appt)await apptAfterVisit(nv._appt,v)}catch(e){console.error(e)}
 toast("Saved ✔ Patient "+patientId+" • Token "+token);
 upsertLocal("visits",v);loadData().catch(()=>{});if(print==="lab")printLabSlip(v);else if(print)printSlip(v);go("billing");nvxOpenMlc(v);
 }catch(e){saving=false;console.error(e);toast(e.message||"Could not save the record. Please try again.","error")}
@@ -4284,7 +4287,7 @@ ov.querySelector("#vb-printlab").onclick=()=>printLabSlip(v);
    payments store ke naye records: kind = payment | advance | advanceUse | refund | closing
 ============================================================ */
 /*TASK1-PURE-START*/
-const ZM_VERSION="1.2.0";
+const ZM_VERSION="1.3.0";
 const PAY_DIGITAL=/jazz|easypais|bank|card|raast|online/i;
 function payIsDigital(m){return PAY_DIGITAL.test(String(m||""))}
 function payKind(p){return p&&p.kind?p.kind:"payment"}
@@ -4664,6 +4667,383 @@ $("#ad-new").onclick=advanceModal;
 $$("[data-ah]").forEach(b=>b.onclick=()=>{const x=list.find(y=>y.pid===b.dataset.ah);payHistoryModal(x.pid,x.name)});
 $$("[data-ar]").forEach(b=>b.onclick=()=>{if(!can("delete")){toast("Refund ki ijazat nahi","error");return}const x=list.find(y=>y.pid===b.dataset.ar);advRefundModal(x.pid,x.name)})}
 }
+
+/* ============================================================
+   TASK 3 (v1.3.0) — APPOINTMENTS, QUEUE & ONLINE BOOKING (admin side)
+   Data: "appointments" store. Khaas record id "appt_config" = doctor schedules + online booking settings.
+   Normal OPD token system ko yahan bilkul nahi chheda gaya: appointment ka apna Booking ID aur Queue No hai;
+   OPD token tab banta hai jab aap "OPD Visit" se asli visit save karte hain (purane tareeqe se).
+============================================================ */
+const APPT_VERSION="1.3.0";
+/*SLOTS-START*/
+const APPT_ACTIVE = ["Pending", "Confirmed", "Completed"];          /* yeh statuses slot gher kar rakhte hain */
+const DEFAULT_APPT = { enabled: false, advanceDays: 14, minHoursAhead: 2, allowCancel: true, allowReschedule: true, cancelHours: 4,
+  maxActivePerMobile: 3, autoConfirm: false, closedDates: [], doctors: {} };
+/* config "appointments" store ke ek khaas record (id: appt_config) mein rehti hai — settings mein nahi, kyunke settings sirf Owner badal sakta hai */
+const APPT_CFG_ID = "appt_config";
+function apptCfg(rec) {
+  const a = Object.assign({}, DEFAULT_APPT, (rec && rec.cfg) || {});
+  a.doctors = a.doctors || {}; a.closedDates = Array.isArray(a.closedDates) ? a.closedDates : [];
+  return a;
+}
+function pad2(n) { return String(n).padStart(2, "0"); }
+function hm2min(s) { const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || "")); if (!m) return -1; const h = +m[1], mi = +m[2]; return h > 23 || mi > 59 ? -1 : h * 60 + mi; }
+function min2hm(n) { return pad2(Math.floor(n / 60)) + ":" + pad2(n % 60); }
+function validDate(s) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s || ""))) return false; const d = new Date(s + "T00:00:00Z"); return !isNaN(d) && d.toISOString().slice(0, 10) === s; }
+function weekday(dateStr) { return new Date(dateStr + "T00:00:00Z").getUTCDay(); }
+function addDays(dateStr, n) { const d = new Date(dateStr + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function normPhone(s) { let d = String(s || "").replace(/\D/g, ""); if (d.indexOf("0092") === 0) d = d.slice(4); else if (d.indexOf("92") === 0 && d.length >= 12) d = d.slice(2); if (d && d[0] !== "0" && d.length === 10) d = "0" + d; return d; }
+function nowParts(tz, at) {
+  const f = new Intl.DateTimeFormat("en-CA", { timeZone: tz || "Asia/Karachi", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+  const o = {}; f.formatToParts(at || new Date()).forEach(p => { o[p.type] = p.value; });
+  return { date: o.year + "-" + o.month + "-" + o.day, min: (+o.hour % 24) * 60 + (+o.minute) };
+}
+/* ek doctor ke us din ke tamam slots (schedule + closed dates se) — opts.ignoreOnline: admin manual booking ke liye */
+function genSlots(dcfg, dateStr, closedDates, opts) {
+  opts = opts || {};
+  if (!dcfg || !validDate(dateStr)) return [];
+  if (!dcfg.online && !opts.ignoreOnline) return [];
+  if ((closedDates || []).indexOf(dateStr) >= 0) return [];
+  const day = (dcfg.days || {})[String(weekday(dateStr))];
+  if (!day || !day.on) return [];
+  const step = Math.min(120, Math.max(5, Number(dcfg.slotMins) || 15)), out = [];
+  (day.r || []).slice(0, 3).forEach(r => {
+    const a = hm2min(r && r[0]), b = hm2min(r && r[1]);
+    if (a < 0 || b < 0) return;
+    for (let t = a; t + step <= b; t += step) { const hm = min2hm(t); if (out.indexOf(hm) < 0) out.push(hm); }
+  });
+  return out.sort();
+}
+/* slots + kitne free: opts {now:{date,min}, minHoursAhead, ignoreOnline, skipId} */
+function slotInfo(cfg, doctorId, dateStr, appts, opts) {
+  opts = opts || {};
+  const dcfg = cfg.doctors[doctorId], cap = Math.max(1, Number(dcfg && dcfg.perSlot) || 1);
+  const all = genSlots(dcfg, dateStr, cfg.closedDates, opts), now = opts.now;
+  const cut = now ? now.min + Math.round((opts.minHoursAhead || 0) * 60) : -1;
+  return all.filter(t => {
+    if (!now) return true;
+    if (dateStr < now.date) return false;
+    if (dateStr === now.date && hm2min(t) < cut) return false;
+    return true;
+  }).map(t => {
+    const booked = (appts || []).filter(a => a.doctorId === doctorId && a.date === dateStr && a.time === t && APPT_ACTIVE.indexOf(a.status) >= 0 && a.id !== opts.skipId).length;
+    return { t: t, booked: booked, free: Math.max(0, cap - booked) };
+  });
+}
+/*SLOTS-END*/
+/*QR-START*/
+/* Chhota QR code generator (Byte mode, ECC level M, version 1-10). Koi external library nahi — offline bhi chalta hai. */
+function zmQR(text){
+  var data=[];var enc=unescape(encodeURIComponent(String(text)));for(var i=0;i<enc.length;i++)data.push(enc.charCodeAt(i));
+  /* version table for ECC M: [ecPerBlock, [[blocks,dataPerBlock],...]] */
+  var T=[null,[10,[[1,16]]],[16,[[1,28]]],[26,[[1,44]]],[18,[[2,32]]],[24,[[2,43]]],[16,[[4,27]]],[18,[[4,31]]],[22,[[2,38],[2,39]]],[22,[[3,36],[2,37]]],[26,[[4,43],[1,44]]]];
+  var ver=0,dataCW=0;
+  for(var v=1;v<=10;v++){var tot=0;T[v][1].forEach(function(g){tot+=g[0]*g[1]});var cap=tot*8;var need=4+(v<10?8:16)+data.length*8;if(need<=cap){ver=v;dataCW=tot;break}}
+  if(!ver)throw new Error("QR: text too long");
+  var bits=[];function put(val,len){for(var i=len-1;i>=0;i--)bits.push((val>>>i)&1)}
+  put(4,4);put(data.length,ver<10?8:16);data.forEach(function(b){put(b,8)});
+  var capBits=dataCW*8;put(0,Math.min(4,capBits-bits.length));while(bits.length%8)bits.push(0);
+  for(var pad=0xEC;bits.length<capBits;pad^=0xEC^0x11)put(pad,8);
+  var cw=[];for(var i=0;i<bits.length;i+=8){var b=0;for(var j=0;j<8;j++)b=b<<1|bits[i+j];cw.push(b)}
+  /* Reed-Solomon */
+  var EXP=[],LOG=[];(function(){var x=1;for(var i=0;i<255;i++){EXP[i]=x;LOG[x]=i;x<<=1;if(x&256)x^=0x11d}for(var i=255;i<512;i++)EXP[i]=EXP[i-255]})();
+  function mul(a,b){return a&&b?EXP[LOG[a]+LOG[b]]:0}
+  var ec=T[ver][0],gen=[1];for(var i=0;i<ec;i++){var ng=new Array(gen.length+1).fill(0);for(var j=0;j<gen.length;j++){ng[j]^=gen[j];ng[j+1]^=mul(gen[j],EXP[i])}gen=ng}
+  function rs(block){var r=new Array(ec).fill(0);block.forEach(function(d){var f=d^r[0];r.shift();r.push(0);if(f)for(var i=0;i<ec;i++)r[i]^=mul(gen[i+1],f)});return r}
+  var blocks=[],pos=0;T[ver][1].forEach(function(g){for(var k=0;k<g[0];k++){var d=cw.slice(pos,pos+g[1]);pos+=g[1];blocks.push({d:d,e:rs(d)})}});
+  var out=[],maxD=0;blocks.forEach(function(b){maxD=Math.max(maxD,b.d.length)});
+  for(var i=0;i<maxD;i++)blocks.forEach(function(b){if(i<b.d.length)out.push(b.d[i])});
+  for(var i=0;i<ec;i++)blocks.forEach(function(b){out.push(b.e[i])});
+  var rem=(ver>=2&&ver<=6)?7:0,fin=[];out.forEach(function(b){for(var i=7;i>=0;i--)fin.push((b>>i)&1)});for(var i=0;i<rem;i++)fin.push(0);
+  /* matrix */
+  var N=17+4*ver,M=[],F=[];for(var y=0;y<N;y++){M.push(new Array(N).fill(0));F.push(new Array(N).fill(false))}
+  function setF(x,y,v){M[y][x]=v?1:0;F[y][x]=true}
+  function finder(cx,cy){for(var dy=-4;dy<=4;dy++)for(var dx=-4;dx<=4;dx++){var x=cx+dx,y=cy+dy;if(x<0||y<0||x>=N||y>=N)continue;var d=Math.max(Math.abs(dx),Math.abs(dy));setF(x,y,d!==2&&d!==4)}}
+  finder(3,3);finder(N-4,3);finder(3,N-4);
+  for(var i=8;i<N-8;i++){setF(i,6,i%2===0);setF(6,i,i%2===0)}
+  var AP=[null,[],[6,18],[6,22],[6,26],[6,30],[6,34],[6,22,38],[6,24,42],[6,26,46],[6,28,50]][ver];
+  if(AP)AP.forEach(function(ay){AP.forEach(function(ax){if((ax===6&&ay===6)||(ax===6&&ay===AP[AP.length-1])||(ay===6&&ax===AP[AP.length-1]))return;for(var dy=-2;dy<=2;dy++)for(var dx=-2;dx<=2;dx++)setF(ax+dx,ay+dy,Math.max(Math.abs(dx),Math.abs(dy))!==1)})});
+  function fmtBits(mask){var d=(0<<3)|mask,r=d;for(var i=0;i<10;i++)r=(r<<1)^((r>>>9)*0x537);return((d<<10)|r)^0x5412}
+  function drawFormat(mask){var b=fmtBits(mask);function g(i){return(b>>>i)&1}
+    for(var i=0;i<=5;i++)setF(8,i,g(i));setF(8,7,g(6));setF(8,8,g(7));setF(7,8,g(8));for(var i=9;i<15;i++)setF(14-i,8,g(i));
+    for(var i=0;i<8;i++)setF(N-1-i,8,g(i));for(var i=8;i<15;i++)setF(8,N-15+i,g(i));setF(8,N-8,1)}
+  drawFormat(0);
+  if(ver>=7){var r=ver;for(var i=0;i<12;i++)r=(r<<1)^((r>>>11)*0x1f25);var vb=(ver<<12)|r;for(var i=0;i<18;i++){var bit=(vb>>>i)&1,a=N-11+i%3,b2=Math.floor(i/3);setF(a,b2,bit);setF(b2,a,bit)}}
+  /* data placement */
+  var k=0,up=true;
+  for(var x=N-1;x>0;x-=2){if(x===6)x=5;for(var c=0;c<N;c++){var y=up?N-1-c:c;for(var dx=0;dx<2;dx++){var xx=x-dx;if(!F[y][xx]){M[y][xx]=k<fin.length?fin[k]:0;k++}}}up=!up}
+  var masks=[function(x,y){return(x+y)%2===0},function(x,y){return y%2===0},function(x,y){return x%3===0},function(x,y){return(x+y)%3===0},function(x,y){return(Math.floor(y/2)+Math.floor(x/3))%2===0},function(x,y){return(x*y)%2+(x*y)%3===0},function(x,y){return((x*y)%2+(x*y)%3)%2===0},function(x,y){return((x+y)%2+(x*y)%3)%2===0}];
+  function applyMask(m){var R=M.map(function(r){return r.slice()});for(var y=0;y<N;y++)for(var x=0;x<N;x++)if(!F[y][x]&&masks[m](x,y))R[y][x]^=1;return R}
+  function penalty(R){var p=0;
+    for(var pass=0;pass<2;pass++){for(var a=0;a<N;a++){var run=1;for(var b=1;b<N;b++){var cur=pass?R[b][a]:R[a][b],prev=pass?R[b-1][a]:R[a][b-1];if(cur===prev){run++;if(run===5)p+=3;else if(run>5)p++}else run=1}}}
+    for(var y=0;y<N-1;y++)for(var x=0;x<N-1;x++){var c=R[y][x];if(c===R[y][x+1]&&c===R[y+1][x]&&c===R[y+1][x+1])p+=3}
+    var pat1=[1,0,1,1,1,0,1,0,0,0,0],pat2=[0,0,0,0,1,0,1,1,1,0,1];
+    for(var pass=0;pass<2;pass++)for(var a=0;a<N;a++)for(var b=0;b<=N-11;b++){var m1=true,m2=true;for(var i=0;i<11;i++){var v=pass?R[b+i][a]:R[a][b+i];if(v!==pat1[i])m1=false;if(v!==pat2[i])m2=false}if(m1)p+=40;if(m2)p+=40}
+    var dark=0;for(var y=0;y<N;y++)for(var x=0;x<N;x++)dark+=R[y][x];p+=Math.floor(Math.abs(dark*20-N*N*10)/(N*N))*10;return p}
+  var best=0,bp=1e9,bm=null;for(var m=0;m<8;m++){drawFormat(m);var R=applyMask(m);/* format bits R mein bhi chahiye */
+    var saved=M;M=R;drawFormat(m);var pn=penalty(R);M=saved;if(pn<bp){bp=pn;best=m;bm=R}}
+  M=bm;drawFormat(best);
+  return{size:N,version:ver,get:function(x,y){return M[y][x]===1}};
+}
+function zmQRCanvas(cv,text,px){
+  var q=zmQR(text),quiet=4,n=q.size+quiet*2,scale=Math.max(2,Math.floor((px||240)/n));
+  cv.width=cv.height=n*scale;var g=cv.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,cv.width,cv.height);g.fillStyle="#000";
+  for(var y=0;y<q.size;y++)for(var x=0;x<q.size;x++)if(q.get(x,y))g.fillRect((x+quiet)*scale,(y+quiet)*scale,scale,scale);
+  return cv}
+/*QR-END*/
+const APST={tab:"today",date:null,from:null,to:null,doc:"",status:"",source:"",q:"",month:null};
+const APPT_STATUS=["Pending","Confirmed","Completed","Cancelled","Missed"];
+const APPT_ST_COL={Pending:["#fef3c7","#92400e"],Confirmed:["#d1fae5","#065f46"],Completed:["#dbeafe","#1e40af"],Cancelled:["#fee2e2","#991b1b"],Missed:["#e5e7eb","#374151"]};
+const APPT_Q_COL={"Waiting":["#fef9c3","#854d0e"],"In Consultation":["#ede9fe","#5b21b6"],"Done":["#e0f2fe","#075985"]};
+const APPT_DAYS=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+function apptList(){return (app.appointments||[]).filter(a=>a&&!a._cfg&&a.doctorId)}
+function apptCfgNow(){return apptCfg((app.appointments||[]).find(x=>x&&x.id===APPT_CFG_ID))}
+function apptNowP(){return{date:today(),min:Math.max(0,hm2min(timeNow()))}}
+function apptLink(){return location.origin+"/book"+(CLINIC?"/"+encodeURIComponent(CLINIC):"")}
+function apptBadge(a){const c=APPT_ST_COL[a.status]||["#e5e7eb","#374151"];let h='<span style="display:inline-block;padding:2px 9px;border-radius:99px;font-size:11px;font-weight:800;background:'+c[0]+";color:"+c[1]+'">'+esc(a.status)+"</span>";
+if(a.queue){const q=APPT_Q_COL[a.queue]||["#e5e7eb","#374151"];h+=' <span style="display:inline-block;padding:2px 9px;border-radius:99px;font-size:11px;font-weight:800;background:'+q[0]+";color:"+q[1]+'">'+esc(a.queue)+(a.queueNo?" #"+a.queueNo:"")+"</span>"}return h}
+async function apptRefresh(){try{app.appointments=await qGetAll("appointments")}catch(e){}return app.appointments}
+function apptNewBookingId(){const A="ABCDEFGHJKMNPQRSTUVWXYZ23456789",taken=new Set(apptList().map(a=>a.bookingId));for(let k=0;k<20;k++){let s="ZM-";for(let i=0;i<6;i++)s+=A[Math.floor(Math.random()*A.length)];if(!taken.has(s))return s}return "ZM-"+Date.now().toString(36).toUpperCase().slice(-6)}
+async function apptSet(a,patch,action,extra){
+const cur=(app.appointments||[]).find(x=>x.id===a.id)||a,nowIso=new Date().toISOString();
+const upd=Object.assign({},cur,patch,{updatedAt:nowIso,history:(cur.history||[]).concat([Object.assign({at:nowIso,by:payBy(),action:action},extra||{})])});
+await qPut("appointments",upd);upsertLocal("appointments",upd);
+await audit(app.user.username,"APPT_"+action,"appointments",a.bookingId||a.id,action+" "+(a.name||"")+" "+(a.date||"")+" "+(a.time||""));return upd}
+async function apptSaveCfg(mut){
+await apptRefresh();const cfg=apptCfgNow();mut(cfg);
+const rec={id:APPT_CFG_ID,_cfg:1,cfg:cfg,updatedAt:new Date().toISOString(),updatedBy:payBy()};
+await qPut("appointments",rec);upsertLocal("appointments",rec);await audit(app.user.username,"APPT_CONFIG","appointments",APPT_CFG_ID,"Appointment settings / schedule updated")}
+function apptFreeAt(docId,date,time,skipId){
+const cfg=apptCfgNow(),cap=Math.max(1,Number(cfg.doctors[docId]&&cfg.doctors[docId].perSlot)||1);
+const n=apptList().filter(a=>a.doctorId===docId&&a.date===date&&a.time===time&&APPT_ACTIVE.indexOf(a.status)>=0&&a.id!==skipId).length;return cap-n}
+function apptWaText(a,kind){
+const s=app.settings,when=fmtDate(a.date)+" "+fmtTime(a.time);
+if(kind==="cancel")return "Assalam o Alaikum "+a.name+", aap ki appointment ("+a.bookingId+") "+s.clinicName+" mein "+when+" ke liye cancel kar di gayi hai. Shukriya.";
+if(kind==="resched")return "Assalam o Alaikum "+a.name+", aap ki appointment ka naya waqt: "+a.doctorName+", "+when+". Booking ID: "+a.bookingId+". — "+s.clinicName;
+if(kind==="remind")return "Assalam o Alaikum "+a.name+", yaad dehani: aap ki appointment "+a.doctorName+" ke saath "+when+" par hai ("+s.clinicName+(s.phone?", "+s.phone:"")+"). Booking ID: "+a.bookingId;
+return "Assalam o Alaikum "+a.name+", aap ki appointment confirm hai: "+a.doctorName+", "+when+". Booking ID: "+a.bookingId+". — "+s.clinicName+(s.phone?" ("+s.phone+")":"")}
+
+/* ---------- patient register (online booking confirm hone par) ---------- */
+async function apptEnsurePatient(a){
+if(a.patientId&&app.patients.some(p=>p.patientId===a.patientId))return a;
+const dups=patFindDup(app.patients,a.name,a.mobile);let use=null;
+if(dups.length){const ans=await patDupAsk(dups,true);if(!ans)return null;if(ans.use)use=app.patients.find(x=>x.id===ans.use)}
+if(use)return apptSet(a,{patientId:use.patientId},"LINK_PATIENT");
+const pid=await createPatientId(app.settings.patientIdPrefix),now=new Date().toISOString();
+const rec={id:id("pat"),patientId:pid,name:a.name,age:a.age||"",ageUnit:a.ageUnit||"Years",gender:a.gender||"Male",mobile:a.mobile||"",address:"",cnic:"",bloodGroup:"",notes:"",createdAt:now,updatedAt:now,source:"online-booking"};
+await qPut("patients",rec);upsertLocal("patients",rec);await audit(app.user.username,"CREATE","patients",pid,"New patient from online booking "+a.bookingId);
+return apptSet(a,{patientId:pid},"REGISTERED",{patientId:pid})}
+
+/* ---------- slot picker (manual + reschedule) ---------- */
+function apptPickerHTML(){return '<div class="grid g2"><div class="field"><label>Date <span class="req">*</span></label><input class="inp" type="date" id="ap-date" min="'+today()+'"></div><div class="field"><label>Custom time (agar slot na mile)</label><input class="inp" type="time" id="ap-ctime"></div></div><div id="ap-slots" class="flex g8 fw" style="margin-bottom:6px"></div><div id="ap-note" class="hint"></div>'}
+function apptPickerBind(ov,getDoc,skipId,st){
+const dEl=ov.querySelector("#ap-date"),cEl=ov.querySelector("#ap-ctime"),box=ov.querySelector("#ap-slots"),note=ov.querySelector("#ap-note");
+const draw=async()=>{
+const d=dEl.value,doc=getDoc();st.time="";cEl.value="";
+if(!doc||!d){box.innerHTML="";note.textContent=doc?"Date select karein":"Pehle doctor select karein";return}
+await apptRefresh();const cfg=apptCfgNow(),dc=cfg.doctors[doc];
+const sl=slotInfo(cfg,doc,d,apptList(),{ignoreOnline:true,skipId:skipId,now:d===today()?apptNowP():null,minHoursAhead:0});
+box.innerHTML=sl.map(x=>'<button type="button" class="btn '+(x.free>0?"btn-outline":"btn-neutral")+' sm" data-t="'+x.t+'"'+(x.free>0?"":" disabled")+(x.free>0?"":' style="text-decoration:line-through;opacity:.5"')+">"+fmtTime(x.t)+"</button>").join("");
+note.textContent=!dc||!Object.keys(dc.days||{}).length?"Is doctor ka schedule set nahi — 'Doctor Schedule' tab mein set karein, ya Custom time likhein.":(sl.length?"":"Is din slots nahi (off day / holiday / waqt guzar gaya). Custom time use kar sakte hain.");
+box.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{box.querySelectorAll("[data-t]").forEach(x=>{x.classList.remove("btn-primary");x.classList.add("btn-outline")});b.classList.remove("btn-outline");b.classList.add("btn-primary");st.time=b.dataset.t;cEl.value=""})};
+dEl.addEventListener("change",draw);cEl.addEventListener("input",()=>{if(cEl.value){st.time=cEl.value;box.querySelectorAll("[data-t]").forEach(x=>{x.classList.remove("btn-primary");x.classList.add("btn-outline")})}});
+return draw}
+
+/* ---------- manual appointment ---------- */
+function apptNewModal(pre){
+pre=pre||{};const docs=app.doctors.filter(d=>d.active!==false),st={time:""};
+const ov=openModal("New Appointment",
+'<div class="field"><label>Patient</label><div class="flex g8"><button class="btn btn-outline sm" id="an-pick" type="button">🔍 Existing patient</button><span id="an-sel" style="font-size:12px;align-self:center;color:var(--slate-600)"></span></div></div>'+
+'<div class="grid g2"><div class="field"><label>Name <span class="req">*</span></label><input class="inp" id="an-name" value="'+esc(pre.name||"")+'"></div><div class="field"><label>Mobile <span class="req">*</span></label><input class="inp" id="an-mob" value="'+esc(pre.mobile||"")+'" placeholder="03XX-XXXXXXX"></div>'+
+'<div class="field"><label>Age</label><div class="flex g8"><input class="inp" id="an-age" style="width:80px" value="'+esc(pre.age||"")+'"><select class="inp" id="an-unit"><option>Years</option><option>Months</option><option>Days</option></select></div></div><div class="field"><label>Gender</label><select class="inp" id="an-gen"><option value="">—</option><option>Male</option><option>Female</option><option>Other</option></select></div></div>'+
+'<div class="field"><label>Doctor <span class="req">*</span></label><select class="inp" id="an-doc"><option value="">Select doctor</option>'+docs.map(d=>'<option value="'+esc(d.id)+'">'+esc(d.name+(d.specialization?" — "+d.specialization:""))+"</option>").join("")+"</select></div>"+
+apptPickerHTML()+'<div class="field"><label>Reason / Note</label><input class="inp" id="an-reason"></div>',
+'<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="an-save">📅 SAVE APPOINTMENT</button>');
+ov.querySelector("[data-close]").onclick=()=>ov.remove();
+let pat=null;const draw=apptPickerBind(ov,()=>ov.querySelector("#an-doc").value,null,st);
+ov.querySelector("#an-doc").onchange=draw;
+ov.querySelector("#an-pick").onclick=()=>patientPicker(p=>{pat=p;ov.querySelector("#an-name").value=p.name;ov.querySelector("#an-mob").value=p.mobile||"";ov.querySelector("#an-age").value=p.age||"";ov.querySelector("#an-unit").value=p.ageUnit||"Years";ov.querySelector("#an-gen").value=p.gender||"";ov.querySelector("#an-sel").textContent="✔ "+padMr(p.patientId)});
+let busy=false;const btn=ov.querySelector("#an-save");
+btn.onclick=async()=>{if(busy)return;const g=i=>ov.querySelector(i).value.trim();
+const name=g("#an-name"),mob=g("#an-mob"),doc=g("#an-doc"),date=g("#ap-date"),time=st.time;
+if(name.length<2){toast("Patient ka naam likhein","error");return}
+if(normPhone(mob).length<10){toast("Mobile number mukammal likhein","error");return}
+if(!doc){toast("Doctor select karein","error");return}if(!date){toast("Date select karein","error");return}if(!time){toast("Time slot select karein (ya custom time likhein)","error");return}
+busy=true;btn.disabled=true;
+try{await apptRefresh();
+if(apptFreeAt(doc,date,time,null)<1){toast("Yeh slot pehle se book hai — doosra waqt chunein","error");await draw();return}
+const dup=apptList().find(a=>normPhone(a.mobile)===normPhone(mob)&&a.doctorId===doc&&a.date===date&&(a.status==="Pending"||a.status==="Confirmed"));
+if(dup&&!await confirmBox({title:"Pehle se appointment hai",message:name+" ki is doctor ke saath is din ("+dup.bookingId+") pehle se appointment hai. Phir bhi nayi bana dein?",confirmText:"HAAN, BANAYEIN"}))return;
+const d=app.doctors.find(x=>x.id===doc),now=new Date().toISOString();
+const rec={id:"ap_"+Date.now().toString(36)+Math.random().toString(16).slice(2,6),bookingId:apptNewBookingId(),source:"manual",status:"Confirmed",queue:"",doctorId:doc,doctorName:d.name,specialization:d.specialization||"",date:date,time:time,
+durationMins:Number(apptCfgNow().doctors[doc]&&apptCfgNow().doctors[doc].slotMins)||15,patientId:pat?pat.patientId:"",name:name,mobile:mob,age:g("#an-age"),ageUnit:ov.querySelector("#an-unit").value,gender:ov.querySelector("#an-gen").value,reason:g("#an-reason"),createdAt:now,updatedAt:now,createdBy:payBy(),history:[{at:now,by:payBy(),action:"BOOKED_MANUAL"}]};
+await qPut("appointments",rec);upsertLocal("appointments",rec);await audit(app.user.username,"APPT_CREATE","appointments",rec.bookingId,"Manual appointment "+name+" "+date+" "+time);
+ov.remove();toast("Appointment save ho gayi • "+rec.bookingId);pageAppointments()
+}catch(e){toast("Save nahi hui: "+(e&&e.message||e),"error")}finally{busy=false;btn.disabled=false}}}
+/* ---------- reschedule (admin) ---------- */
+function apptReschedModal(a){
+const st={time:""},ov=openModal("Reschedule — "+a.name,'<div class="inp mb" style="font-weight:700">Abhi: '+esc(fmtDate(a.date)+" "+fmtTime(a.time))+" • "+esc(a.doctorName)+"</div>"+apptPickerHTML(),
+'<button class="btn btn-neutral" data-close>Back</button><button class="btn btn-primary" id="rs2-ok">🔁 SAVE NEW TIME</button>');
+ov.querySelector("[data-close]").onclick=()=>ov.remove();const draw=apptPickerBind(ov,()=>a.doctorId,a.id,st);
+let busy=false;const btn=ov.querySelector("#rs2-ok");
+btn.onclick=async()=>{if(busy)return;const date=ov.querySelector("#ap-date").value,time=st.time;if(!date||!time){toast("Nayi date aur time chunein","error");return}
+busy=true;btn.disabled=true;try{await apptRefresh();if(apptFreeAt(a.doctorId,date,time,a.id)<1){toast("Yeh slot pehle se book hai","error");await draw();return}
+const upd=await apptSet(a,{date:date,time:time,status:a.status==="Pending"?"Pending":"Confirmed",queue:"",queueNo:null,reschedCount:(a.reschedCount||0)+1},"RESCHEDULED",{from:a.date+" "+a.time,to:date+" "+time});
+ov.remove();toast("Appointment reschedule ho gayi");pageAppointments();
+if(await confirmBox({title:"WhatsApp par batayein?",message:"Patient ko naya waqt WhatsApp par bhejna chahte hain? (aap ke apne WhatsApp se, manual)",confirmText:"WHATSAPP KHOLEIN"}))openWA(upd.mobile,apptWaText(upd,"resched"))
+}catch(e){toast(e&&e.message||String(e),"error")}finally{busy=false;btn.disabled=false}}}
+
+/* ---------- actions ---------- */
+async function apptAction(act,a){
+if(act==="confirm"){const x=a.source==="online"&&!a.patientId?await apptEnsurePatient(a):a;if(!x)return;const u=await apptSet(x,{status:"Confirmed"},"CONFIRMED");toast("Appointment confirm ho gayi");pageAppointments();
+if(await confirmBox({title:"WhatsApp par batayein?",message:"Patient ko confirmation WhatsApp par bhejna chahte hain? (manual, aap ke apne WhatsApp se)",confirmText:"WHATSAPP KHOLEIN"}))openWA(u.mobile,apptWaText(u,"confirm"));return}
+if(act==="reject"||act==="cancel"){reasonModal(act==="reject"?"Reject appointment":"Cancel appointment","Patient: "+esc(a.name)+" • "+esc(fmtDate(a.date)+" "+fmtTime(a.time)),act==="reject"?"REJECT":"CANCEL APPOINTMENT",async(reason,ov)=>{
+const u=await apptSet(a,{status:"Cancelled",cancelBy:"clinic",cancelReason:reason,queue:"",queueNo:null},act==="reject"?"REJECTED":"CANCELLED",{reason:reason});ov.remove();toast("Appointment cancel ho gayi","info");pageAppointments();
+if(await confirmBox({title:"WhatsApp par batayein?",message:"Patient ko WhatsApp par batana chahte hain?",confirmText:"WHATSAPP KHOLEIN"}))openWA(u.mobile,apptWaText(u,"cancel"))});return}
+if(act==="resched"){apptReschedModal(a);return}
+if(act==="checkin"){await apptRefresh();const mx=apptList().filter(x=>x.doctorId===a.doctorId&&x.date===a.date).reduce((m,x)=>Math.max(m,Number(x.queueNo)||0),0);
+await apptSet(a,{queue:"Waiting",queueNo:mx+1,checkedInAt:new Date().toISOString()},"CHECKIN");toast("Check-in ho gaya • Queue #"+(mx+1));pageAppointments();return}
+if(act==="start"){await apptSet(a,{queue:"In Consultation",startedAt:new Date().toISOString()},"CONSULT_START");pageAppointments();return}
+if(act==="complete"){await apptSet(a,{status:"Completed",queue:"Done",completedAt:new Date().toISOString()},"COMPLETED");toast("Appointment complete");pageAppointments();return}
+if(act==="missed"){await apptSet(a,{status:"Missed",queue:"",queueNo:null},"MISSED");toast("Missed mark ho gayi","info");pageAppointments();return}
+if(act==="visit"){window.NV_APPT=a;go("newvisit");return}
+if(act==="wa"){openWA(a.mobile,apptWaText(a,a.status==="Cancelled"?"cancel":(a.status==="Confirmed"?"remind":"confirm")));return}
+if(act==="slip"){printHTML(apptSlipHTML(a),"80");return}
+if(act==="detail"){apptDetailModal(a);return}}
+function apptButtons(a,full){
+const b=(act,l,cls)=>'<button class="btn '+cls+' sm" data-aa="'+act+'" data-id="'+esc(a.id)+'">'+l+"</button>",o=[];
+const open=a.status==="Pending"||a.status==="Confirmed";
+if(a.status==="Pending"){o.push(b("confirm","✔ CONFIRM","btn-success"));o.push(b("reject","✖ REJECT","btn-danger"))}
+if(a.status==="Confirmed"&&!a.queue)o.push(b("checkin","📥 CHECK-IN","btn-primary"));
+if(a.queue==="Waiting")o.push(b("start","▶ START","btn-primary"));
+if(a.queue==="In Consultation")o.push(b("complete","✔ COMPLETE","btn-success"));
+if(open&&!a.visitId&&(full||a.queue))o.push(b("visit","🩺 OPD VISIT","btn-outline"));
+if(full){if(open){o.push(b("resched","🔁 RESCHEDULE","btn-outline"));if(a.status==="Confirmed")o.push(b("cancel","✖ CANCEL","btn-warn"));if(a.status==="Confirmed"&&!a.queue)o.push(b("missed","⏱ MISSED","btn-neutral"))}
+if(a.queue==="Waiting"||a.queue==="In Consultation"){o.push(b("complete","✔ COMPLETE","btn-success"))}
+o.push(b("wa","💬 WHATSAPP","btn-neutral"));o.push(b("slip","🖨 SLIP","btn-neutral"))}
+else o.push(b("detail","⋯","btn-neutral"));
+return o.join("")}
+function apptSlipHTML(a){const s=app.settings;return '<div style="width:74mm;font-family:Arial,sans-serif;font-size:12px;color:#000"><div style="text-align:center"><div style="font-size:16px;font-weight:900">'+esc(s.clinicName||"")+"</div>"+(s.phone?"<div>Ph: "+esc(s.phone)+"</div>":"")+'</div><div style="text-align:center;font-weight:900;background:#000;color:#fff;padding:3px;margin:6px 0;-webkit-print-color-adjust:exact;print-color-adjust:exact">APPOINTMENT SLIP</div><div style="text-align:center;font-size:20px;font-weight:900;letter-spacing:2px;border:2px dashed #000;padding:6px;margin:6px 0">'+esc(a.bookingId)+"</div>"+
+'<table style="width:100%;border-collapse:collapse">'+[["Patient",a.name],["Doctor",a.doctorName],["Date",fmtDate(a.date)],["Time",fmtTime(a.time)],["Queue No",a.queueNo||"—"],["Status",a.status]].map(r=>'<tr><td style="padding:2px 0;font-weight:700">'+r[0]+'</td><td style="text-align:right">'+esc(String(r[1]))+"</td></tr>").join("")+"</table><div style=\"text-align:center;font-size:10px;margin-top:6px\">Please arrive 10 minutes early.</div></div>"}
+function apptDetailModal(a){
+const rows=[["Booking ID",a.bookingId],["Source",a.source==="online"?"🌐 Online":"✍ Manual"],["Status",""],["Patient",a.name+(a.patientId?" • "+padMr(a.patientId):" (not registered yet)")],["Mobile",a.mobile||"—"],["Age / Gender",(a.age?a.age+" "+(a.ageUnit||""):"—")+" • "+(a.gender||"—")],["Doctor",a.doctorName+(a.specialization?" ("+a.specialization+")":"")],["When",fmtDate(a.date)+" "+fmtTime(a.time)],["Reason",a.reason||"—"],["OPD Token",a.token?"#"+a.token:"—"]].concat(a.cancelReason?[["Cancel reason",a.cancelReason+" ("+(a.cancelBy||"")+")"]]:[]);
+const ov=openModal("Appointment "+a.bookingId,'<div style="display:grid;grid-template-columns:110px 1fr;gap:5px 10px;font-size:13px">'+rows.map(r=>'<span style="color:var(--slate-500)">'+r[0]+"</span><div>"+(r[0]==="Status"?apptBadge(a):esc(r[1]))+"</div>").join("")+"</div>"+
+'<div class="flex g8 fw" style="margin-top:12px" id="ad-btns">'+apptButtons(a,true)+"</div>"+
+'<h3 style="font-size:12px;font-weight:800;margin:14px 0 6px;text-transform:uppercase;color:var(--slate-600)">History</h3>'+(a.history||[]).slice().reverse().map(h=>'<div style="font-size:12px;border-bottom:1px solid var(--slate-200,#e2e8f0);padding:3px 0">'+esc((h.at||"").slice(0,16).replace("T"," "))+" • "+esc(h.by||"")+" • <b>"+esc(h.action)+"</b>"+(h.reason?" — "+esc(h.reason):"")+(h.from?" ("+esc(h.from)+" → "+esc(h.to)+")":"")+"</div>").join(""),
+'<button class="btn btn-neutral" data-close>Close</button>');
+ov.querySelector("[data-close]").onclick=()=>ov.remove();
+ov.querySelector("#ad-btns").onclick=e=>{const b=e.target.closest("[data-aa]");if(!b)return;ov.remove();apptAction(b.dataset.aa,app.appointments.find(x=>x.id===b.dataset.id))}}
+function apptTomorrowModal(){
+const t=addDays(today(),1),list=apptList().filter(a=>a.date===t&&a.status==="Confirmed").sort((a,b)=>a.time<b.time?-1:1);
+const ov=openModal("Tomorrow's reminders ("+fmtDate(t)+")",'<div class="inp mb" style="background:var(--amber-bg);border-color:var(--amber-bd);color:#92400e;font-size:12px">Yeh <b>manual</b> hai: har button aap ke apne WhatsApp mein message kholta hai, bhejna aap ko khud hai. Automatic reminders ke liye official WhatsApp Business API credentials chahiye (abhi active nahi).</div>'+
+(list.length?list.map(a=>'<div class="flex g8" style="justify-content:space-between;align-items:center;border-bottom:1px solid var(--slate-200,#e2e8f0);padding:6px 0"><div style="font-size:13px"><b>'+esc(a.name)+"</b> • "+esc(fmtTime(a.time))+"<br><small>"+esc(a.doctorName)+" • "+esc(a.mobile||"")+'</small></div><button class="btn btn-success sm" data-wr="'+esc(a.id)+'">💬 REMIND</button></div>').join(""):'<div style="font-size:13px;color:var(--slate-500)">Kal ki koi confirmed appointment nahi</div>'),'<button class="btn btn-neutral" data-close>Close</button>');
+ov.querySelector("[data-close]").onclick=()=>ov.remove();ov.querySelectorAll("[data-wr]").forEach(b=>b.onclick=()=>{const a=list.find(x=>x.id===b.dataset.wr);openWA(a.mobile,apptWaText(a,"remind"))})}
+
+/* ============================================================
+   PAGE
+============================================================ */
+/* naye online bookings aate rehte hain: page khulte hi aur har 45 second baad server se taaza data (sirf tabdeeli par dobara draw) */
+let APPT_BUSY=false;
+function apptSig(){return (app.appointments||[]).map(a=>a.id+":"+(a.updatedAt||"")).sort().join("|")}
+async function apptBgRefresh(){if(APPT_BUSY)return;APPT_BUSY=true;try{const before=apptSig();await apptRefresh();if(app.route==="appointments"&&apptSig()!==before&&!document.querySelector(".modal-overlay"))pageAppointments()}catch(e){}finally{APPT_BUSY=false}}
+setInterval(()=>{try{if(app&&app.user&&app.route==="appointments"&&document.visibilityState==="visible")apptBgRefresh()}catch(e){}},45000);
+function pageAppointments(){
+if(!APST.date){APST.date=today();APST.from=addDays(today(),-7);APST.to=addDays(today(),30);APST.month=today().slice(0,7)}
+apptBgRefresh();
+const tabs=[["today","📋 Today / Queue"],["all","🗂 All"],["cal","🗓 Calendar"],["sched","⏰ Doctor Schedule"],["online","🌐 Online Booking"]];
+$("#page").innerHTML='<div class="card mb"><div class="card-h"><div><h2>Appointments</h2><div class="sub">Online + manual appointments, queue aur doctor schedule • v'+APPT_VERSION+'</div></div><div class="flex g8 fw"><button class="btn btn-outline sm" id="ap-refresh">🔄 REFRESH</button><button class="btn btn-success sm" id="ap-new">＋ NEW APPOINTMENT</button></div></div><div class="card-b"><div class="flex g8 fw">'+
+tabs.map(t=>'<button class="btn '+(APST.tab===t[0]?"btn-primary":"btn-outline")+' sm" data-atab="'+t[0]+'">'+t[1]+"</button>").join("")+'</div></div></div><div id="ap-body"></div>';
+$$("[data-atab]").forEach(b=>b.onclick=()=>{APST.tab=b.dataset.atab;pageAppointments()});
+$("#ap-new").onclick=()=>apptNewModal();
+$("#ap-refresh").onclick=async()=>{const b=$("#ap-refresh");b.disabled=true;try{await loadData();toast("Refresh ho gaya","info")}catch(e){toast("Refresh nahi hua","error")}pageAppointments()};
+const body=$("#ap-body");
+const bindActions=()=>{body.querySelectorAll("[data-aa]").forEach(b=>b.onclick=async()=>{if(b.dataset.busy)return;b.dataset.busy="1";const a=app.appointments.find(x=>x.id===b.dataset.id);try{await apptAction(b.dataset.aa,a)}catch(e){toast(e&&e.message||String(e),"error")}finally{delete b.dataset.busy}})};
+const docOpts=sel=>'<option value="">All Doctors</option>'+app.doctors.filter(d=>d.active!==false).map(d=>'<option value="'+esc(d.id)+'"'+(sel===d.id?" selected":"")+">"+esc(d.name)+"</option>").join("");
+const stat=(l,v,bg,col)=>'<div class="mini-stat" style="background:'+bg+";color:"+col+'"><div class="lbl">'+l+'</div><div class="val">'+v+"</div></div>";
+const rowHTML=a=>'<tr><td style="white-space:nowrap;font-weight:700">'+esc(fmtTime(a.time))+(a.queueNo?'<div style="font-size:11px;color:#5b21b6">Queue #'+a.queueNo+"</div>":"")+'</td><td><b>'+esc(a.name)+'</b><div style="font-size:11px;color:var(--slate-500)">'+(a.patientId?esc(padMr(a.patientId))+" • ":"")+esc(a.mobile||"")+(a.reason?" • "+esc(a.reason):"")+"</div></td><td>"+esc(a.doctorName)+'</td><td style="font-size:12px">'+(a.source==="online"?"🌐 Online":"✍ Manual")+'<div style="font-size:10px;color:var(--slate-500)">'+esc(a.bookingId)+"</div></td><td>"+apptBadge(a)+(a.token?'<div style="font-size:11px">OPD Token <b>#'+a.token+"</b></div>":"")+'</td><td><div class="flex g8 fw">'+apptButtons(a,false)+"</div></td></tr>";
+const head='<thead><tr><th>Time</th><th>Patient</th><th>Doctor</th><th>Source / ID</th><th>Status</th><th>Actions</th></tr></thead>';
+if(APST.tab==="today"){
+const draw=()=>{
+const d=APST.date,all=apptList().filter(a=>a.date===d&&(!APST.doc||a.doctorId===APST.doc)).sort((a,b)=>(a.time<b.time?-1:1));
+const grp=(f)=>all.filter(f),cnt=f=>all.filter(f).length;
+const inC=grp(a=>a.queue==="In Consultation"),wait=grp(a=>a.queue==="Waiting").sort((a,b)=>(a.queueNo||0)-(b.queueNo||0)),pend=grp(a=>a.status==="Pending"),conf=grp(a=>a.status==="Confirmed"&&!a.queue),done=grp(a=>a.status==="Completed"),oth=grp(a=>a.status==="Cancelled"||a.status==="Missed");
+const past=apptList().filter(a=>a.date<today()&&(a.status==="Pending"||a.status==="Confirmed"));
+const sec=(t,l,col)=>l.length?'<tr><td colspan="6" style="background:'+col+';font-weight:800;font-size:12px;text-transform:uppercase">'+t+" ("+l.length+")</td></tr>"+l.map(rowHTML).join(""):"";
+body.innerHTML='<div class="card"><div class="card-b"><div class="flex g8 fw mb" style="align-items:center"><button class="btn btn-outline sm" id="td-prev">◀</button><input class="inp" type="date" id="td-date" value="'+d+'" style="max-width:170px"><button class="btn btn-outline sm" id="td-next">▶</button><button class="btn btn-outline sm" id="td-today">Today</button><select class="inp" id="td-doc" style="max-width:220px">'+docOpts(APST.doc)+'</select><button class="btn btn-neutral sm" id="td-rem">📲 Tomorrow reminders</button></div>'+
+(past.length?'<div class="inp mb" style="background:var(--amber-bg);border-color:var(--amber-bd);color:#92400e;font-size:13px">⚠ '+past.length+' purani appointment(s) abhi tak Pending/Confirmed hain. <button class="btn btn-warn sm" id="td-missed">Sab ko Missed mark karein</button></div>':"")+
+'<div class="grid g4 mb">'+stat("Pending",cnt(a=>a.status==="Pending"),"var(--amber-bg)","#92400e")+stat("Confirmed",cnt(a=>a.status==="Confirmed"&&!a.queue),"var(--green-bg)","#065f46")+stat("Waiting",wait.length,"#fef9c3","#854d0e")+stat("In Consultation",inC.length,"#ede9fe","#5b21b6")+stat("Completed",done.length,"var(--blue-50)","#1e3a8a")+stat("Cancelled / Missed",oth.length,"var(--slate-50)","#374151")+'</div>'+
+'<div class="tbl-wrap"><table class="tbl">'+head+"<tbody>"+(all.length?sec("🩺 In consultation",inC,"#ede9fe")+sec("⏳ Waiting (queue)",wait,"#fef9c3")+sec("🕐 Pending approval",pend,"#fef3c7")+sec("✅ Confirmed — not arrived",conf,"#d1fae5")+sec("✔ Completed",done,"#dbeafe")+sec("✖ Cancelled / Missed",oth,"#f1f5f9"):'<tr class="empty-row"><td colspan="6">Is din ki koi appointment nahi</td></tr>')+"</tbody></table></div></div></div>";
+const go2=n=>{APST.date=n;draw()};
+$("#td-date").onchange=e=>go2(e.target.value||today());$("#td-prev").onclick=()=>go2(addDays(APST.date,-1));$("#td-next").onclick=()=>go2(addDays(APST.date,1));$("#td-today").onclick=()=>go2(today());
+$("#td-doc").onchange=e=>{APST.doc=e.target.value;draw()};$("#td-rem").onclick=apptTomorrowModal;
+const mm=$("#td-missed");if(mm)mm.onclick=async()=>{if(!await confirmBox({title:"Missed mark karein",message:past.length+" purani appointment(s) Missed mark hongi.",confirmText:"HAAN"}))return;for(const a of past)await apptSet(a,{status:"Missed",queue:"",queueNo:null},"MISSED");toast("Missed mark ho gayin","info");pageAppointments()};
+bindActions()};draw()}
+else if(APST.tab==="all"){
+const filt=()=>{const q=APST.q.trim().toLowerCase();return apptList().filter(a=>a.date>=APST.from&&a.date<=APST.to&&(!APST.doc||a.doctorId===APST.doc)&&(!APST.status||a.status===APST.status)&&(!APST.source||a.source===APST.source)&&(!q||(a.name||"").toLowerCase().includes(q)||(a.mobile||"").includes(q)||(a.bookingId||"").toLowerCase().includes(q)||(a.patientId||"").toLowerCase().includes(q))).sort((a,b)=>(a.date+a.time)<(b.date+b.time)?-1:1)};
+body.innerHTML='<div class="card"><div class="card-h"><h2>All Appointments</h2><div class="flex g8"><button class="btn btn-outline sm" id="al-csv">⬇ CSV</button><button class="btn btn-dark sm" id="al-print">🖨 PRINT</button></div></div><div class="card-b"><div class="grid g4 mb"><input class="inp" id="al-q" placeholder="🔍 Name / mobile / Booking ID" value="'+esc(APST.q)+'"><input class="inp" type="date" id="al-from" value="'+APST.from+'"><input class="inp" type="date" id="al-to" value="'+APST.to+'"><select class="inp" id="al-doc">'+docOpts(APST.doc)+'</select><select class="inp" id="al-st"><option value="">All Status</option>'+APPT_STATUS.map(s=>"<option"+(APST.status===s?" selected":"")+">"+s+"</option>").join("")+'</select><select class="inp" id="al-src"><option value="">Online + Manual</option><option value="online"'+(APST.source==="online"?" selected":"")+'>Online</option><option value="manual"'+(APST.source==="manual"?" selected":"")+'>Manual</option></select></div><div class="sub mb" id="al-cnt"></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date / Time</th><th>Patient</th><th>Doctor</th><th>Source / ID</th><th>Status</th><th>Actions</th></tr></thead><tbody id="al-rows"></tbody></table></div></div></div>';
+const draw=()=>{const l=filt();$("#al-cnt").textContent=l.length+" appointment(s)";$("#al-rows").innerHTML=l.length?l.slice(0,400).map(a=>rowHTML(a).replace("<td style=\"white-space:nowrap;font-weight:700\">",'<td style="white-space:nowrap;font-weight:700">'+esc(fmtDate(a.date))+"<br>")).join(""):'<tr class="empty-row"><td colspan="6">Koi record nahi</td></tr>';bindActions()};
+const set=(i,k)=>$(i).onchange=e=>{APST[k]=e.target.value;draw()};set("#al-from","from");set("#al-to","to");set("#al-doc","doc");set("#al-st","status");set("#al-src","source");$("#al-q").oninput=e=>{APST.q=e.target.value;draw()};draw();
+$("#al-csv").onclick=()=>downloadCSV("appointments_"+APST.from+"_to_"+APST.to+".csv",["Booking ID","Source","Status","Queue","Date","Time","Doctor","Patient","MR No","Mobile","Age","Gender","Reason","OPD Token","Created","Cancel reason"],filt().map(a=>[a.bookingId,a.source,a.status,a.queue||"",a.date,a.time,a.doctorName,a.name,a.patientId||"",a.mobile,a.age,a.gender,a.reason||"",a.token||"",(a.createdAt||"").slice(0,16),a.cancelReason||""]));
+$("#al-print").onclick=()=>{const l=filt();printReport({title:"Appointments",subtitle:fmtDate(APST.from)+" to "+fmtDate(APST.to),headers:["Date","Time","Patient","Mobile","Doctor","Source","Status"],align:["left","left","left","left","left","left","left"],rows:l.map(a=>[fmtDate(a.date),fmtTime(a.time),a.name,a.mobile,a.doctorName,a.source,a.status])})}}
+else if(APST.tab==="cal"){
+const [y,m]=APST.month.split("-").map(Number),first=new Date(Date.UTC(y,m-1,1)),dim=new Date(Date.UTC(y,m,0)).getUTCDate(),off=first.getUTCDay();
+const all=apptList().filter(a=>a.date.slice(0,7)===APST.month&&(!APST.doc||a.doctorId===APST.doc));
+const by={};all.forEach(a=>{const e=by[a.date]||(by[a.date]={p:0,c:0,o:0});if(a.status==="Pending")e.p++;else if(a.status==="Confirmed")e.c++;else e.o++});
+const cells=[];for(let i=0;i<off;i++)cells.push("<div></div>");
+for(let d=1;d<=dim;d++){const ds=APST.month+"-"+String(d).padStart(2,"0"),e=by[ds],isT=ds===today();
+cells.push('<button type="button" data-day="'+ds+'" style="border:2px solid '+(isT?"var(--blue,#2563eb)":"var(--slate-200,#e2e8f0)")+';border-radius:10px;background:#fff;padding:6px 2px;min-height:62px;cursor:pointer;font:inherit"><div style="font-weight:800">'+d+"</div>"+(e?'<div style="font-size:10px;line-height:1.3">'+(e.p?'<span style="color:#92400e">⏳'+e.p+"</span> ":"")+(e.c?'<span style="color:#065f46">✔'+e.c+"</span> ":"")+(e.o?'<span style="color:#475569">'+e.o+"</span>":"")+"</div>":"")+"</button>")}
+body.innerHTML='<div class="card"><div class="card-h"><div class="flex g8" style="align-items:center"><button class="btn btn-outline sm" id="cl-p">◀</button><h2 style="margin:0">'+new Date(Date.UTC(y,m-1,1)).toLocaleDateString("en-GB",{month:"long",year:"numeric",timeZone:"UTC"})+'</h2><button class="btn btn-outline sm" id="cl-n">▶</button></div><select class="inp" id="cl-doc" style="max-width:220px">'+docOpts(APST.doc)+'</select></div><div class="card-b"><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;font-size:11px;font-weight:800;color:var(--slate-500);margin-bottom:4px">'+["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(x=>"<div>"+x+"</div>").join("")+'</div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center">'+cells.join("")+'</div><p class="hint" style="margin-top:8px">⏳ Pending • ✔ Confirmed • grey = baqi. Din par click karein to us din ki list khulegi.</p></div></div>';
+const mv=n=>{const d=new Date(Date.UTC(y,m-1+n,1));APST.month=d.toISOString().slice(0,7);pageAppointments()};
+$("#cl-p").onclick=()=>mv(-1);$("#cl-n").onclick=()=>mv(1);$("#cl-doc").onchange=e=>{APST.doc=e.target.value;pageAppointments()};
+$$("[data-day]").forEach(b=>b.onclick=()=>{APST.date=b.dataset.day;APST.tab="today";pageAppointments()})}
+else if(APST.tab==="sched"){
+const cfg=apptCfgNow(),docs=app.doctors.filter(d=>d.active!==false);
+body.innerHTML=(docs.length?"":'<div class="card"><div class="card-b">Pehle Doctors page mein doctor add karein.</div></div>')+docs.map(d=>{
+const c=cfg.doctors[d.id]||{online:false,slotMins:15,perSlot:1,days:{}};
+const dayRow=i=>{const x=(c.days||{})[String(i)]||{on:false,r:[]},r1=(x.r||[])[0]||["",""],r2=(x.r||[])[1]||["",""];
+return '<div class="flex g8 fw" style="align-items:center;margin-bottom:4px" data-day="'+i+'"><label style="width:92px;display:flex;gap:6px;align-items:center;font-size:13px;margin:0"><input type="checkbox" class="sd-on"'+(x.on?" checked":"")+"> "+APPT_DAYS[i].slice(0,3)+'</label><input type="time" class="inp sd-a" style="width:112px" value="'+esc(r1[0])+'"><span>–</span><input type="time" class="inp sd-b" style="width:112px" value="'+esc(r1[1])+'"><span style="color:var(--slate-400);font-size:11px">& </span><input type="time" class="inp sd-c" style="width:112px" value="'+esc(r2[0])+'"><span>–</span><input type="time" class="inp sd-d" style="width:112px" value="'+esc(r2[1])+'"></div>'};
+return '<div class="card mb" data-doc="'+esc(d.id)+'"><div class="card-h"><div><h2>'+esc(d.name)+'</h2><div class="sub">'+esc(d.specialization||"")+'</div></div><label style="display:flex;gap:8px;align-items:center;font-weight:700;font-size:13px"><input type="checkbox" class="sd-online"'+(c.online?" checked":"")+'> 🌐 Online booking ke liye available</label></div><div class="card-b"><div class="flex g8 fw mb" style="align-items:flex-end"><div><label style="font-size:11px;font-weight:700">Slot (minutes)</label><select class="inp sd-mins" style="width:100px">'+[5,10,15,20,30,45,60].map(m=>"<option"+(Number(c.slotMins)===m?" selected":"")+">"+m+"</option>").join("")+'</select></div><div><label style="font-size:11px;font-weight:700">Ek slot mein max mareez</label><input class="inp sd-cap" type="number" min="1" max="10" style="width:100px" value="'+(c.perSlot||1)+'"></div><button class="btn btn-outline sm sd-fill" type="button">⚡ Mon–Sat 09:00–13:00 & 17:00–20:00</button></div><div style="font-size:11px;color:var(--slate-500);margin-bottom:6px">Har din ke 2 sessions (subah/shaam). Khali chhorein to wo session nahi hoga.</div>'+[1,2,3,4,5,6,0].map(dayRow).join("")+'<button class="btn btn-success sm sd-save" style="margin-top:8px">💾 SAVE SCHEDULE</button></div></div>'}).join("");
+$$("[data-doc]").forEach(card=>{
+card.querySelector(".sd-fill").onclick=()=>{card.querySelectorAll("[data-day]").forEach(r=>{const dn=+r.dataset.day,on=dn!==0;r.querySelector(".sd-on").checked=on;r.querySelector(".sd-a").value=on?"09:00":"";r.querySelector(".sd-b").value=on?"13:00":"";r.querySelector(".sd-c").value=on?"17:00":"";r.querySelector(".sd-d").value=on?"20:00":""})};
+card.querySelector(".sd-save").onclick=async()=>{const days={};let bad="";
+card.querySelectorAll("[data-day]").forEach(r=>{const on=r.querySelector(".sd-on").checked,rg=[];[["a","b"],["c","d"]].forEach(p=>{const f=r.querySelector(".sd-"+p[0]).value,t=r.querySelector(".sd-"+p[1]).value;if(f||t){if(!f||!t||hm2min(f)>=hm2min(t))bad=APPT_DAYS[+r.dataset.day]+": waqt ghalat hai";else rg.push([f,t])}});
+if(rg.length==2&&hm2min(rg[0][1])>hm2min(rg[1][0]))bad=APPT_DAYS[+r.dataset.day]+": dono sessions takra rahe hain";days[String(r.dataset.day)]={on:on&&rg.length>0,r:rg}});
+if(bad){toast(bad,"error");return}
+const online=card.querySelector(".sd-online").checked,mins=Number(card.querySelector(".sd-mins").value)||15,cap=Math.min(10,Math.max(1,Math.trunc(Number(card.querySelector(".sd-cap").value)||1)));
+if(online&&!Object.keys(days).some(k=>days[k].on)){toast("Online booking ke liye kam az kam ek din ka schedule zaroori hai","error");return}
+const b=card.querySelector(".sd-save");b.disabled=true;try{await apptSaveCfg(cf=>{cf.doctors[card.dataset.doc]={online:online,slotMins:mins,perSlot:cap,days:days}});toast("Schedule save ho gaya");pageAppointments()}catch(e){toast("Save nahi hua: "+(e&&e.message||e),"error");b.disabled=false}}})}
+else{
+const cfg=apptCfgNow(),link=apptLink(),n=app.doctors.filter(d=>cfg.doctors[d.id]&&cfg.doctors[d.id].online).length;
+body.innerHTML='<div class="card mb"><div class="card-h"><div><h2>Online Booking Page</h2><div class="sub">Patients bina login ke yahan se appointment book kar sakte hain</div></div></div><div class="card-b">'+
+(!cfg.enabled?'<div class="inp mb" style="background:var(--red-bg);border-color:var(--red-bd);color:#9f1239;font-weight:700">⛔ Online booking abhi BAND hai. Neeche "Online booking chalu" tick karke save karein.</div>':(n?'<div class="inp mb" style="background:var(--green-bg);border-color:var(--green-bd);color:#065f46;font-weight:700">✔ Online booking chalu hai • '+n+" doctor(s) available</div>":'<div class="inp mb" style="background:var(--amber-bg);border-color:var(--amber-bd);color:#92400e;font-weight:700">⚠ Booking chalu hai magar koi doctor online ke liye available nahi — Doctor Schedule tab mein tick karein.</div>'))+
+'<div class="field"><label>Shareable link</label><div class="flex g8"><input class="inp" id="ob-link" readonly value="'+esc(link)+'" style="flex:1"><button class="btn btn-primary sm" id="ob-copy">📋 COPY</button></div></div>'+
+'<div class="flex g8 fw mb"><a class="btn btn-success sm" target="_blank" rel="noopener" href="https://wa.me/?text='+encodeURIComponent("Online appointment book karein: "+link)+'">WhatsApp par share</a><a class="btn btn-primary sm" target="_blank" rel="noopener" href="https://www.facebook.com/sharer/sharer.php?u='+encodeURIComponent(link)+'">Facebook par share</a><a class="btn btn-outline sm" target="_blank" rel="noopener" href="'+esc(link)+'">👁 Page dekhein</a></div>'+
+'<div class="flex g8 fw" style="align-items:center"><canvas id="ob-qr" style="border:1px solid var(--slate-200,#e2e8f0);border-radius:10px;max-width:100%"></canvas><div class="flex g8 fw"><button class="btn btn-outline sm" id="ob-qrdl">⬇ QR download (PNG)</button><button class="btn btn-dark sm" id="ob-qrpr">🖨 QR poster print</button></div></div><p class="hint" style="margin-top:6px">QR scan karne par yahi booking page khulta hai. Page par clinic ka naam, logo, address, phone aur timing Settings se aate hain.</p></div></div>'+
+'<div class="card mb"><div class="card-h"><h2>Booking Rules</h2></div><div class="card-b"><label style="display:flex;gap:8px;align-items:center;font-weight:700;margin-bottom:10px"><input type="checkbox" id="ob-en"'+(cfg.enabled?" checked":"")+'> Online booking chalu</label>'+
+'<div class="grid g4 mb"><div class="field"><label>Kitne din aage tak</label><input class="inp" type="number" id="ob-adv" min="1" max="60" value="'+cfg.advanceDays+'"></div><div class="field"><label>Kam az kam kitne ghante pehle</label><input class="inp" type="number" id="ob-min" min="0" max="48" value="'+cfg.minHoursAhead+'"></div><div class="field"><label>Cancel/Reschedule: kitne ghante pehle tak</label><input class="inp" type="number" id="ob-ch" min="0" max="72" value="'+cfg.cancelHours+'"></div><div class="field"><label>Ek mobile par max upcoming</label><input class="inp" type="number" id="ob-max" min="1" max="10" value="'+cfg.maxActivePerMobile+'"></div></div>'+
+'<div class="flex g8 fw mb"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="ob-can"'+(cfg.allowCancel?" checked":"")+'> Patient khud cancel kar sake</label><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="ob-res"'+(cfg.allowReschedule?" checked":"")+'> Patient khud reschedule kar sake</label><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="ob-auto"'+(cfg.autoConfirm?" checked":"")+'> Online booking khud-ba-khud Confirmed ho (warna Pending rahegi)</label></div>'+
+'<div class="field"><label>Chhuttiyan / band din (YYYY-MM-DD, comma se alag)</label><input class="inp" id="ob-closed" value="'+esc((cfg.closedDates||[]).join(", "))+'" placeholder="2026-12-25, 2027-01-01"></div><button class="btn btn-success" id="ob-save">💾 SAVE SETTINGS</button></div></div>'+
+'<div class="card"><div class="card-h"><h2>WhatsApp / SMS Reminders</h2></div><div class="card-b"><div class="inp" style="background:var(--amber-bg);border-color:var(--amber-bd);color:#92400e;font-size:13px"><b>Automatic reminders abhi ACTIVE NAHI.</b> Iske liye official WhatsApp Business (Meta Cloud) API ka account aur credentials chahiye (ya SMS gateway). Jab aap ye dein ge tab hi chalu karunga. Tab tak: Today tab mein <b>📲 Tomorrow reminders</b> aur har appointment par <b>💬 WHATSAPP</b> button manual taur par aap ke apne WhatsApp mein message kholte hain.</div></div></div>';
+try{zmQRCanvas($("#ob-qr"),link,240)}catch(e){$("#ob-qr").replaceWith(document.createTextNode("QR nahi ban saka"))}
+$("#ob-copy").onclick=async()=>{try{await navigator.clipboard.writeText(link);toast("Link copy ho gaya")}catch(e){$("#ob-link").select();document.execCommand("copy");toast("Link copy ho gaya")}};
+$("#ob-qrdl").onclick=()=>{const a=document.createElement("a");a.download="booking-qr.png";a.href=$("#ob-qr").toDataURL("image/png");a.click()};
+$("#ob-qrpr").onclick=()=>{const cv=document.createElement("canvas");zmQRCanvas(cv,link,520);printHTML('<div style="text-align:center;font-family:Arial,sans-serif;padding:20px"><h1 style="margin:0">'+esc(app.settings.clinicName||"")+'</h1><h2 style="margin:6px 0 14px">Scan karke appointment book karein<br>Scan to book an appointment</h2><img src="'+cv.toDataURL("image/png")+'" style="width:340px;max-width:100%"><p style="font-size:16px;margin-top:10px;word-break:break-all">'+esc(link)+"</p>"+(app.settings.phone?"<p>Ph: "+esc(app.settings.phone)+"</p>":"")+"</div>","A4")};
+$("#ob-save").onclick=async()=>{const b=$("#ob-save"),n2=(i,lo,hi)=>Math.min(hi,Math.max(lo,Math.trunc(Number($(i).value)||0)));
+const closed=$("#ob-closed").value.split(/[,\s]+/).map(x=>x.trim()).filter(Boolean);const badD=closed.filter(x=>!validDate(x));if(badD.length){toast("Ghalat date: "+badD[0]+" (format YYYY-MM-DD)","error");return}
+b.disabled=true;try{await apptSaveCfg(cf=>{cf.enabled=$("#ob-en").checked;cf.advanceDays=n2("#ob-adv",1,60);cf.minHoursAhead=n2("#ob-min",0,48);cf.cancelHours=n2("#ob-ch",0,72);cf.maxActivePerMobile=n2("#ob-max",1,10)||3;cf.allowCancel=$("#ob-can").checked;cf.allowReschedule=$("#ob-res").checked;cf.autoConfirm=$("#ob-auto").checked;cf.closedDates=closed});toast("Settings save ho gayin");pageAppointments()}catch(e){toast("Save nahi hua: "+(e&&e.message||e),"error");b.disabled=false}}}
+}
+/* ---- OPD visit se jorna (OPD token ka purana tareeqa bilkul nahi badla) ---- */
+function apptPrefillNV(nv){
+const a=window.NV_APPT;if(!a)return false;window.NV_APPT=null;nv._appt=a;
+const p=a.patientId&&app.patients.find(x=>x.patientId===a.patientId),set=(i,v)=>{const e=$(i);if(e&&v!==undefined&&v!==null)e.value=v};
+if(p){nv._patientDbId=p.id;set("#nv-name",p.name);set("#nv-age",p.age||"");set("#nv-ageunit",p.ageUnit||"Years");set("#nv-gender",p.gender||"Male");set("#nv-mobile",p.mobile||"");set("#nv-address",p.address||"")}
+else{set("#nv-name",a.name);set("#nv-age",a.age||"");set("#nv-ageunit",a.ageUnit||"Years");if(a.gender)set("#nv-gender",a.gender);set("#nv-mobile",a.mobile||"")}
+if(app.doctors.some(d=>d.id===a.doctorId)){set("#nv-doc",a.doctorId);const e=$("#nv-doc");if(e)e.dispatchEvent(new Event("change"))}
+toast("Appointment "+a.bookingId+" ka data bhar diya gaya — ab Visit save karein","info");return true}
+async function apptAfterVisit(a,v){
+await apptRefresh();const cur=app.appointments.find(x=>x.id===a.id)||a;if(cur.visitId)return;
+const mx=apptList().filter(x=>x.doctorId===cur.doctorId&&x.date===cur.date).reduce((m,x)=>Math.max(m,Number(x.queueNo)||0),0);
+await apptSet(cur,{visitId:v.id,token:v.token,patientId:v.patientId,status:cur.status==="Pending"?"Confirmed":cur.status,queue:cur.queue||"Waiting",queueNo:cur.queueNo||mx+1},"VISIT_CREATED",{token:v.token})}
 
 /* ============================================================
 EXPENSES
