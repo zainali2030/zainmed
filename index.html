@@ -4287,7 +4287,7 @@ ov.querySelector("#vb-printlab").onclick=()=>printLabSlip(v);
    payments store ke naye records: kind = payment | advance | advanceUse | refund | closing
 ============================================================ */
 /*TASK1-PURE-START*/
-const ZM_VERSION="1.3.0";
+const ZM_VERSION="1.3.1";
 const PAY_DIGITAL=/jazz|easypais|bank|card|raast|online/i;
 function payIsDigital(m){return PAY_DIGITAL.test(String(m||""))}
 function payKind(p){return p&&p.kind?p.kind:"payment"}
@@ -4307,18 +4307,18 @@ function payPlan(rows,ctx){
 const out=[],seen=new Set();let total=0,advTot=0;
 for(const r of rows){
 const amt=r2(r.amount);
-if(!(amt>0)){if(!String(r.amount||"").trim()&&!String(r.txn||"").trim())continue;return{ok:false,error:"Har payment ki amount 0 se zyada honi chahiye"}}
+if(!(amt>0)){if(!String(r.amount||"").trim()&&!String(r.txn||"").trim())continue;return{ok:false,error:"Each payment amount must be greater than 0"}}
 const adv=!!r.adv,method=adv?"Advance Adjustment":String(r.method||"").trim();
-if(!method)return{ok:false,error:"Payment method select karein"};
+if(!method)return{ok:false,error:"Select a payment method"};
 const txn=String(r.txn||"").trim();
-if(!adv&&payIsDigital(method)&&txn.length<4)return{ok:false,error:method+" ke liye Transaction ID zaroori hai"};
+if(!adv&&payIsDigital(method)&&txn.length<4)return{ok:false,error:method+" requires a Transaction ID"};
 if(txn&&!adv){const k=txnKey(txn);
-if(seen.has(k))return{ok:false,error:"Transaction ID "+txn+" is payment mein dobara likha hai"};
-if(ctx.txns&&ctx.txns.has(k))return{ok:false,error:"Transaction ID "+txn+" pehle se use ho chuka hai (duplicate)"};seen.add(k)}
+if(seen.has(k))return{ok:false,error:"Transaction ID "+txn+" is entered twice in this payment"};
+if(ctx.txns&&ctx.txns.has(k))return{ok:false,error:"Transaction ID "+txn+" has already been used (duplicate)"};seen.add(k)}
 total=r2(total+amt);if(adv)advTot=r2(advTot+amt);out.push({method:method,amount:amt,txn:adv?"":txn,adv:adv})}
-if(!out.length)return{ok:false,error:"Kam az kam ek payment ki amount likhein"};
-if(total>r2(ctx.due)+0.001)return{ok:false,error:"Total "+total+" bill ke baqaya ("+r2(ctx.due)+") se zyada hai"};
-if(advTot>r2(ctx.advBal)+0.001)return{ok:false,error:"Advance balance sirf "+r2(ctx.advBal)+" hai"};
+if(!out.length)return{ok:false,error:"Enter at least one payment amount"};
+if(total>r2(ctx.due)+0.001)return{ok:false,error:"Total "+total+" is more than the bill's remaining due ("+r2(ctx.due)+")"};
+if(advTot>r2(ctx.advBal)+0.001)return{ok:false,error:"Advance balance is only "+r2(ctx.advBal)+""};
 return{ok:true,rows:out,total:total}}
 /* ---- ledger: bill ke saath li gayi raqam + payments store ke tamam records ek jagah ---- */
 function payLedger(){
@@ -4373,11 +4373,11 @@ ov.querySelector("#rc-80").onclick=()=>{const sz=app.settings.printSize==="A4"?"
 ov.querySelector("#rc-a4").onclick=()=>printHTML(receiptHTML(recs,"A4"),"A4")}
 /* sabab (reason) poochne wala chhota dialog */
 function reasonModal(title,intro,okText,cb){
-const ov=openModal(title,(intro?'<p class="mb" style="font-size:13px">'+intro+"</p>":"")+'<div class="field"><label>Reason <span class="req">*</span></label><textarea class="inp" id="rs-text" rows="3" placeholder="Wajah likhein (zaroori)"></textarea></div>',
+const ov=openModal(title,(intro?'<p class="mb" style="font-size:13px">'+intro+"</p>":"")+'<div class="field"><label>Reason <span class="req">*</span></label><textarea class="inp" id="rs-text" rows="3" placeholder="Enter the reason (required)"></textarea></div>',
 '<button class="btn btn-neutral" data-close>Back</button><button class="btn btn-danger" id="rs-ok">'+okText+"</button>");
 ov.querySelector("[data-close]").onclick=()=>ov.remove();
 let busy=false;ov.querySelector("#rs-ok").onclick=async()=>{if(busy)return;const r=ov.querySelector("#rs-text").value.trim();
-if(r.length<3){toast("Reason likhna zaroori hai","error");return}busy=true;try{await cb(r,ov)}catch(e){toast(String(e&&e.message||e),"error")}finally{busy=false}}}
+if(r.length<3){toast("A reason is required","error");return}busy=true;try{await cb(r,ov)}catch(e){toast(String(e&&e.message||e),"error")}finally{busy=false}}}
 const payBy=()=>app.user.fullName||app.user.username||"Reception";
 async function savePay(rec){await qPut("payments",rec);upsertLocal("payments",rec)}
 async function saveVisit(v){await qPut("visits",v);upsertLocal("visits",v)}
@@ -4399,13 +4399,13 @@ const ov=openModal("Receive Payment — "+v.patientName,
 '<button class="btn btn-outline sm mb" id="pm-add" type="button">＋ SPLIT (another method)</button>'+
 '<div class="field"><label>Note</label><input class="inp" id="pm-note" placeholder="Optional" value="Balance payment"></div>'+
 '<div id="pm-sum" class="inp" style="font-weight:700"></div>'+
-'<p style="font-size:11px;color:var(--slate-500);margin-top:6px">JazzCash / Easypaisa / Bank / Card: abhi Transaction ID haath se likhi jati hai aur <b>“Unverified (manual)”</b> mark hoti hai. Automatic verification ke liye official merchant API chahiye.</p>',
+'<p style="font-size:11px;color:var(--slate-500);margin-top:6px">JazzCash / Easypaisa / Bank / Card: the Transaction ID is currently typed in by hand and marked <b>“Unverified (manual)”</b>. Automatic verification needs an official merchant API.</p>',
 '<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="pm-save">💵 RECEIVE PAYMENT</button>');
 ov.querySelector("[data-close]").onclick=()=>ov.remove();
 const read=()=>Array.from(ov.querySelectorAll(".pm-row")).map(r=>{const m=r.querySelector(".pm-m").value;return{method:m==="__ADV__"?"":m,adv:m==="__ADV__",amount:num(r.querySelector(".pm-a").value),txn:(m!=="__ADV__"&&payIsDigital(m))?r.querySelector(".pm-t").value:""}});
 const sync=()=>{ov.querySelectorAll(".pm-row").forEach(r=>{const m=r.querySelector(".pm-m").value;r.querySelector(".pm-tw").style.display=(m!=="__ADV__"&&payIsDigital(m))?"":"none"});
 const tot=r2(read().reduce((t,r)=>t+num(r.amount),0));
-ov.querySelector("#pm-sum").innerHTML="Total entering: "+C+" "+fmtMoney(tot)+" • Remaining after: <span style=\"color:"+(tot>v.due?"#be123c":"#047857")+"\">"+C+" "+fmtMoney(r2(v.due-tot))+"</span>"+(tot>v.due?" ⚠ baqaya se zyada":"")};
+ov.querySelector("#pm-sum").innerHTML="Total entering: "+C+" "+fmtMoney(tot)+" • Remaining after: <span style=\"color:"+(tot>v.due?"#be123c":"#047857")+"\">"+C+" "+fmtMoney(r2(v.due-tot))+"</span>"+(tot>v.due?" ⚠ more than the remaining due":"")};
 ov.addEventListener("input",sync);ov.addEventListener("change",sync);
 ov.querySelector("#pm-add").onclick=()=>{const d=document.createElement("div");d.innerHTML=rowHTML(false);const row=d.firstChild;ov.querySelector("#pm-rows").appendChild(row);row.querySelector(".pm-x").onclick=()=>{row.remove();sync()};sync()};
 sync();
@@ -4415,7 +4415,7 @@ if(busy)return;busy=true;btn.disabled=true;
 try{
 if(netOK()){try{await loadData()}catch(e){}}
 const cur=app.visits.find(x=>x.id===v.id)||v;
-if(cur.status==="Cancelled"){toast("Yeh bill cancel ho chuka hai","error");return}
+if(cur.status==="Cancelled"){toast("This bill has already been cancelled","error");return}
 const plan=payPlan(read().map(r=>({method:r.method,adv:r.adv,amount:r.amount,txn:r.txn})),{due:cur.due,advBal:advBalance(cur.patientId),txns:txnSet()});
 if(!plan.ok){toast(plan.error,"error");return}
 const receiptNo=await nextReceiptNo("RC"),gid=id("pg"),now=new Date().toISOString(),note=ov.querySelector("#pm-note").value.trim()||"Balance payment";
@@ -4426,20 +4426,20 @@ await saveVisit(applyDue(cur,-plan.total));
 await audit(app.user.username,"PAYMENT","visits",cur.id,"Received "+plan.total+" ("+recs.map(r=>r.method+(r.txnId?" #"+r.txnId:"")).join(", ")+") receipt "+receiptNo+" for "+cur.patientId);
 loadData().catch(()=>{});ov.remove();toast("Payment of "+C+" "+fmtMoney(plan.total)+" recorded • "+receiptNo);
 showReceiptModal(recs);if(app.route==="billing")pageBilling();else if(app.route==="payments")pageCashier();
-}catch(e){toast("Payment save nahi hui: "+String(e&&e.message||e),"error")}
+}catch(e){toast("Payment could not be saved: "+String(e&&e.message||e),"error")}
 finally{busy=false;btn.disabled=false}}}
 
 /* ---- REFUND (reason ke saath; alag record) ---- */
 function refundModal(v){
 const C=app.settings.currency,max=r2(visitPaid(v)-visitRefunded(v));
-if(max<=0){toast("Is bill par wapas karne ke liye koi raqam nahi","info");return}
+if(max<=0){toast("There is nothing to refund on this bill","info");return}
 const ov=openModal("Refund — "+v.patientName,
 '<div class="inp mb" style="background:var(--amber-bg);border-color:var(--amber-bd);color:#92400e;font-weight:700">Refundable (received − already refunded): '+C+" "+fmtMoney(max)+"</div>"+
 '<div class="grid g2"><div class="field"><label>Refund Amount <span class="req">*</span></label><input class="inp" id="rf-amt" inputmode="decimal" value="'+max+'"></div>'+
 '<div class="field"><label>Refund Method</label><select class="inp" id="rf-m">'+payMethodsList().map(m=>"<option>"+esc(m)+"</option>").join("")+"</select></div></div>"+
 '<div class="field"><label>Transaction ID (digital refund ho to)</label><input class="inp" id="rf-t"></div>'+
-'<div class="field"><label>Reason <span class="req">*</span></label><textarea class="inp" id="rf-r" rows="2" placeholder="Refund ki wajah"></textarea></div>'+
-(v.status!=="Cancelled"?'<label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="rf-c"> Bill ko bhi CANCEL kar dein</label>':""),
+'<div class="field"><label>Reason <span class="req">*</span></label><textarea class="inp" id="rf-r" rows="2" placeholder="Reason for refund"></textarea></div>'+
+(v.status!=="Cancelled"?'<label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="rf-c"> Also CANCEL the bill</label>':""),
 '<button class="btn btn-neutral" data-close>Back</button><button class="btn btn-danger" id="rf-ok">↩ SAVE REFUND</button>');
 ov.querySelector("[data-close]").onclick=()=>ov.remove();
 let busy=false;const btn=ov.querySelector("#rf-ok");
@@ -4447,10 +4447,10 @@ btn.onclick=async()=>{if(busy)return;busy=true;btn.disabled=true;
 try{
 const cur=app.visits.find(x=>x.id===v.id)||v,lim=r2(visitPaid(cur)-visitRefunded(cur));
 const amt=r2(num(ov.querySelector("#rf-amt").value)),reason=ov.querySelector("#rf-r").value.trim(),m=ov.querySelector("#rf-m").value,t=ov.querySelector("#rf-t").value.trim();
-if(!(amt>0)){toast("Refund amount likhein","error");return}
-if(amt>lim+0.001){toast("Refund "+lim+" se zyada nahi ho sakta","error");return}
-if(reason.length<3){toast("Refund ki reason likhna zaroori hai","error");return}
-if(t&&txnSet().has(txnKey(t))){toast("Yeh Transaction ID pehle se use ho chuki hai","error");return}
+if(!(amt>0)){toast("Enter the refund amount","error");return}
+if(amt>lim+0.001){toast("Refund "+lim+" cannot be exceeded","error");return}
+if(reason.length<3){toast("A refund reason is required","error");return}
+if(t&&txnSet().has(txnKey(t))){toast("This Transaction ID has already been used","error");return}
 const no=await nextReceiptNo("RF"),rec={id:id("pay"),kind:"refund",visitId:cur.id,patientId:cur.patientId,patientName:cur.patientName,amount:amt,method:m,txnId:t,receiptNo:no,reason:reason,status:"Active",date:today(),time:timeNow(),note:"Refund",createdBy:payBy(),createdAt:new Date().toISOString(),history:[]};
 await savePay(rec);
 const cancel=ov.querySelector("#rf-c")&&ov.querySelector("#rf-c").checked;
@@ -4458,7 +4458,7 @@ if(cancel)await saveVisit(Object.assign({},cur,{status:"Cancelled",updatedAt:new
 await audit(app.user.username,"REFUND","payments",rec.id,"Refund "+amt+" for "+cur.patientId+" ("+reason+")"+(cancel?" • bill cancelled":""));
 loadData().catch(()=>{});ov.remove();toast("Refund "+C+" "+fmtMoney(amt)+" recorded • "+no);showReceiptModal([rec]);
 if(app.route==="billing")pageBilling();else if(app.route==="payments")pageCashier();
-}catch(e){toast("Refund save nahi hua: "+String(e&&e.message||e),"error")}finally{busy=false;btn.disabled=false}}}
+}catch(e){toast("Refund could not be saved: "+String(e&&e.message||e),"error")}finally{busy=false;btn.disabled=false}}}
 
 /* ---- EDIT / CANCEL / VERIFY ek payment ---- */
 function editPayModal(p){
@@ -4468,43 +4468,43 @@ const ov=openModal("Edit Payment — "+(p.receiptNo||p.id),
 '<div class="field"><label>Method</label><select class="inp" id="ep-m">'+payMethodsList().map(m=>"<option"+(m===p.method?" selected":"")+">"+esc(m)+"</option>").join("")+"</select></div></div>"+
 '<div class="field"><label>Transaction ID</label><input class="inp" id="ep-t" value="'+esc(p.txnId||"")+'"></div>'+
 '<div class="field"><label>Note</label><input class="inp" id="ep-n" value="'+esc(p.note||"")+'"></div>'+
-'<div class="field"><label>Edit ki wajah <span class="req">*</span></label><textarea class="inp" id="ep-r" rows="2"></textarea></div>',
+'<div class="field"><label>Reason for edit <span class="req">*</span></label><textarea class="inp" id="ep-r" rows="2"></textarea></div>',
 '<button class="btn btn-neutral" data-close>Back</button><button class="btn btn-primary" id="ep-ok">💾 SAVE EDIT</button>');
 ov.querySelector("[data-close]").onclick=()=>ov.remove();
 let busy=false;const btn=ov.querySelector("#ep-ok");
 btn.onclick=async()=>{if(busy)return;busy=true;btn.disabled=true;
 try{
-const cur=app.payments.find(x=>x.id===p.id)||p;if(!payActive(cur)){toast("Cancelled payment edit nahi ho sakti","error");return}
+const cur=app.payments.find(x=>x.id===p.id)||p;if(!payActive(cur)){toast("A cancelled payment cannot be edited","error");return}
 const amt=r2(num(ov.querySelector("#ep-a").value)),m=ov.querySelector("#ep-m").value,t=ov.querySelector("#ep-t").value.trim(),n=ov.querySelector("#ep-n").value.trim(),reason=ov.querySelector("#ep-r").value.trim();
-if(!(amt>0)){toast("Amount 0 se zyada likhein","error");return}
-if(reason.length<3){toast("Edit ki wajah likhna zaroori hai","error");return}
-if(payIsDigital(m)&&t.length<4){toast(m+" ke liye Transaction ID zaroori hai","error");return}
-if(t&&txnSet(cur.id).has(txnKey(t))){toast("Yeh Transaction ID pehle se use ho chuki hai","error");return}
+if(!(amt>0)){toast("Amount must be greater than 0","error");return}
+if(reason.length<3){toast("An edit reason is required","error");return}
+if(payIsDigital(m)&&t.length<4){toast(m+" requires a Transaction ID","error");return}
+if(t&&txnSet(cur.id).has(txnKey(t))){toast("This Transaction ID has already been used","error");return}
 const k=payKind(cur),old=Number(cur.amount)||0;let vNew=null;
-if(k==="payment"&&v){const fresh=app.visits.find(x=>x.id===v.id)||v;if(amt-old>fresh.due+0.001){toast("Amount bill ke baqaya se zyada ho jati hai","error");return}vNew=applyDue(fresh,old-amt)}
-if(k==="advance"&&advBalance(cur.patientId)-old+amt<-0.001){toast("Advance pehle hi istemal ho chuka hai, itni kam nahi ho sakti","error");return}
+if(k==="payment"&&v){const fresh=app.visits.find(x=>x.id===v.id)||v;if(amt-old>fresh.due+0.001){toast("The amount would exceed the bill's remaining due","error");return}vNew=applyDue(fresh,old-amt)}
+if(k==="advance"&&advBalance(cur.patientId)-old+amt<-0.001){toast("The advance has already been used, so it cannot be reduced this much","error");return}
 const upd=Object.assign({},cur,{amount:amt,method:m,txnId:t,note:n,verified:(m===cur.method&&t===(cur.txnId||"")&&amt===old)?cur.verified:false,updatedAt:new Date().toISOString()});
 upd.history=(cur.history||[]).concat([{at:new Date().toISOString(),by:payBy(),action:"EDIT",reason:reason,before:{amount:old,method:cur.method,txnId:cur.txnId||"",note:cur.note||""},after:{amount:amt,method:m,txnId:t,note:n}}]);
 await savePay(upd);if(vNew)await saveVisit(vNew);
 await audit(app.user.username,"PAYMENT_EDIT","payments",cur.id,"Amount "+old+" → "+amt+", method "+cur.method+" → "+m+" ("+reason+")");
-loadData().catch(()=>{});ov.remove();toast("Payment update ho gayi (history save)");refreshPayViews();
+loadData().catch(()=>{});ov.remove();toast("Payment updated (history saved)");refreshPayViews();
 }catch(e){toast(String(e&&e.message||e),"error")}finally{busy=false;btn.disabled=false}}}
 function cancelPayModal(p){
-reasonModal("Cancel Payment — "+(p.receiptNo||p.id),"Payment cancel hogi, record history mein rahega aur bill ka baqaya wapas barh jayega.","CANCEL PAYMENT",async(reason,ov)=>{
-const cur=app.payments.find(x=>x.id===p.id)||p;if(!payActive(cur)){toast("Pehle se cancel hai","error");return}
+reasonModal("Cancel Payment — "+(p.receiptNo||p.id),"The payment will be cancelled, the record stays in history and the bill's remaining due goes back up.","CANCEL PAYMENT",async(reason,ov)=>{
+const cur=app.payments.find(x=>x.id===p.id)||p;if(!payActive(cur)){toast("Already cancelled","error");return}
 const k=payKind(cur),amt=Number(cur.amount)||0;
-if(k==="advance"&&advBalance(cur.patientId)-amt<-0.001){toast("Advance ka kuch hissa bill par lag chuka hai, pehle woh adjustment cancel karein","error");return}
+if(k==="advance"&&advBalance(cur.patientId)-amt<-0.001){toast("Part of this advance has already been applied to a bill; cancel that adjustment first","error");return}
 const upd=Object.assign({},cur,{status:"Cancelled",cancelReason:reason,cancelledBy:payBy(),cancelledAt:new Date().toISOString()});
 upd.history=(cur.history||[]).concat([{at:new Date().toISOString(),by:payBy(),action:"CANCEL",reason:reason}]);
 await savePay(upd);
 if((k==="payment"||k==="advanceUse")&&cur.visitId){const v=app.visits.find(x=>x.id===cur.visitId);if(v)await saveVisit(applyDue(v,amt))}
 await audit(app.user.username,"PAYMENT_CANCEL","payments",cur.id,"Cancelled "+amt+" "+(cur.receiptNo||"")+" ("+reason+")");
-loadData().catch(()=>{});ov.remove();toast("Payment cancel ho gayi","info");refreshPayViews()})}
+loadData().catch(()=>{});ov.remove();toast("Payment cancelled","info");refreshPayViews()})}
 async function verifyPay(p){
-if(!await confirmBox({title:"Mark Verified",message:"Kya aap ne is Transaction ID ("+(p.txnId||"-")+") ko apne JazzCash/Easypaisa/Bank statement se khud check kar liya hai? Yeh MANUAL verification hai, provider API se nahi.",confirmText:"HAAN, VERIFIED"}))return;
+if(!await confirmBox({title:"Mark Verified",message:"Have you checked this Transaction ID ("+(p.txnId||"-")+") yourself against your JazzCash/Easypaisa/Bank statement? This is MANUAL verification, not through the provider API.",confirmText:"YES, VERIFIED"}))return;
 const upd=Object.assign({},p,{verified:true,verifiedBy:payBy(),verifiedAt:new Date().toISOString()});
 upd.history=(p.history||[]).concat([{at:new Date().toISOString(),by:payBy(),action:"VERIFY_MANUAL"}]);
-await savePay(upd);await audit(app.user.username,"PAYMENT_VERIFY","payments",p.id,"Manual verify "+(p.txnId||""));loadData().catch(()=>{});toast("Manually verified mark ho gayi");refreshPayViews()}
+await savePay(upd);await audit(app.user.username,"PAYMENT_VERIFY","payments",p.id,"Manual verify "+(p.txnId||""));loadData().catch(()=>{});toast("Marked as manually verified");refreshPayViews()}
 function refreshPayViews(){if(app.route==="billing")pageBilling();else if(app.route==="payments")pageCashier()}
 
 /* ---- patient ki payment history ---- */
@@ -4516,7 +4516,7 @@ const stat=(l,v)=>'<div class="mini-stat"><div class="lbl">'+l+'</div><div class
 const ov=openModal("Payment History — "+pname,
 '<div class="grid g4 mb">'+stat("Total Billed",billed)+stat("Paid",paid)+stat("Refunded",ref)+stat("Due",due)+"</div>"+(adv>0?'<div class="inp mb" style="font-weight:700">Advance balance: '+C+" "+fmtMoney(adv)+"</div>":"")+
 '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Receipt</th><th>Type</th><th>Method</th><th>Txn ID</th><th>Amount</th><th>Status</th></tr></thead><tbody>'+
-(rows.length?rows.map(r=>"<tr><td>"+fmtDate(r.date)+'<div style="font-size:11px;color:var(--slate-500)">'+fmtTime(r.time)+"</div></td><td>"+esc(r.receipt||"-")+"</td><td>"+esc(KIND_LABEL[r.kind]||r.kind)+"</td><td>"+esc(r.method)+"</td><td>"+esc(r.txn||"-")+'</td><td style="font-weight:700;'+(r.kind==="refund"?"color:#be123c":"")+'">'+(r.kind==="refund"?"-":"")+fmtMoney(r.amount)+"</td><td>"+esc(r.status)+"</td></tr>").join(""):'<tr class="empty-row"><td colspan="7">Koi payment record nahi</td></tr>')+"</tbody></table></div>",
+(rows.length?rows.map(r=>"<tr><td>"+fmtDate(r.date)+'<div style="font-size:11px;color:var(--slate-500)">'+fmtTime(r.time)+"</div></td><td>"+esc(r.receipt||"-")+"</td><td>"+esc(KIND_LABEL[r.kind]||r.kind)+"</td><td>"+esc(r.method)+"</td><td>"+esc(r.txn||"-")+'</td><td style="font-weight:700;'+(r.kind==="refund"?"color:#be123c":"")+'">'+(r.kind==="refund"?"-":"")+fmtMoney(r.amount)+"</td><td>"+esc(r.status)+"</td></tr>").join(""):'<tr class="empty-row"><td colspan="7">No payment records</td></tr>')+"</tbody></table></div>",
 '<button class="btn btn-neutral" data-close>Close</button>',true);
 ov.querySelector("[data-close]").onclick=()=>ov.remove()}
 const KIND_LABEL={payment:"Payment",advance:"Advance",advanceUse:"Advance Adjusted",refund:"Refund"};
@@ -4539,24 +4539,24 @@ const mm=ov.querySelector("#ad-m");mm.onchange=()=>{ov.querySelector("#ad-tw").s
 let busy=false;const btn=ov.querySelector("#ad-ok");
 btn.onclick=async()=>{if(busy)return;busy=true;btn.disabled=true;
 try{
-const pid=sel.value,pt=app.patients.find(p=>p.patientId===pid);if(!pt){toast("Patient select karein","error");return}
+const pid=sel.value,pt=app.patients.find(p=>p.patientId===pid);if(!pt){toast("Select a patient","error");return}
 const amt=r2(num(ov.querySelector("#ad-a").value)),m=mm.value,t=ov.querySelector("#ad-t").value.trim();
-if(!(amt>0)){toast("Amount likhein","error");return}
-if(payIsDigital(m)&&t.length<4){toast(m+" ke liye Transaction ID zaroori hai","error");return}
-if(t&&txnSet().has(txnKey(t))){toast("Yeh Transaction ID pehle se use ho chuki hai","error");return}
+if(!(amt>0)){toast("Enter the amount","error");return}
+if(payIsDigital(m)&&t.length<4){toast(m+" requires a Transaction ID","error");return}
+if(t&&txnSet().has(txnKey(t))){toast("This Transaction ID has already been used","error");return}
 const no=await nextReceiptNo("RC"),rec={id:id("pay"),kind:"advance",visitId:"",patientId:pid,patientName:pt.name,amount:amt,method:m,txnId:t,receiptNo:no,status:"Active",verified:false,date:today(),time:timeNow(),note:ov.querySelector("#ad-n").value.trim()||"Advance",createdBy:payBy(),createdAt:new Date().toISOString(),history:[]};
 await savePay(rec);await audit(app.user.username,"ADVANCE","payments",rec.id,"Advance "+amt+" from "+pid+" receipt "+no);
 loadData().catch(()=>{});ov.remove();toast("Advance "+C+" "+fmtMoney(amt)+" saved • "+no);showReceiptModal([rec]);refreshPayViews()
 }catch(e){toast(String(e&&e.message||e),"error")}finally{busy=false;btn.disabled=false}}}
 function advRefundModal(pid,pname){
-const C=app.settings.currency,bal=advBalance(pid);if(bal<=0){toast("Advance balance nahi hai","info");return}
+const C=app.settings.currency,bal=advBalance(pid);if(bal<=0){toast("There is no advance balance","info");return}
 const ov=openModal("Refund Advance — "+pname,'<div class="inp mb" style="font-weight:700">Balance: '+C+" "+fmtMoney(bal)+'</div><div class="field"><label>Amount</label><input class="inp" id="ar-a" value="'+bal+'" inputmode="decimal"></div><div class="field"><label>Reason <span class="req">*</span></label><textarea class="inp" id="ar-r" rows="2"></textarea></div>',
 '<button class="btn btn-neutral" data-close>Back</button><button class="btn btn-danger" id="ar-ok">↩ REFUND</button>');
 ov.querySelector("[data-close]").onclick=()=>ov.remove();let busy=false;
 ov.querySelector("#ar-ok").onclick=async()=>{if(busy)return;busy=true;try{
 const amt=r2(num(ov.querySelector("#ar-a").value)),reason=ov.querySelector("#ar-r").value.trim(),b2=advBalance(pid);
-if(!(amt>0)||amt>b2+0.001){toast("Amount 0 se zyada aur balance ("+b2+") se kam ho","error");return}
-if(reason.length<3){toast("Reason likhna zaroori hai","error");return}
+if(!(amt>0)||amt>b2+0.001){toast("Amount must be above 0 and within the balance ("+b2+")","error");return}
+if(reason.length<3){toast("A reason is required","error");return}
 const no=await nextReceiptNo("RF"),rec={id:id("pay"),kind:"refund",advance:true,visitId:"",patientId:pid,patientName:pname,amount:amt,method:"Cash",txnId:"",receiptNo:no,reason:reason,status:"Active",date:today(),time:timeNow(),note:"Advance refund",createdBy:payBy(),createdAt:new Date().toISOString(),history:[]};
 await savePay(rec);await audit(app.user.username,"REFUND","payments",rec.id,"Advance refund "+amt+" to "+pid+" ("+reason+")");
 loadData().catch(()=>{});ov.remove();toast("Advance refund saved • "+no);showReceiptModal([rec]);refreshPayViews()
@@ -4588,7 +4588,7 @@ const bindFilters=(redraw)=>{const set=(id,k)=>{const e=$(id);if(e)e.onchange=ev
 const badge=r=>{const t=r.status==="Active"?"green":(r.status==="Cancelled"?"slate":"amber");return '<span class="badge '+t+'">'+esc(r.status)+"</span>"+(r.src==="pay"&&payIsDigital(r.method)&&r.kind!=="advanceUse"?(r.verified?'<div style="font-size:10px;color:#047857">✔ manually verified</div>':'<div style="font-size:10px;color:#b45309">unverified (manual)</div>'):"")};
 let drawRows=()=>{};
 if(PAYST.tab==="ledger"){
-body.innerHTML='<div class="card"><div class="card-h"><div><h2>Payment Ledger</h2><div class="sub">Bill ke saath li gayi raqam, baad ki payments, advance aur refund</div></div><div class="flex g8"><button class="btn btn-outline sm" id="pl-csv">⬇ CSV</button><button class="btn btn-dark sm" id="pl-print">🖨 PRINT / PDF</button></div></div><div class="card-b">'+filterBar()+'<div class="grid g4 mb" id="pl-stats"></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Receipt</th><th>Patient</th><th>Type</th><th>Method / Txn</th><th>Amount</th><th>Cashier</th><th>Status</th><th>Actions</th></tr></thead><tbody id="pl-rows"></tbody></table></div></div></div>';
+body.innerHTML='<div class="card"><div class="card-h"><div><h2>Payment Ledger</h2><div class="sub">Amounts taken with the bill, later payments, advances and refunds</div></div><div class="flex g8"><button class="btn btn-outline sm" id="pl-csv">⬇ CSV</button><button class="btn btn-dark sm" id="pl-print">🖨 PRINT / PDF</button></div></div><div class="card-b">'+filterBar()+'<div class="grid g4 mb" id="pl-stats"></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Receipt</th><th>Patient</th><th>Type</th><th>Method / Txn</th><th>Amount</th><th>Cashier</th><th>Status</th><th>Actions</th></tr></thead><tbody id="pl-rows"></tbody></table></div></div></div>';
 drawRows=()=>{const list=filtered(),T=payTotals(list);
 $("#pl-stats").innerHTML=stat("Received",T.cin,"var(--green-bg)","var(--green-bd)","#065f46")+stat("Refunded",T.out,"var(--red-bg)","var(--red-bd)","#9f1239")+stat("Net Cash",T.net,"var(--blue-50)","var(--blue-200)","#1e3a8a")+'<div class="mini-stat"><div class="lbl">Entries</div><div class="val">'+list.length+"</div></div>";
 $("#pl-rows").innerHTML=list.length?list.map(r=>{const p=r.p,act=[];
@@ -4599,7 +4599,7 @@ if(r.status!=="Cancelled"&&payIsDigital(r.method)&&!r.verified&&r.kind!=="advanc
 if(r.status!=="Cancelled"&&canDel)act.push('<button class="btn btn-warn sm" data-pcan="'+r.id+'">✕</button>')}
 else act.push('<span style="font-size:11px;color:var(--slate-500)">Billing se</span>');
 return "<tr><td style=\"white-space:nowrap\">"+fmtDate(r.date)+'<div style="font-size:11px;color:var(--slate-500)">'+fmtTime(r.time)+"</div></td><td>"+esc(r.receipt||"-")+"</td><td><b>"+esc(r.pname||"")+'</b><div class="mr">'+esc(padMr(r.pid||""))+(r.token?" • T"+esc(String(r.token)):"")+"</div></td><td>"+esc(KIND_LABEL[r.kind]||r.kind)+"</td><td>"+esc(r.method)+(r.txn?'<div style="font-size:11px;color:var(--slate-500)">'+esc(r.txn)+"</div>":"")+"</td>"+
-'<td style="font-weight:700;white-space:nowrap;'+(r.kind==="refund"?"color:#be123c":"")+'">'+(r.kind==="refund"?"-":"")+C+" "+fmtMoney(r.amount)+(r.kind==="advanceUse"?'<div style="font-size:10px;font-weight:400">(cash nahi)</div>':"")+"</td><td>"+esc(r.cashier)+"</td><td>"+badge(r)+(r.note&&r.kind==="refund"?'<div style="font-size:10px">'+esc(r.note)+"</div>":"")+'</td><td><div class="flex g8 fw">'+act.join("")+"</div></td></tr>"}).join(""):'<tr class="empty-row"><td colspan="9">Koi record nahi</td></tr>';
+'<td style="font-weight:700;white-space:nowrap;'+(r.kind==="refund"?"color:#be123c":"")+'">'+(r.kind==="refund"?"-":"")+C+" "+fmtMoney(r.amount)+(r.kind==="advanceUse"?'<div style="font-size:10px;font-weight:400">(not cash)</div>':"")+"</td><td>"+esc(r.cashier)+"</td><td>"+badge(r)+(r.note&&r.kind==="refund"?'<div style="font-size:10px">'+esc(r.note)+"</div>":"")+'</td><td><div class="flex g8 fw">'+act.join("")+"</div></td></tr>"}).join(""):'<tr class="empty-row"><td colspan="9">No records</td></tr>';
 $$("[data-prc]").forEach(b=>b.onclick=()=>{const p=app.payments.find(x=>x.id===b.dataset.prc);const grp=p.groupId?app.payments.filter(x=>x.groupId===p.groupId&&payActive(x)):[p];showReceiptModal(grp.length?grp:[p])});
 $$("[data-pedit]").forEach(b=>b.onclick=()=>editPayModal(app.payments.find(x=>x.id===b.dataset.pedit)));
 $$("[data-pcan]").forEach(b=>b.onclick=()=>cancelPayModal(app.payments.find(x=>x.id===b.dataset.pcan)));
@@ -4610,9 +4610,9 @@ $("#pl-print").onclick=()=>{const list=filtered(),T=payTotals(list);printReport(
 rows:list.map(r=>[fmtDate(r.date),r.receipt||"-",r.pname,KIND_LABEL[r.kind]||r.kind,r.method,r.txn||"-",(r.kind==="refund"?"-":"")+fmtMoney(r.amount),r.cashier,r.status]),summary:[["Received",C+" "+fmtMoney(T.cin)],["Refunded",C+" "+fmtMoney(T.out)],["Net Cash",C+" "+fmtMoney(T.net)]]})};
 }
 else if(PAYST.tab==="reports"){
-body.innerHTML='<div class="card"><div class="card-h"><div><h2>Payment Reports</h2><div class="sub">Method-wise, cashier-wise, due recovery, refunds aur cancelled records</div></div><div class="flex g8"><button class="btn btn-dark sm" id="pr-print">🖨 PRINT / PDF</button></div></div><div class="card-b">'+filterBar()+'<div id="pr-out"></div></div></div>';
+body.innerHTML='<div class="card"><div class="card-h"><div><h2>Payment Reports</h2><div class="sub">Method-wise, cashier-wise, due recovery, refunds and cancelled records</div></div><div class="flex g8"><button class="btn btn-dark sm" id="pr-print">🖨 PRINT / PDF</button></div></div><div class="card-b">'+filterBar()+'<div id="pr-out"></div></div></div>';
 const build=()=>{const list=filtered(),T=payTotals(list);
-const tbl=(h,rows)=>'<div class="tbl-wrap mb"><table class="tbl"><thead><tr>'+h.map(x=>"<th>"+x+"</th>").join("")+"</tr></thead><tbody>"+(rows.length?rows.map(r=>"<tr>"+r.map(c=>"<td>"+c+"</td>").join("")+"</tr>").join(""):'<tr class="empty-row"><td colspan="'+h.length+'">Koi record nahi</td></tr>')+"</tbody></table></div>";
+const tbl=(h,rows)=>'<div class="tbl-wrap mb"><table class="tbl"><thead><tr>'+h.map(x=>"<th>"+x+"</th>").join("")+"</tr></thead><tbody>"+(rows.length?rows.map(r=>"<tr>"+r.map(c=>"<td>"+c+"</td>").join("")+"</tr>").join(""):'<tr class="empty-row"><td colspan="'+h.length+'">No records</td></tr>')+"</tbody></table></div>";
 const sec=t=>'<h3 style="font-size:13px;margin:10px 0 6px">'+t+"</h3>";
 const byM=Object.keys(T.byMethod).sort().map(k=>{const e=T.byMethod[k];return[esc(k),e.n,fmtMoney(e.in),fmtMoney(e.out),"<b>"+fmtMoney(r2(e.in-e.out))+"</b>"]});
 const byC=Object.keys(T.byCashier).sort().map(k=>{const e=T.byCashier[k];return[esc(k),e.n,fmtMoney(e.in),fmtMoney(e.out),"<b>"+fmtMoney(r2(e.in-e.out))+"</b>"]});
@@ -4621,8 +4621,8 @@ const refs=list.filter(r=>r.kind==="refund").map(r=>[fmtDate(r.date),esc(r.recei
 const canc=list.filter(r=>r.status==="Cancelled"||r.status==="Bill Cancelled").map(r=>[fmtDate(r.date),esc(r.pname),esc(KIND_LABEL[r.kind]||r.kind),fmtMoney(r.amount),esc(r.status),esc((r.p&&r.p.cancelReason)||"")]);
 const pend=app.visits.filter(v=>v.status==="Cancelled"&&inRange(v.date,PAYST.from,PAYST.to)&&visitPaid(v)-visitRefunded(v)>0.001).map(v=>[fmtDate(v.date),esc(v.patientName),esc(String(v.token)),fmtMoney(r2(visitPaid(v)-visitRefunded(v)))]);
 const html=sec("Payment method-wise")+tbl(["Method","Entries","Received","Refunded","Net"],byM)+sec("Cashier-wise collection")+tbl(["Cashier","Entries","Received","Refunded","Net"],byC)+
-sec("Due recovery (baad mein li gayi payments)")+tbl(["Date","Patient","MR","Method","Amount","Cashier"],recov)+sec("Refunds")+tbl(["Date","Receipt","Patient","Method","Amount","Reason","Status"],refs)+
-sec("Cancelled bills / payments")+tbl(["Date","Patient","Type","Amount","Status","Reason"],canc)+sec("⚠ Cancelled bills — refund baqi")+tbl(["Date","Patient","Token","Refund baqi"],pend);
+sec("Due recovery (payments received later)")+tbl(["Date","Patient","MR","Method","Amount","Cashier"],recov)+sec("Refunds")+tbl(["Date","Receipt","Patient","Method","Amount","Reason","Status"],refs)+
+sec("Cancelled bills / payments")+tbl(["Date","Patient","Type","Amount","Status","Reason"],canc)+sec("⚠ Cancelled bills — refund pending")+tbl(["Date","Patient","Token","Refund pending"],pend);
 $("#pr-out").innerHTML='<div class="grid g4 mb">'+stat("Received",T.cin,"var(--green-bg)","var(--green-bd)","#065f46")+stat("Refunded",T.out,"var(--red-bg)","var(--red-bd)","#9f1239")+stat("Net",T.net,"var(--blue-50)","var(--blue-200)","#1e3a8a")+"</div>"+html;
 return{T,byM,byC,refs}};
 let last=build();
@@ -4633,7 +4633,7 @@ rows:last.byM.map(r=>["Method: "+r[0],r[1],r[2],r[3],r[4].replace(/<[^>]+>/g,"")
 }
 else if(PAYST.tab==="closing"){
 const L=payLedger(),cashiers=Array.from(new Set(L.filter(r=>r.date===PAYST.cDate).map(r=>r.cashier).concat([payBy()]).filter(Boolean)));
-body.innerHTML='<div class="card mb"><div class="card-h"><div><h2>Cashier Daily Closing</h2><div class="sub">Din ke end par cash gin kar closing save karein</div></div></div><div class="card-b"><div class="grid g4 mb"><div class="field"><label>Date</label><input class="inp" type="date" id="cl-d" value="'+PAYST.cDate+'"></div><div class="field"><label>Cashier</label><select class="inp" id="cl-c">'+cashiers.map(c=>"<option"+(c===PAYST.cCashier?" selected":"")+">"+esc(c)+"</option>").join("")+'</select></div></div><div id="cl-out"></div></div></div><div class="card"><div class="card-h"><h2>Closing History</h2></div><div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Cashier</th><th>Expected Cash</th><th>Counted</th><th>Difference</th><th>Note</th></tr></thead><tbody id="cl-hist"></tbody></table></div></div></div>';
+body.innerHTML='<div class="card mb"><div class="card-h"><div><h2>Cashier Daily Closing</h2><div class="sub">Count the cash at the end of the day and save the closing</div></div></div><div class="card-b"><div class="grid g4 mb"><div class="field"><label>Date</label><input class="inp" type="date" id="cl-d" value="'+PAYST.cDate+'"></div><div class="field"><label>Cashier</label><select class="inp" id="cl-c">'+cashiers.map(c=>"<option"+(c===PAYST.cCashier?" selected":"")+">"+esc(c)+"</option>").join("")+'</select></div></div><div id="cl-out"></div></div></div><div class="card"><div class="card-h"><h2>Closing History</h2></div><div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Cashier</th><th>Expected Cash</th><th>Counted</th><th>Difference</th><th>Note</th></tr></thead><tbody id="cl-hist"></tbody></table></div></div></div>';
 $("#cl-d").onchange=e=>{PAYST.cDate=e.target.value;pageCashier()};$("#cl-c").onchange=e=>{PAYST.cCashier=e.target.value;pageCashier()};
 const rowsDay=L.filter(r=>r.date===PAYST.cDate),mine=rowsDay.filter(r=>r.cashier===PAYST.cCashier),T=payTotals(mine),TA=payTotals(rowsDay);
 const isCash=m=>/^cash$/i.test(String(m||"").trim());
@@ -4646,26 +4646,26 @@ const cancelledIn=rowsDay.filter(r=>r.status==="Bill Cancelled"&&(r.kind==="paym
 const cancelledRef=rowsDay.filter(r=>r.kind==="refund"&&r.status!=="Cancelled"&&r.visitId&&vmap.get(r.visitId)&&vmap.get(r.visitId).status==="Cancelled").reduce((t,r)=>t+r.amount,0);
 const explained=r2(cancelledIn-cancelledRef),resid=r2(TA.net-P.received-explained);
 $("#cl-out").innerHTML='<div class="grid g4 mb">'+stat("Total Received",T.cin,"var(--green-bg)","var(--green-bd)","#065f46")+stat("Refunds",T.out,"var(--red-bg)","var(--red-bd)","#9f1239")+stat("Expected CASH in hand",expected,"var(--blue-50)","var(--blue-200)","#1e3a8a")+"</div>"+
-'<div class="tbl-wrap mb"><table class="tbl"><thead><tr><th>Method</th><th>Received</th><th>Refunded</th><th>Net</th></tr></thead><tbody>'+(Object.keys(T.byMethod).length?Object.keys(T.byMethod).sort().map(k=>"<tr><td>"+esc(k)+"</td><td>"+fmtMoney(T.byMethod[k].in)+"</td><td>"+fmtMoney(T.byMethod[k].out)+"</td><td><b>"+fmtMoney(r2(T.byMethod[k].in-T.byMethod[k].out))+"</b></td></tr>").join(""):'<tr class="empty-row"><td colspan="4">Is cashier ki is din koi entry nahi</td></tr>')+"</tbody></table></div>"+
-(exist?'<div class="inp mb" style="background:var(--amber-bg);border-color:var(--amber-bd);color:#92400e;font-weight:700">🔒 Is cashier ki is din ki closing ho chuki hai (counted '+C+" "+fmtMoney(exist.countedCash)+", difference "+C+" "+fmtMoney(exist.diff)+"). Dobara closing nahi ho sakti.</div>":
-'<div class="grid g2"><div class="field"><label>Counted CASH (asal gina hua) <span class="req">*</span></label><input class="inp" id="cl-cnt" inputmode="decimal" placeholder="0"></div><div class="field"><label>Note</label><input class="inp" id="cl-n" placeholder="Optional"></div></div><button class="btn btn-success" id="cl-save">🔒 SAVE DAILY CLOSING</button>')+
-'<div class="inp mt" style="margin-top:12px;font-size:13px"><b>Reconciliation ('+fmtDate(PAYST.cDate)+', tamam cashiers):</b> Ledger net cash '+C+" "+fmtMoney(TA.net)+" • Reports/Dashboard received "+C+" "+fmtMoney(P.received)+" • Cancelled bills ka farq "+C+" "+fmtMoney(explained)+" → "+(Math.abs(resid)<0.5?'<b style="color:#047857">✔ Matched</b>':'<b style="color:#be123c">⚠ Unexplained difference '+C+" "+fmtMoney(resid)+"</b> (bills ya payments check karein)")+"</div>";
+'<div class="tbl-wrap mb"><table class="tbl"><thead><tr><th>Method</th><th>Received</th><th>Refunded</th><th>Net</th></tr></thead><tbody>'+(Object.keys(T.byMethod).length?Object.keys(T.byMethod).sort().map(k=>"<tr><td>"+esc(k)+"</td><td>"+fmtMoney(T.byMethod[k].in)+"</td><td>"+fmtMoney(T.byMethod[k].out)+"</td><td><b>"+fmtMoney(r2(T.byMethod[k].in-T.byMethod[k].out))+"</b></td></tr>").join(""):'<tr class="empty-row"><td colspan="4">No entries for this cashier on this day</td></tr>')+"</tbody></table></div>"+
+(exist?'<div class="inp mb" style="background:var(--amber-bg);border-color:var(--amber-bd);color:#92400e;font-weight:700">🔒 Closing for this cashier and day is already done (counted '+C+" "+fmtMoney(exist.countedCash)+", difference "+C+" "+fmtMoney(exist.diff)+"). It cannot be closed again.</div>":
+'<div class="grid g2"><div class="field"><label>Counted CASH (actual amount counted) <span class="req">*</span></label><input class="inp" id="cl-cnt" inputmode="decimal" placeholder="0"></div><div class="field"><label>Note</label><input class="inp" id="cl-n" placeholder="Optional"></div></div><button class="btn btn-success" id="cl-save">🔒 SAVE DAILY CLOSING</button>')+
+'<div class="inp mt" style="margin-top:12px;font-size:13px"><b>Reconciliation ('+fmtDate(PAYST.cDate)+', all cashiers):</b> Ledger net cash '+C+" "+fmtMoney(TA.net)+" • Reports/Dashboard received "+C+" "+fmtMoney(P.received)+" • Difference from cancelled bills "+C+" "+fmtMoney(explained)+" → "+(Math.abs(resid)<0.5?'<b style="color:#047857">✔ Matched</b>':'<b style="color:#be123c">⚠ Unexplained difference '+C+" "+fmtMoney(resid)+"</b> (please check the bills or payments)")+"</div>";
 const sv=$("#cl-save");if(sv)sv.onclick=async()=>{
-if(sv.disabled)return;const cnt=$("#cl-cnt").value;if(!String(cnt).trim()||num(cnt)<0){toast("Counted cash likhein","error");return}
+if(sv.disabled)return;const cnt=$("#cl-cnt").value;if(!String(cnt).trim()||num(cnt)<0){toast("Enter the counted cash","error");return}
 sv.disabled=true;try{const counted=r2(num(cnt));
 const rec={id:id("cls"),kind:"closing",status:"Active",amount:0,date:PAYST.cDate,cashier:PAYST.cCashier,createdBy:payBy(),expectedCash:expected,countedCash:counted,diff:r2(counted-expected),byMethod:T.byMethod,received:T.cin,refunded:T.out,note:$("#cl-n").value.trim(),time:timeNow(),createdAt:new Date().toISOString()};
-await savePay(rec);await audit(app.user.username,"CLOSING","payments",rec.id,"Closing "+rec.date+" "+rec.cashier+" expected "+expected+" counted "+counted);loadData().catch(()=>{});toast("Daily closing save ho gayi");pageCashier()}catch(e){toast(String(e&&e.message||e),"error");sv.disabled=false}};
+await savePay(rec);await audit(app.user.username,"CLOSING","payments",rec.id,"Closing "+rec.date+" "+rec.cashier+" expected "+expected+" counted "+counted);loadData().catch(()=>{});toast("Daily closing saved");pageCashier()}catch(e){toast(String(e&&e.message||e),"error");sv.disabled=false}};
 const hist=app.payments.filter(p=>payKind(p)==="closing"&&payActive(p)).sort((a,b)=>(b.date+(b.time||""))>(a.date+(a.time||""))?1:-1);
-$("#cl-hist").innerHTML=hist.length?hist.map(h=>"<tr><td>"+fmtDate(h.date)+"</td><td>"+esc(h.cashier)+"</td><td>"+fmtMoney(h.expectedCash)+"</td><td>"+fmtMoney(h.countedCash)+'</td><td style="font-weight:700;color:'+(Math.abs(h.diff)<0.5?"#047857":"#be123c")+'">'+fmtMoney(h.diff)+"</td><td>"+esc(h.note||"")+"</td></tr>").join(""):'<tr class="empty-row"><td colspan="6">Abhi koi closing nahi</td></tr>';
+$("#cl-hist").innerHTML=hist.length?hist.map(h=>"<tr><td>"+fmtDate(h.date)+"</td><td>"+esc(h.cashier)+"</td><td>"+fmtMoney(h.expectedCash)+"</td><td>"+fmtMoney(h.countedCash)+'</td><td style="font-weight:700;color:'+(Math.abs(h.diff)<0.5?"#047857":"#be123c")+'">'+fmtMoney(h.diff)+"</td><td>"+esc(h.note||"")+"</td></tr>").join(""):'<tr class="empty-row"><td colspan="6">No closings yet</td></tr>';
 }
 else{
 const bal={};app.payments.forEach(p=>{if(payActive(p)&&["advance","advanceUse"].indexOf(payKind(p))>=0||payActive(p)&&payKind(p)==="refund"&&p.advance)bal[p.patientId]=1});
 const list=Object.keys(bal).map(pid=>({pid,name:(app.patients.find(p=>p.patientId===pid)||{}).name||((app.payments.find(p=>p.patientId===pid)||{}).patientName||""),bal:advBalance(pid)})).filter(x=>x.bal>0.001);
-body.innerHTML='<div class="card"><div class="card-h"><div><h2>Advance Payments</h2><div class="sub">Advance leen, bill par adjust karein (Billing → PAY → Advance Adjustment) ya wapas karein</div></div><div class="flex g8"><button class="btn btn-success sm" id="ad-new">＋ RECEIVE ADVANCE</button></div></div><div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Patient</th><th>MR</th><th>Advance Balance</th><th></th></tr></thead><tbody>'+
-(list.length?list.map(x=>"<tr><td><b>"+esc(x.name)+"</b></td><td>"+esc(padMr(x.pid))+'</td><td style="font-weight:700">'+C+" "+fmtMoney(x.bal)+'</td><td><div class="flex g8"><button class="btn btn-neutral sm" data-ah="'+esc(x.pid)+'">📜</button><button class="btn btn-warn sm" data-ar="'+esc(x.pid)+'">↩ REFUND</button></div></td></tr>').join(""):'<tr class="empty-row"><td colspan="4">Kisi patient ka advance balance nahi</td></tr>')+"</tbody></table></div></div></div>";
+body.innerHTML='<div class="card"><div class="card-h"><div><h2>Advance Payments</h2><div class="sub">Receive an advance, apply it to a bill (Billing → PAY → Advance Adjustment) or refund it</div></div><div class="flex g8"><button class="btn btn-success sm" id="ad-new">＋ RECEIVE ADVANCE</button></div></div><div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Patient</th><th>MR</th><th>Advance Balance</th><th></th></tr></thead><tbody>'+
+(list.length?list.map(x=>"<tr><td><b>"+esc(x.name)+"</b></td><td>"+esc(padMr(x.pid))+'</td><td style="font-weight:700">'+C+" "+fmtMoney(x.bal)+'</td><td><div class="flex g8"><button class="btn btn-neutral sm" data-ah="'+esc(x.pid)+'">📜</button><button class="btn btn-warn sm" data-ar="'+esc(x.pid)+'">↩ REFUND</button></div></td></tr>').join(""):'<tr class="empty-row"><td colspan="4">No patient has an advance balance</td></tr>')+"</tbody></table></div></div></div>";
 $("#ad-new").onclick=advanceModal;
 $$("[data-ah]").forEach(b=>b.onclick=()=>{const x=list.find(y=>y.pid===b.dataset.ah);payHistoryModal(x.pid,x.name)});
-$$("[data-ar]").forEach(b=>b.onclick=()=>{if(!can("delete")){toast("Refund ki ijazat nahi","error");return}const x=list.find(y=>y.pid===b.dataset.ar);advRefundModal(x.pid,x.name)})}
+$$("[data-ar]").forEach(b=>b.onclick=()=>{if(!can("delete")){toast("You are not allowed to refund","error");return}const x=list.find(y=>y.pid===b.dataset.ar);advRefundModal(x.pid,x.name)})}
 }
 
 /* ============================================================
@@ -4674,7 +4674,7 @@ $$("[data-ar]").forEach(b=>b.onclick=()=>{if(!can("delete")){toast("Refund ki ij
    Normal OPD token system ko yahan bilkul nahi chheda gaya: appointment ka apna Booking ID aur Queue No hai;
    OPD token tab banta hai jab aap "OPD Visit" se asli visit save karte hain (purane tareeqe se).
 ============================================================ */
-const APPT_VERSION="1.3.0";
+const APPT_VERSION="1.3.1";
 /*SLOTS-START*/
 const APPT_ACTIVE = ["Pending", "Confirmed", "Completed"];          /* yeh statuses slot gher kar rakhte hain */
 const DEFAULT_APPT = { enabled: false, advanceDays: 14, minHoursAhead: 2, allowCancel: true, allowReschedule: true, cancelHours: 4,
@@ -4818,10 +4818,10 @@ const cfg=apptCfgNow(),cap=Math.max(1,Number(cfg.doctors[docId]&&cfg.doctors[doc
 const n=apptList().filter(a=>a.doctorId===docId&&a.date===date&&a.time===time&&APPT_ACTIVE.indexOf(a.status)>=0&&a.id!==skipId).length;return cap-n}
 function apptWaText(a,kind){
 const s=app.settings,when=fmtDate(a.date)+" "+fmtTime(a.time);
-if(kind==="cancel")return "Assalam o Alaikum "+a.name+", aap ki appointment ("+a.bookingId+") "+s.clinicName+" mein "+when+" ke liye cancel kar di gayi hai. Shukriya.";
-if(kind==="resched")return "Assalam o Alaikum "+a.name+", aap ki appointment ka naya waqt: "+a.doctorName+", "+when+". Booking ID: "+a.bookingId+". — "+s.clinicName;
-if(kind==="remind")return "Assalam o Alaikum "+a.name+", yaad dehani: aap ki appointment "+a.doctorName+" ke saath "+when+" par hai ("+s.clinicName+(s.phone?", "+s.phone:"")+"). Booking ID: "+a.bookingId;
-return "Assalam o Alaikum "+a.name+", aap ki appointment confirm hai: "+a.doctorName+", "+when+". Booking ID: "+a.bookingId+". — "+s.clinicName+(s.phone?" ("+s.phone+")":"")}
+if(kind==="cancel")return "Hello "+a.name+", your appointment ("+a.bookingId+") at "+s.clinicName+" for "+when+" has been cancelled. Thank you.";
+if(kind==="resched")return "Hello "+a.name+", your appointment has been rescheduled: "+a.doctorName+", "+when+". Booking ID: "+a.bookingId+". — "+s.clinicName;
+if(kind==="remind")return "Hello "+a.name+", this is a reminder of your appointment with "+a.doctorName+" on "+when+" ("+s.clinicName+(s.phone?", "+s.phone:"")+"). Booking ID: "+a.bookingId;
+return "Hello "+a.name+", your appointment is confirmed: "+a.doctorName+", "+when+". Booking ID: "+a.bookingId+". — "+s.clinicName+(s.phone?" ("+s.phone+")":"")}
 
 /* ---------- patient register (online booking confirm hone par) ---------- */
 async function apptEnsurePatient(a){
@@ -4840,11 +4840,11 @@ function apptPickerBind(ov,getDoc,skipId,st){
 const dEl=ov.querySelector("#ap-date"),cEl=ov.querySelector("#ap-ctime"),box=ov.querySelector("#ap-slots"),note=ov.querySelector("#ap-note");
 const draw=async()=>{
 const d=dEl.value,doc=getDoc();st.time="";cEl.value="";
-if(!doc||!d){box.innerHTML="";note.textContent=doc?"Date select karein":"Pehle doctor select karein";return}
+if(!doc||!d){box.innerHTML="";note.textContent=doc?"Select a date":"Select a doctor first";return}
 await apptRefresh();const cfg=apptCfgNow(),dc=cfg.doctors[doc];
 const sl=slotInfo(cfg,doc,d,apptList(),{ignoreOnline:true,skipId:skipId,now:d===today()?apptNowP():null,minHoursAhead:0});
 box.innerHTML=sl.map(x=>'<button type="button" class="btn '+(x.free>0?"btn-outline":"btn-neutral")+' sm" data-t="'+x.t+'"'+(x.free>0?"":" disabled")+(x.free>0?"":' style="text-decoration:line-through;opacity:.5"')+">"+fmtTime(x.t)+"</button>").join("");
-note.textContent=!dc||!Object.keys(dc.days||{}).length?"Is doctor ka schedule set nahi — 'Doctor Schedule' tab mein set karein, ya Custom time likhein.":(sl.length?"":"Is din slots nahi (off day / holiday / waqt guzar gaya). Custom time use kar sakte hain.");
+note.textContent=!dc||!Object.keys(dc.days||{}).length?"This doctor has no schedule set. Set it in the 'Doctor Schedule' tab, or enter a custom time.":(sl.length?"":"No slots on this day (day off / holiday / time has passed). You can use a custom time.");
 box.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{box.querySelectorAll("[data-t]").forEach(x=>{x.classList.remove("btn-primary");x.classList.add("btn-outline")});b.classList.remove("btn-outline");b.classList.add("btn-primary");st.time=b.dataset.t;cEl.value=""})};
 dEl.addEventListener("change",draw);cEl.addEventListener("input",()=>{if(cEl.value){st.time=cEl.value;box.querySelectorAll("[data-t]").forEach(x=>{x.classList.remove("btn-primary");x.classList.add("btn-outline")})}});
 return draw}
@@ -4866,46 +4866,46 @@ ov.querySelector("#an-pick").onclick=()=>patientPicker(p=>{pat=p;ov.querySelecto
 let busy=false;const btn=ov.querySelector("#an-save");
 btn.onclick=async()=>{if(busy)return;const g=i=>ov.querySelector(i).value.trim();
 const name=g("#an-name"),mob=g("#an-mob"),doc=g("#an-doc"),date=g("#ap-date"),time=st.time;
-if(name.length<2){toast("Patient ka naam likhein","error");return}
-if(normPhone(mob).length<10){toast("Mobile number mukammal likhein","error");return}
-if(!doc){toast("Doctor select karein","error");return}if(!date){toast("Date select karein","error");return}if(!time){toast("Time slot select karein (ya custom time likhein)","error");return}
+if(name.length<2){toast("Enter the patient's name","error");return}
+if(normPhone(mob).length<10){toast("Enter a complete mobile number","error");return}
+if(!doc){toast("Select a doctor","error");return}if(!date){toast("Select a date","error");return}if(!time){toast("Select a time slot (or enter a custom time)","error");return}
 busy=true;btn.disabled=true;
 try{await apptRefresh();
-if(apptFreeAt(doc,date,time,null)<1){toast("Yeh slot pehle se book hai — doosra waqt chunein","error");await draw();return}
+if(apptFreeAt(doc,date,time,null)<1){toast("This slot is already booked. Choose another time.","error");await draw();return}
 const dup=apptList().find(a=>normPhone(a.mobile)===normPhone(mob)&&a.doctorId===doc&&a.date===date&&(a.status==="Pending"||a.status==="Confirmed"));
-if(dup&&!await confirmBox({title:"Pehle se appointment hai",message:name+" ki is doctor ke saath is din ("+dup.bookingId+") pehle se appointment hai. Phir bhi nayi bana dein?",confirmText:"HAAN, BANAYEIN"}))return;
+if(dup&&!await confirmBox({title:"Appointment already exists",message:name+" already has an appointment with this doctor on this day ("+dup.bookingId+"). Create another one anyway?",confirmText:"YES, CREATE"}))return;
 const d=app.doctors.find(x=>x.id===doc),now=new Date().toISOString();
 const rec={id:"ap_"+Date.now().toString(36)+Math.random().toString(16).slice(2,6),bookingId:apptNewBookingId(),source:"manual",status:"Confirmed",queue:"",doctorId:doc,doctorName:d.name,specialization:d.specialization||"",date:date,time:time,
 durationMins:Number(apptCfgNow().doctors[doc]&&apptCfgNow().doctors[doc].slotMins)||15,patientId:pat?pat.patientId:"",name:name,mobile:mob,age:g("#an-age"),ageUnit:ov.querySelector("#an-unit").value,gender:ov.querySelector("#an-gen").value,reason:g("#an-reason"),createdAt:now,updatedAt:now,createdBy:payBy(),history:[{at:now,by:payBy(),action:"BOOKED_MANUAL"}]};
 await qPut("appointments",rec);upsertLocal("appointments",rec);await audit(app.user.username,"APPT_CREATE","appointments",rec.bookingId,"Manual appointment "+name+" "+date+" "+time);
-ov.remove();toast("Appointment save ho gayi • "+rec.bookingId);pageAppointments()
-}catch(e){toast("Save nahi hui: "+(e&&e.message||e),"error")}finally{busy=false;btn.disabled=false}}}
+ov.remove();toast("Appointment saved • "+rec.bookingId);pageAppointments()
+}catch(e){toast("Could not save: "+(e&&e.message||e),"error")}finally{busy=false;btn.disabled=false}}}
 /* ---------- reschedule (admin) ---------- */
 function apptReschedModal(a){
-const st={time:""},ov=openModal("Reschedule — "+a.name,'<div class="inp mb" style="font-weight:700">Abhi: '+esc(fmtDate(a.date)+" "+fmtTime(a.time))+" • "+esc(a.doctorName)+"</div>"+apptPickerHTML(),
+const st={time:""},ov=openModal("Reschedule — "+a.name,'<div class="inp mb" style="font-weight:700">Currently: '+esc(fmtDate(a.date)+" "+fmtTime(a.time))+" • "+esc(a.doctorName)+"</div>"+apptPickerHTML(),
 '<button class="btn btn-neutral" data-close>Back</button><button class="btn btn-primary" id="rs2-ok">🔁 SAVE NEW TIME</button>');
 ov.querySelector("[data-close]").onclick=()=>ov.remove();const draw=apptPickerBind(ov,()=>a.doctorId,a.id,st);
 let busy=false;const btn=ov.querySelector("#rs2-ok");
-btn.onclick=async()=>{if(busy)return;const date=ov.querySelector("#ap-date").value,time=st.time;if(!date||!time){toast("Nayi date aur time chunein","error");return}
-busy=true;btn.disabled=true;try{await apptRefresh();if(apptFreeAt(a.doctorId,date,time,a.id)<1){toast("Yeh slot pehle se book hai","error");await draw();return}
+btn.onclick=async()=>{if(busy)return;const date=ov.querySelector("#ap-date").value,time=st.time;if(!date||!time){toast("Choose a new date and time","error");return}
+busy=true;btn.disabled=true;try{await apptRefresh();if(apptFreeAt(a.doctorId,date,time,a.id)<1){toast("This slot is already booked","error");await draw();return}
 const upd=await apptSet(a,{date:date,time:time,status:a.status==="Pending"?"Pending":"Confirmed",queue:"",queueNo:null,reschedCount:(a.reschedCount||0)+1},"RESCHEDULED",{from:a.date+" "+a.time,to:date+" "+time});
-ov.remove();toast("Appointment reschedule ho gayi");pageAppointments();
-if(await confirmBox({title:"WhatsApp par batayein?",message:"Patient ko naya waqt WhatsApp par bhejna chahte hain? (aap ke apne WhatsApp se, manual)",confirmText:"WHATSAPP KHOLEIN"}))openWA(upd.mobile,apptWaText(upd,"resched"))
+ov.remove();toast("Appointment rescheduled");pageAppointments();
+if(await confirmBox({title:"Notify on WhatsApp?",message:"Send the new time to the patient on WhatsApp? (manual, from your own WhatsApp)",confirmText:"OPEN WHATSAPP"}))openWA(upd.mobile,apptWaText(upd,"resched"))
 }catch(e){toast(e&&e.message||String(e),"error")}finally{busy=false;btn.disabled=false}}}
 
 /* ---------- actions ---------- */
 async function apptAction(act,a){
-if(act==="confirm"){const x=a.source==="online"&&!a.patientId?await apptEnsurePatient(a):a;if(!x)return;const u=await apptSet(x,{status:"Confirmed"},"CONFIRMED");toast("Appointment confirm ho gayi");pageAppointments();
-if(await confirmBox({title:"WhatsApp par batayein?",message:"Patient ko confirmation WhatsApp par bhejna chahte hain? (manual, aap ke apne WhatsApp se)",confirmText:"WHATSAPP KHOLEIN"}))openWA(u.mobile,apptWaText(u,"confirm"));return}
+if(act==="confirm"){const x=a.source==="online"&&!a.patientId?await apptEnsurePatient(a):a;if(!x)return;const u=await apptSet(x,{status:"Confirmed"},"CONFIRMED");toast("Appointment confirmed");pageAppointments();
+if(await confirmBox({title:"Notify on WhatsApp?",message:"Send the confirmation to the patient on WhatsApp? (manual, from your own WhatsApp)",confirmText:"OPEN WHATSAPP"}))openWA(u.mobile,apptWaText(u,"confirm"));return}
 if(act==="reject"||act==="cancel"){reasonModal(act==="reject"?"Reject appointment":"Cancel appointment","Patient: "+esc(a.name)+" • "+esc(fmtDate(a.date)+" "+fmtTime(a.time)),act==="reject"?"REJECT":"CANCEL APPOINTMENT",async(reason,ov)=>{
-const u=await apptSet(a,{status:"Cancelled",cancelBy:"clinic",cancelReason:reason,queue:"",queueNo:null},act==="reject"?"REJECTED":"CANCELLED",{reason:reason});ov.remove();toast("Appointment cancel ho gayi","info");pageAppointments();
-if(await confirmBox({title:"WhatsApp par batayein?",message:"Patient ko WhatsApp par batana chahte hain?",confirmText:"WHATSAPP KHOLEIN"}))openWA(u.mobile,apptWaText(u,"cancel"))});return}
+const u=await apptSet(a,{status:"Cancelled",cancelBy:"clinic",cancelReason:reason,queue:"",queueNo:null},act==="reject"?"REJECTED":"CANCELLED",{reason:reason});ov.remove();toast("Appointment cancelled","info");pageAppointments();
+if(await confirmBox({title:"Notify on WhatsApp?",message:"Notify the patient on WhatsApp?",confirmText:"OPEN WHATSAPP"}))openWA(u.mobile,apptWaText(u,"cancel"))});return}
 if(act==="resched"){apptReschedModal(a);return}
 if(act==="checkin"){await apptRefresh();const mx=apptList().filter(x=>x.doctorId===a.doctorId&&x.date===a.date).reduce((m,x)=>Math.max(m,Number(x.queueNo)||0),0);
-await apptSet(a,{queue:"Waiting",queueNo:mx+1,checkedInAt:new Date().toISOString()},"CHECKIN");toast("Check-in ho gaya • Queue #"+(mx+1));pageAppointments();return}
+await apptSet(a,{queue:"Waiting",queueNo:mx+1,checkedInAt:new Date().toISOString()},"CHECKIN");toast("Checked in • Queue #"+(mx+1));pageAppointments();return}
 if(act==="start"){await apptSet(a,{queue:"In Consultation",startedAt:new Date().toISOString()},"CONSULT_START");pageAppointments();return}
 if(act==="complete"){await apptSet(a,{status:"Completed",queue:"Done",completedAt:new Date().toISOString()},"COMPLETED");toast("Appointment complete");pageAppointments();return}
-if(act==="missed"){await apptSet(a,{status:"Missed",queue:"",queueNo:null},"MISSED");toast("Missed mark ho gayi","info");pageAppointments();return}
+if(act==="missed"){await apptSet(a,{status:"Missed",queue:"",queueNo:null},"MISSED");toast("Marked as missed","info");pageAppointments();return}
 if(act==="visit"){window.NV_APPT=a;go("newvisit");return}
 if(act==="wa"){openWA(a.mobile,apptWaText(a,a.status==="Cancelled"?"cancel":(a.status==="Confirmed"?"remind":"confirm")));return}
 if(act==="slip"){printHTML(apptSlipHTML(a),"80");return}
@@ -4935,8 +4935,8 @@ ov.querySelector("[data-close]").onclick=()=>ov.remove();
 ov.querySelector("#ad-btns").onclick=e=>{const b=e.target.closest("[data-aa]");if(!b)return;ov.remove();apptAction(b.dataset.aa,app.appointments.find(x=>x.id===b.dataset.id))}}
 function apptTomorrowModal(){
 const t=addDays(today(),1),list=apptList().filter(a=>a.date===t&&a.status==="Confirmed").sort((a,b)=>a.time<b.time?-1:1);
-const ov=openModal("Tomorrow's reminders ("+fmtDate(t)+")",'<div class="inp mb" style="background:var(--amber-bg);border-color:var(--amber-bd);color:#92400e;font-size:12px">Yeh <b>manual</b> hai: har button aap ke apne WhatsApp mein message kholta hai, bhejna aap ko khud hai. Automatic reminders ke liye official WhatsApp Business API credentials chahiye (abhi active nahi).</div>'+
-(list.length?list.map(a=>'<div class="flex g8" style="justify-content:space-between;align-items:center;border-bottom:1px solid var(--slate-200,#e2e8f0);padding:6px 0"><div style="font-size:13px"><b>'+esc(a.name)+"</b> • "+esc(fmtTime(a.time))+"<br><small>"+esc(a.doctorName)+" • "+esc(a.mobile||"")+'</small></div><button class="btn btn-success sm" data-wr="'+esc(a.id)+'">💬 REMIND</button></div>').join(""):'<div style="font-size:13px;color:var(--slate-500)">Kal ki koi confirmed appointment nahi</div>'),'<button class="btn btn-neutral" data-close>Close</button>');
+const ov=openModal("Tomorrow's reminders ("+fmtDate(t)+")",'<div class="inp mb" style="background:var(--amber-bg);border-color:var(--amber-bd);color:#92400e;font-size:12px">This is <b>manual</b>: each button opens a message in your own WhatsApp and you send it yourself. Automatic reminders need official WhatsApp Business API credentials (not active yet).</div>'+
+(list.length?list.map(a=>'<div class="flex g8" style="justify-content:space-between;align-items:center;border-bottom:1px solid var(--slate-200,#e2e8f0);padding:6px 0"><div style="font-size:13px"><b>'+esc(a.name)+"</b> • "+esc(fmtTime(a.time))+"<br><small>"+esc(a.doctorName)+" • "+esc(a.mobile||"")+'</small></div><button class="btn btn-success sm" data-wr="'+esc(a.id)+'">💬 REMIND</button></div>').join(""):'<div style="font-size:13px;color:var(--slate-500)">No confirmed appointments for tomorrow</div>'),'<button class="btn btn-neutral" data-close>Close</button>');
 ov.querySelector("[data-close]").onclick=()=>ov.remove();ov.querySelectorAll("[data-wr]").forEach(b=>b.onclick=()=>{const a=list.find(x=>x.id===b.dataset.wr);openWA(a.mobile,apptWaText(a,"remind"))})}
 
 /* ============================================================
@@ -4951,11 +4951,11 @@ function pageAppointments(){
 if(!APST.date){APST.date=today();APST.from=addDays(today(),-7);APST.to=addDays(today(),30);APST.month=today().slice(0,7)}
 apptBgRefresh();
 const tabs=[["today","📋 Today / Queue"],["all","🗂 All"],["cal","🗓 Calendar"],["sched","⏰ Doctor Schedule"],["online","🌐 Online Booking"]];
-$("#page").innerHTML='<div class="card mb"><div class="card-h"><div><h2>Appointments</h2><div class="sub">Online + manual appointments, queue aur doctor schedule • v'+APPT_VERSION+'</div></div><div class="flex g8 fw"><button class="btn btn-outline sm" id="ap-refresh">🔄 REFRESH</button><button class="btn btn-success sm" id="ap-new">＋ NEW APPOINTMENT</button></div></div><div class="card-b"><div class="flex g8 fw">'+
+$("#page").innerHTML='<div class="card mb"><div class="card-h"><div><h2>Appointments</h2><div class="sub">Online and manual appointments, queue and doctor schedule • v'+APPT_VERSION+'</div></div><div class="flex g8 fw"><button class="btn btn-outline sm" id="ap-refresh">🔄 REFRESH</button><button class="btn btn-success sm" id="ap-new">＋ NEW APPOINTMENT</button></div></div><div class="card-b"><div class="flex g8 fw">'+
 tabs.map(t=>'<button class="btn '+(APST.tab===t[0]?"btn-primary":"btn-outline")+' sm" data-atab="'+t[0]+'">'+t[1]+"</button>").join("")+'</div></div></div><div id="ap-body"></div>';
 $$("[data-atab]").forEach(b=>b.onclick=()=>{APST.tab=b.dataset.atab;pageAppointments()});
 $("#ap-new").onclick=()=>apptNewModal();
-$("#ap-refresh").onclick=async()=>{const b=$("#ap-refresh");b.disabled=true;try{await loadData();toast("Refresh ho gaya","info")}catch(e){toast("Refresh nahi hua","error")}pageAppointments()};
+$("#ap-refresh").onclick=async()=>{const b=$("#ap-refresh");b.disabled=true;try{await loadData();toast("Refreshed","info")}catch(e){toast("Could not refresh","error")}pageAppointments()};
 const body=$("#ap-body");
 const bindActions=()=>{body.querySelectorAll("[data-aa]").forEach(b=>b.onclick=async()=>{if(b.dataset.busy)return;b.dataset.busy="1";const a=app.appointments.find(x=>x.id===b.dataset.id);try{await apptAction(b.dataset.aa,a)}catch(e){toast(e&&e.message||String(e),"error")}finally{delete b.dataset.busy}})};
 const docOpts=sel=>'<option value="">All Doctors</option>'+app.doctors.filter(d=>d.active!==false).map(d=>'<option value="'+esc(d.id)+'"'+(sel===d.id?" selected":"")+">"+esc(d.name)+"</option>").join("");
@@ -4970,18 +4970,18 @@ const inC=grp(a=>a.queue==="In Consultation"),wait=grp(a=>a.queue==="Waiting").s
 const past=apptList().filter(a=>a.date<today()&&(a.status==="Pending"||a.status==="Confirmed"));
 const sec=(t,l,col)=>l.length?'<tr><td colspan="6" style="background:'+col+';font-weight:800;font-size:12px;text-transform:uppercase">'+t+" ("+l.length+")</td></tr>"+l.map(rowHTML).join(""):"";
 body.innerHTML='<div class="card"><div class="card-b"><div class="flex g8 fw mb" style="align-items:center"><button class="btn btn-outline sm" id="td-prev">◀</button><input class="inp" type="date" id="td-date" value="'+d+'" style="max-width:170px"><button class="btn btn-outline sm" id="td-next">▶</button><button class="btn btn-outline sm" id="td-today">Today</button><select class="inp" id="td-doc" style="max-width:220px">'+docOpts(APST.doc)+'</select><button class="btn btn-neutral sm" id="td-rem">📲 Tomorrow reminders</button></div>'+
-(past.length?'<div class="inp mb" style="background:var(--amber-bg);border-color:var(--amber-bd);color:#92400e;font-size:13px">⚠ '+past.length+' purani appointment(s) abhi tak Pending/Confirmed hain. <button class="btn btn-warn sm" id="td-missed">Sab ko Missed mark karein</button></div>':"")+
+(past.length?'<div class="inp mb" style="background:var(--amber-bg);border-color:var(--amber-bd);color:#92400e;font-size:13px">⚠ '+past.length+' older appointment(s) are still Pending/Confirmed. <button class="btn btn-warn sm" id="td-missed">Mark all as Missed</button></div>':"")+
 '<div class="grid g4 mb">'+stat("Pending",cnt(a=>a.status==="Pending"),"var(--amber-bg)","#92400e")+stat("Confirmed",cnt(a=>a.status==="Confirmed"&&!a.queue),"var(--green-bg)","#065f46")+stat("Waiting",wait.length,"#fef9c3","#854d0e")+stat("In Consultation",inC.length,"#ede9fe","#5b21b6")+stat("Completed",done.length,"var(--blue-50)","#1e3a8a")+stat("Cancelled / Missed",oth.length,"var(--slate-50)","#374151")+'</div>'+
-'<div class="tbl-wrap"><table class="tbl">'+head+"<tbody>"+(all.length?sec("🩺 In consultation",inC,"#ede9fe")+sec("⏳ Waiting (queue)",wait,"#fef9c3")+sec("🕐 Pending approval",pend,"#fef3c7")+sec("✅ Confirmed — not arrived",conf,"#d1fae5")+sec("✔ Completed",done,"#dbeafe")+sec("✖ Cancelled / Missed",oth,"#f1f5f9"):'<tr class="empty-row"><td colspan="6">Is din ki koi appointment nahi</td></tr>')+"</tbody></table></div></div></div>";
+'<div class="tbl-wrap"><table class="tbl">'+head+"<tbody>"+(all.length?sec("🩺 In consultation",inC,"#ede9fe")+sec("⏳ Waiting (queue)",wait,"#fef9c3")+sec("🕐 Pending approval",pend,"#fef3c7")+sec("✅ Confirmed — not arrived",conf,"#d1fae5")+sec("✔ Completed",done,"#dbeafe")+sec("✖ Cancelled / Missed",oth,"#f1f5f9"):'<tr class="empty-row"><td colspan="6">No appointments on this day</td></tr>')+"</tbody></table></div></div></div>";
 const go2=n=>{APST.date=n;draw()};
 $("#td-date").onchange=e=>go2(e.target.value||today());$("#td-prev").onclick=()=>go2(addDays(APST.date,-1));$("#td-next").onclick=()=>go2(addDays(APST.date,1));$("#td-today").onclick=()=>go2(today());
 $("#td-doc").onchange=e=>{APST.doc=e.target.value;draw()};$("#td-rem").onclick=apptTomorrowModal;
-const mm=$("#td-missed");if(mm)mm.onclick=async()=>{if(!await confirmBox({title:"Missed mark karein",message:past.length+" purani appointment(s) Missed mark hongi.",confirmText:"HAAN"}))return;for(const a of past)await apptSet(a,{status:"Missed",queue:"",queueNo:null},"MISSED");toast("Missed mark ho gayin","info");pageAppointments()};
+const mm=$("#td-missed");if(mm)mm.onclick=async()=>{if(!await confirmBox({title:"Mark as missed",message:past.length+" purani appointment(s) will be marked as Missed.",confirmText:"YES"}))return;for(const a of past)await apptSet(a,{status:"Missed",queue:"",queueNo:null},"MISSED");toast("Marked as missedn","info");pageAppointments()};
 bindActions()};draw()}
 else if(APST.tab==="all"){
 const filt=()=>{const q=APST.q.trim().toLowerCase();return apptList().filter(a=>a.date>=APST.from&&a.date<=APST.to&&(!APST.doc||a.doctorId===APST.doc)&&(!APST.status||a.status===APST.status)&&(!APST.source||a.source===APST.source)&&(!q||(a.name||"").toLowerCase().includes(q)||(a.mobile||"").includes(q)||(a.bookingId||"").toLowerCase().includes(q)||(a.patientId||"").toLowerCase().includes(q))).sort((a,b)=>(a.date+a.time)<(b.date+b.time)?-1:1)};
 body.innerHTML='<div class="card"><div class="card-h"><h2>All Appointments</h2><div class="flex g8"><button class="btn btn-outline sm" id="al-csv">⬇ CSV</button><button class="btn btn-dark sm" id="al-print">🖨 PRINT</button></div></div><div class="card-b"><div class="grid g4 mb"><input class="inp" id="al-q" placeholder="🔍 Name / mobile / Booking ID" value="'+esc(APST.q)+'"><input class="inp" type="date" id="al-from" value="'+APST.from+'"><input class="inp" type="date" id="al-to" value="'+APST.to+'"><select class="inp" id="al-doc">'+docOpts(APST.doc)+'</select><select class="inp" id="al-st"><option value="">All Status</option>'+APPT_STATUS.map(s=>"<option"+(APST.status===s?" selected":"")+">"+s+"</option>").join("")+'</select><select class="inp" id="al-src"><option value="">Online + Manual</option><option value="online"'+(APST.source==="online"?" selected":"")+'>Online</option><option value="manual"'+(APST.source==="manual"?" selected":"")+'>Manual</option></select></div><div class="sub mb" id="al-cnt"></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date / Time</th><th>Patient</th><th>Doctor</th><th>Source / ID</th><th>Status</th><th>Actions</th></tr></thead><tbody id="al-rows"></tbody></table></div></div></div>';
-const draw=()=>{const l=filt();$("#al-cnt").textContent=l.length+" appointment(s)";$("#al-rows").innerHTML=l.length?l.slice(0,400).map(a=>rowHTML(a).replace("<td style=\"white-space:nowrap;font-weight:700\">",'<td style="white-space:nowrap;font-weight:700">'+esc(fmtDate(a.date))+"<br>")).join(""):'<tr class="empty-row"><td colspan="6">Koi record nahi</td></tr>';bindActions()};
+const draw=()=>{const l=filt();$("#al-cnt").textContent=l.length+" appointment(s)";$("#al-rows").innerHTML=l.length?l.slice(0,400).map(a=>rowHTML(a).replace("<td style=\"white-space:nowrap;font-weight:700\">",'<td style="white-space:nowrap;font-weight:700">'+esc(fmtDate(a.date))+"<br>")).join(""):'<tr class="empty-row"><td colspan="6">No records</td></tr>';bindActions()};
 const set=(i,k)=>$(i).onchange=e=>{APST[k]=e.target.value;draw()};set("#al-from","from");set("#al-to","to");set("#al-doc","doc");set("#al-st","status");set("#al-src","source");$("#al-q").oninput=e=>{APST.q=e.target.value;draw()};draw();
 $("#al-csv").onclick=()=>downloadCSV("appointments_"+APST.from+"_to_"+APST.to+".csv",["Booking ID","Source","Status","Queue","Date","Time","Doctor","Patient","MR No","Mobile","Age","Gender","Reason","OPD Token","Created","Cancel reason"],filt().map(a=>[a.bookingId,a.source,a.status,a.queue||"",a.date,a.time,a.doctorName,a.name,a.patientId||"",a.mobile,a.age,a.gender,a.reason||"",a.token||"",(a.createdAt||"").slice(0,16),a.cancelReason||""]));
 $("#al-print").onclick=()=>{const l=filt();printReport({title:"Appointments",subtitle:fmtDate(APST.from)+" to "+fmtDate(APST.to),headers:["Date","Time","Patient","Mobile","Doctor","Source","Status"],align:["left","left","left","left","left","left","left"],rows:l.map(a=>[fmtDate(a.date),fmtTime(a.time),a.name,a.mobile,a.doctorName,a.source,a.status])})}}
@@ -4992,45 +4992,45 @@ const by={};all.forEach(a=>{const e=by[a.date]||(by[a.date]={p:0,c:0,o:0});if(a.
 const cells=[];for(let i=0;i<off;i++)cells.push("<div></div>");
 for(let d=1;d<=dim;d++){const ds=APST.month+"-"+String(d).padStart(2,"0"),e=by[ds],isT=ds===today();
 cells.push('<button type="button" data-day="'+ds+'" style="border:2px solid '+(isT?"var(--blue,#2563eb)":"var(--slate-200,#e2e8f0)")+';border-radius:10px;background:#fff;padding:6px 2px;min-height:62px;cursor:pointer;font:inherit"><div style="font-weight:800">'+d+"</div>"+(e?'<div style="font-size:10px;line-height:1.3">'+(e.p?'<span style="color:#92400e">⏳'+e.p+"</span> ":"")+(e.c?'<span style="color:#065f46">✔'+e.c+"</span> ":"")+(e.o?'<span style="color:#475569">'+e.o+"</span>":"")+"</div>":"")+"</button>")}
-body.innerHTML='<div class="card"><div class="card-h"><div class="flex g8" style="align-items:center"><button class="btn btn-outline sm" id="cl-p">◀</button><h2 style="margin:0">'+new Date(Date.UTC(y,m-1,1)).toLocaleDateString("en-GB",{month:"long",year:"numeric",timeZone:"UTC"})+'</h2><button class="btn btn-outline sm" id="cl-n">▶</button></div><select class="inp" id="cl-doc" style="max-width:220px">'+docOpts(APST.doc)+'</select></div><div class="card-b"><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;font-size:11px;font-weight:800;color:var(--slate-500);margin-bottom:4px">'+["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(x=>"<div>"+x+"</div>").join("")+'</div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center">'+cells.join("")+'</div><p class="hint" style="margin-top:8px">⏳ Pending • ✔ Confirmed • grey = baqi. Din par click karein to us din ki list khulegi.</p></div></div>';
+body.innerHTML='<div class="card"><div class="card-h"><div class="flex g8" style="align-items:center"><button class="btn btn-outline sm" id="cl-p">◀</button><h2 style="margin:0">'+new Date(Date.UTC(y,m-1,1)).toLocaleDateString("en-GB",{month:"long",year:"numeric",timeZone:"UTC"})+'</h2><button class="btn btn-outline sm" id="cl-n">▶</button></div><select class="inp" id="cl-doc" style="max-width:220px">'+docOpts(APST.doc)+'</select></div><div class="card-b"><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;font-size:11px;font-weight:800;color:var(--slate-500);margin-bottom:4px">'+["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(x=>"<div>"+x+"</div>").join("")+'</div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center">'+cells.join("")+'</div><p class="hint" style="margin-top:8px">⏳ Pending • ✔ Confirmed • grey = others. Click a day to open its list.</p></div></div>';
 const mv=n=>{const d=new Date(Date.UTC(y,m-1+n,1));APST.month=d.toISOString().slice(0,7);pageAppointments()};
 $("#cl-p").onclick=()=>mv(-1);$("#cl-n").onclick=()=>mv(1);$("#cl-doc").onchange=e=>{APST.doc=e.target.value;pageAppointments()};
 $$("[data-day]").forEach(b=>b.onclick=()=>{APST.date=b.dataset.day;APST.tab="today";pageAppointments()})}
 else if(APST.tab==="sched"){
 const cfg=apptCfgNow(),docs=app.doctors.filter(d=>d.active!==false);
-body.innerHTML=(docs.length?"":'<div class="card"><div class="card-b">Pehle Doctors page mein doctor add karein.</div></div>')+docs.map(d=>{
+body.innerHTML=(docs.length?"":'<div class="card"><div class="card-b">Please add a doctor on the Doctors page first.</div></div>')+docs.map(d=>{
 const c=cfg.doctors[d.id]||{online:false,slotMins:15,perSlot:1,days:{}};
 const dayRow=i=>{const x=(c.days||{})[String(i)]||{on:false,r:[]},r1=(x.r||[])[0]||["",""],r2=(x.r||[])[1]||["",""];
 return '<div class="flex g8 fw" style="align-items:center;margin-bottom:4px" data-day="'+i+'"><label style="width:92px;display:flex;gap:6px;align-items:center;font-size:13px;margin:0"><input type="checkbox" class="sd-on"'+(x.on?" checked":"")+"> "+APPT_DAYS[i].slice(0,3)+'</label><input type="time" class="inp sd-a" style="width:112px" value="'+esc(r1[0])+'"><span>–</span><input type="time" class="inp sd-b" style="width:112px" value="'+esc(r1[1])+'"><span style="color:var(--slate-400);font-size:11px">& </span><input type="time" class="inp sd-c" style="width:112px" value="'+esc(r2[0])+'"><span>–</span><input type="time" class="inp sd-d" style="width:112px" value="'+esc(r2[1])+'"></div>'};
-return '<div class="card mb" data-doc="'+esc(d.id)+'"><div class="card-h"><div><h2>'+esc(d.name)+'</h2><div class="sub">'+esc(d.specialization||"")+'</div></div><label style="display:flex;gap:8px;align-items:center;font-weight:700;font-size:13px"><input type="checkbox" class="sd-online"'+(c.online?" checked":"")+'> 🌐 Online booking ke liye available</label></div><div class="card-b"><div class="flex g8 fw mb" style="align-items:flex-end"><div><label style="font-size:11px;font-weight:700">Slot (minutes)</label><select class="inp sd-mins" style="width:100px">'+[5,10,15,20,30,45,60].map(m=>"<option"+(Number(c.slotMins)===m?" selected":"")+">"+m+"</option>").join("")+'</select></div><div><label style="font-size:11px;font-weight:700">Ek slot mein max mareez</label><input class="inp sd-cap" type="number" min="1" max="10" style="width:100px" value="'+(c.perSlot||1)+'"></div><button class="btn btn-outline sm sd-fill" type="button">⚡ Mon–Sat 09:00–13:00 & 17:00–20:00</button></div><div style="font-size:11px;color:var(--slate-500);margin-bottom:6px">Har din ke 2 sessions (subah/shaam). Khali chhorein to wo session nahi hoga.</div>'+[1,2,3,4,5,6,0].map(dayRow).join("")+'<button class="btn btn-success sm sd-save" style="margin-top:8px">💾 SAVE SCHEDULE</button></div></div>'}).join("");
+return '<div class="card mb" data-doc="'+esc(d.id)+'"><div class="card-h"><div><h2>'+esc(d.name)+'</h2><div class="sub">'+esc(d.specialization||"")+'</div></div><label style="display:flex;gap:8px;align-items:center;font-weight:700;font-size:13px"><input type="checkbox" class="sd-online"'+(c.online?" checked":"")+'> 🌐 Available for online booking</label></div><div class="card-b"><div class="flex g8 fw mb" style="align-items:flex-end"><div><label style="font-size:11px;font-weight:700">Slot (minutes)</label><select class="inp sd-mins" style="width:100px">'+[5,10,15,20,30,45,60].map(m=>"<option"+(Number(c.slotMins)===m?" selected":"")+">"+m+"</option>").join("")+'</select></div><div><label style="font-size:11px;font-weight:700">Max patients per slot</label><input class="inp sd-cap" type="number" min="1" max="10" style="width:100px" value="'+(c.perSlot||1)+'"></div><button class="btn btn-outline sm sd-fill" type="button">⚡ Mon–Sat 09:00–13:00 & 17:00–20:00</button></div><div style="font-size:11px;color:var(--slate-500);margin-bottom:6px">Up to 2 sessions per day (morning/evening). Leave blank for no session.</div>'+[1,2,3,4,5,6,0].map(dayRow).join("")+'<button class="btn btn-success sm sd-save" style="margin-top:8px">💾 SAVE SCHEDULE</button></div></div>'}).join("");
 $$("[data-doc]").forEach(card=>{
 card.querySelector(".sd-fill").onclick=()=>{card.querySelectorAll("[data-day]").forEach(r=>{const dn=+r.dataset.day,on=dn!==0;r.querySelector(".sd-on").checked=on;r.querySelector(".sd-a").value=on?"09:00":"";r.querySelector(".sd-b").value=on?"13:00":"";r.querySelector(".sd-c").value=on?"17:00":"";r.querySelector(".sd-d").value=on?"20:00":""})};
 card.querySelector(".sd-save").onclick=async()=>{const days={};let bad="";
-card.querySelectorAll("[data-day]").forEach(r=>{const on=r.querySelector(".sd-on").checked,rg=[];[["a","b"],["c","d"]].forEach(p=>{const f=r.querySelector(".sd-"+p[0]).value,t=r.querySelector(".sd-"+p[1]).value;if(f||t){if(!f||!t||hm2min(f)>=hm2min(t))bad=APPT_DAYS[+r.dataset.day]+": waqt ghalat hai";else rg.push([f,t])}});
-if(rg.length==2&&hm2min(rg[0][1])>hm2min(rg[1][0]))bad=APPT_DAYS[+r.dataset.day]+": dono sessions takra rahe hain";days[String(r.dataset.day)]={on:on&&rg.length>0,r:rg}});
+card.querySelectorAll("[data-day]").forEach(r=>{const on=r.querySelector(".sd-on").checked,rg=[];[["a","b"],["c","d"]].forEach(p=>{const f=r.querySelector(".sd-"+p[0]).value,t=r.querySelector(".sd-"+p[1]).value;if(f||t){if(!f||!t||hm2min(f)>=hm2min(t))bad=APPT_DAYS[+r.dataset.day]+": invalid time range";else rg.push([f,t])}});
+if(rg.length==2&&hm2min(rg[0][1])>hm2min(rg[1][0]))bad=APPT_DAYS[+r.dataset.day]+": the two sessions overlap";days[String(r.dataset.day)]={on:on&&rg.length>0,r:rg}});
 if(bad){toast(bad,"error");return}
 const online=card.querySelector(".sd-online").checked,mins=Number(card.querySelector(".sd-mins").value)||15,cap=Math.min(10,Math.max(1,Math.trunc(Number(card.querySelector(".sd-cap").value)||1)));
-if(online&&!Object.keys(days).some(k=>days[k].on)){toast("Online booking ke liye kam az kam ek din ka schedule zaroori hai","error");return}
-const b=card.querySelector(".sd-save");b.disabled=true;try{await apptSaveCfg(cf=>{cf.doctors[card.dataset.doc]={online:online,slotMins:mins,perSlot:cap,days:days}});toast("Schedule save ho gaya");pageAppointments()}catch(e){toast("Save nahi hua: "+(e&&e.message||e),"error");b.disabled=false}}})}
+if(online&&!Object.keys(days).some(k=>days[k].on)){toast("At least one working day is required for online booking","error");return}
+const b=card.querySelector(".sd-save");b.disabled=true;try{await apptSaveCfg(cf=>{cf.doctors[card.dataset.doc]={online:online,slotMins:mins,perSlot:cap,days:days}});toast("Schedule saved");pageAppointments()}catch(e){toast("Could not save: "+(e&&e.message||e),"error");b.disabled=false}}})}
 else{
 const cfg=apptCfgNow(),link=apptLink(),n=app.doctors.filter(d=>cfg.doctors[d.id]&&cfg.doctors[d.id].online).length;
-body.innerHTML='<div class="card mb"><div class="card-h"><div><h2>Online Booking Page</h2><div class="sub">Patients bina login ke yahan se appointment book kar sakte hain</div></div></div><div class="card-b">'+
-(!cfg.enabled?'<div class="inp mb" style="background:var(--red-bg);border-color:var(--red-bd);color:#9f1239;font-weight:700">⛔ Online booking abhi BAND hai. Neeche "Online booking chalu" tick karke save karein.</div>':(n?'<div class="inp mb" style="background:var(--green-bg);border-color:var(--green-bd);color:#065f46;font-weight:700">✔ Online booking chalu hai • '+n+" doctor(s) available</div>":'<div class="inp mb" style="background:var(--amber-bg);border-color:var(--amber-bd);color:#92400e;font-weight:700">⚠ Booking chalu hai magar koi doctor online ke liye available nahi — Doctor Schedule tab mein tick karein.</div>'))+
+body.innerHTML='<div class="card mb"><div class="card-h"><div><h2>Online Booking Page</h2><div class="sub">Patients can book appointments here without logging in</div></div></div><div class="card-b">'+
+(!cfg.enabled?'<div class="inp mb" style="background:var(--red-bg);border-color:var(--red-bd);color:#9f1239;font-weight:700">⛔ Online booking is currently OFF. Tick "Online booking enabled" below and save.</div>':(n?'<div class="inp mb" style="background:var(--green-bg);border-color:var(--green-bd);color:#065f46;font-weight:700">✔ Online booking is ON • '+n+" doctor(s) available</div>":'<div class="inp mb" style="background:var(--amber-bg);border-color:var(--amber-bd);color:#92400e;font-weight:700">⚠ Booking is ON but no doctor is available online. Tick a doctor in the Doctor Schedule tab.</div>'))+
 '<div class="field"><label>Shareable link</label><div class="flex g8"><input class="inp" id="ob-link" readonly value="'+esc(link)+'" style="flex:1"><button class="btn btn-primary sm" id="ob-copy">📋 COPY</button></div></div>'+
-'<div class="flex g8 fw mb"><a class="btn btn-success sm" target="_blank" rel="noopener" href="https://wa.me/?text='+encodeURIComponent("Online appointment book karein: "+link)+'">WhatsApp par share</a><a class="btn btn-primary sm" target="_blank" rel="noopener" href="https://www.facebook.com/sharer/sharer.php?u='+encodeURIComponent(link)+'">Facebook par share</a><a class="btn btn-outline sm" target="_blank" rel="noopener" href="'+esc(link)+'">👁 Page dekhein</a></div>'+
-'<div class="flex g8 fw" style="align-items:center"><canvas id="ob-qr" style="border:1px solid var(--slate-200,#e2e8f0);border-radius:10px;max-width:100%"></canvas><div class="flex g8 fw"><button class="btn btn-outline sm" id="ob-qrdl">⬇ QR download (PNG)</button><button class="btn btn-dark sm" id="ob-qrpr">🖨 QR poster print</button></div></div><p class="hint" style="margin-top:6px">QR scan karne par yahi booking page khulta hai. Page par clinic ka naam, logo, address, phone aur timing Settings se aate hain.</p></div></div>'+
-'<div class="card mb"><div class="card-h"><h2>Booking Rules</h2></div><div class="card-b"><label style="display:flex;gap:8px;align-items:center;font-weight:700;margin-bottom:10px"><input type="checkbox" id="ob-en"'+(cfg.enabled?" checked":"")+'> Online booking chalu</label>'+
-'<div class="grid g4 mb"><div class="field"><label>Kitne din aage tak</label><input class="inp" type="number" id="ob-adv" min="1" max="60" value="'+cfg.advanceDays+'"></div><div class="field"><label>Kam az kam kitne ghante pehle</label><input class="inp" type="number" id="ob-min" min="0" max="48" value="'+cfg.minHoursAhead+'"></div><div class="field"><label>Cancel/Reschedule: kitne ghante pehle tak</label><input class="inp" type="number" id="ob-ch" min="0" max="72" value="'+cfg.cancelHours+'"></div><div class="field"><label>Ek mobile par max upcoming</label><input class="inp" type="number" id="ob-max" min="1" max="10" value="'+cfg.maxActivePerMobile+'"></div></div>'+
-'<div class="flex g8 fw mb"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="ob-can"'+(cfg.allowCancel?" checked":"")+'> Patient khud cancel kar sake</label><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="ob-res"'+(cfg.allowReschedule?" checked":"")+'> Patient khud reschedule kar sake</label><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="ob-auto"'+(cfg.autoConfirm?" checked":"")+'> Online booking khud-ba-khud Confirmed ho (warna Pending rahegi)</label></div>'+
-'<div class="field"><label>Chhuttiyan / band din (YYYY-MM-DD, comma se alag)</label><input class="inp" id="ob-closed" value="'+esc((cfg.closedDates||[]).join(", "))+'" placeholder="2026-12-25, 2027-01-01"></div><button class="btn btn-success" id="ob-save">💾 SAVE SETTINGS</button></div></div>'+
-'<div class="card"><div class="card-h"><h2>WhatsApp / SMS Reminders</h2></div><div class="card-b"><div class="inp" style="background:var(--amber-bg);border-color:var(--amber-bd);color:#92400e;font-size:13px"><b>Automatic reminders abhi ACTIVE NAHI.</b> Iske liye official WhatsApp Business (Meta Cloud) API ka account aur credentials chahiye (ya SMS gateway). Jab aap ye dein ge tab hi chalu karunga. Tab tak: Today tab mein <b>📲 Tomorrow reminders</b> aur har appointment par <b>💬 WHATSAPP</b> button manual taur par aap ke apne WhatsApp mein message kholte hain.</div></div></div>';
-try{zmQRCanvas($("#ob-qr"),link,240)}catch(e){$("#ob-qr").replaceWith(document.createTextNode("QR nahi ban saka"))}
-$("#ob-copy").onclick=async()=>{try{await navigator.clipboard.writeText(link);toast("Link copy ho gaya")}catch(e){$("#ob-link").select();document.execCommand("copy");toast("Link copy ho gaya")}};
+'<div class="flex g8 fw mb"><a class="btn btn-success sm" target="_blank" rel="noopener" href="https://wa.me/?text='+encodeURIComponent("Book an appointment online: "+link)+'">Share on WhatsApp</a><a class="btn btn-primary sm" target="_blank" rel="noopener" href="https://www.facebook.com/sharer/sharer.php?u='+encodeURIComponent(link)+'">Share on Facebook</a><a class="btn btn-outline sm" href="'+esc(link)+'?from=app">👁 Open page</a></div>'+
+'<div class="flex g8 fw" style="align-items:center"><canvas id="ob-qr" style="border:1px solid var(--slate-200,#e2e8f0);border-radius:10px;max-width:100%"></canvas><div class="flex g8 fw"><button class="btn btn-outline sm" id="ob-qrdl">⬇ Download QR (PNG)</button><button class="btn btn-dark sm" id="ob-qrpr">🖨 Print QR poster</button></div></div><p class="hint" style="margin-top:6px">Scanning the QR opens this booking page. The clinic name, logo, address, phone and timing shown on it come from Settings.</p></div></div>'+
+'<div class="card mb"><div class="card-h"><h2>Booking Rules</h2></div><div class="card-b"><label style="display:flex;gap:8px;align-items:center;font-weight:700;margin-bottom:10px"><input type="checkbox" id="ob-en"'+(cfg.enabled?" checked":"")+'> Online booking enabled</label>'+
+'<div class="grid g4 mb"><div class="field"><label>How many days ahead</label><input class="inp" type="number" id="ob-adv" min="1" max="60" value="'+cfg.advanceDays+'"></div><div class="field"><label>Minimum hours before the slot</label><input class="inp" type="number" id="ob-min" min="0" max="48" value="'+cfg.minHoursAhead+'"></div><div class="field"><label>Cancel/Reschedule allowed until (hours before)</label><input class="inp" type="number" id="ob-ch" min="0" max="72" value="'+cfg.cancelHours+'"></div><div class="field"><label>Max upcoming per mobile</label><input class="inp" type="number" id="ob-max" min="1" max="10" value="'+cfg.maxActivePerMobile+'"></div></div>'+
+'<div class="flex g8 fw mb"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="ob-can"'+(cfg.allowCancel?" checked":"")+'> Patient can cancel online</label><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="ob-res"'+(cfg.allowReschedule?" checked":"")+'> Patient can reschedule online</label><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="ob-auto"'+(cfg.autoConfirm?" checked":"")+'> Auto-confirm online bookings (otherwise they stay Pending)</label></div>'+
+'<div class="field"><label>Holidays / closed dates (YYYY-MM-DD, comma separated)</label><input class="inp" id="ob-closed" value="'+esc((cfg.closedDates||[]).join(", "))+'" placeholder="2026-12-25, 2027-01-01"></div><button class="btn btn-success" id="ob-save">💾 SAVE SETTINGS</button></div></div>'+
+'<div class="card"><div class="card-h"><h2>WhatsApp / SMS Reminders</h2></div><div class="card-b"><div class="inp" style="background:var(--amber-bg);border-color:var(--amber-bd);color:#92400e;font-size:13px"><b>Automatic reminders are NOT active.</b> They need an official WhatsApp Business (Meta Cloud) API account and credentials (or an SMS gateway); they will only be switched on once you provide these. Until then, the <b>📲 Tomorrow reminders</b> button on the Today tab and the <b>💬 WHATSAPP</b> button on each appointment open a message in your own WhatsApp, which you send manually.</div></div></div>';
+try{zmQRCanvas($("#ob-qr"),link,240)}catch(e){$("#ob-qr").replaceWith(document.createTextNode("Could not create the QR code"))}
+$("#ob-copy").onclick=async()=>{try{await navigator.clipboard.writeText(link);toast("Link copied")}catch(e){$("#ob-link").select();document.execCommand("copy");toast("Link copied")}};
 $("#ob-qrdl").onclick=()=>{const a=document.createElement("a");a.download="booking-qr.png";a.href=$("#ob-qr").toDataURL("image/png");a.click()};
-$("#ob-qrpr").onclick=()=>{const cv=document.createElement("canvas");zmQRCanvas(cv,link,520);printHTML('<div style="text-align:center;font-family:Arial,sans-serif;padding:20px"><h1 style="margin:0">'+esc(app.settings.clinicName||"")+'</h1><h2 style="margin:6px 0 14px">Scan karke appointment book karein<br>Scan to book an appointment</h2><img src="'+cv.toDataURL("image/png")+'" style="width:340px;max-width:100%"><p style="font-size:16px;margin-top:10px;word-break:break-all">'+esc(link)+"</p>"+(app.settings.phone?"<p>Ph: "+esc(app.settings.phone)+"</p>":"")+"</div>","A4")};
+$("#ob-qrpr").onclick=()=>{const cv=document.createElement("canvas");zmQRCanvas(cv,link,520);printHTML('<div style="text-align:center;font-family:Arial,sans-serif;padding:20px"><h1 style="margin:0">'+esc(app.settings.clinicName||"")+'</h1><h2 style="margin:6px 0 14px">Scan to book an appointment</h2><img src="'+cv.toDataURL("image/png")+'" style="width:340px;max-width:100%"><p style="font-size:16px;margin-top:10px;word-break:break-all">'+esc(link)+"</p>"+(app.settings.phone?"<p>Ph: "+esc(app.settings.phone)+"</p>":"")+"</div>","A4")};
 $("#ob-save").onclick=async()=>{const b=$("#ob-save"),n2=(i,lo,hi)=>Math.min(hi,Math.max(lo,Math.trunc(Number($(i).value)||0)));
-const closed=$("#ob-closed").value.split(/[,\s]+/).map(x=>x.trim()).filter(Boolean);const badD=closed.filter(x=>!validDate(x));if(badD.length){toast("Ghalat date: "+badD[0]+" (format YYYY-MM-DD)","error");return}
-b.disabled=true;try{await apptSaveCfg(cf=>{cf.enabled=$("#ob-en").checked;cf.advanceDays=n2("#ob-adv",1,60);cf.minHoursAhead=n2("#ob-min",0,48);cf.cancelHours=n2("#ob-ch",0,72);cf.maxActivePerMobile=n2("#ob-max",1,10)||3;cf.allowCancel=$("#ob-can").checked;cf.allowReschedule=$("#ob-res").checked;cf.autoConfirm=$("#ob-auto").checked;cf.closedDates=closed});toast("Settings save ho gayin");pageAppointments()}catch(e){toast("Save nahi hua: "+(e&&e.message||e),"error");b.disabled=false}}}
+const closed=$("#ob-closed").value.split(/[,\s]+/).map(x=>x.trim()).filter(Boolean);const badD=closed.filter(x=>!validDate(x));if(badD.length){toast("Invalid date: "+badD[0]+" (use YYYY-MM-DD)","error");return}
+b.disabled=true;try{await apptSaveCfg(cf=>{cf.enabled=$("#ob-en").checked;cf.advanceDays=n2("#ob-adv",1,60);cf.minHoursAhead=n2("#ob-min",0,48);cf.cancelHours=n2("#ob-ch",0,72);cf.maxActivePerMobile=n2("#ob-max",1,10)||3;cf.allowCancel=$("#ob-can").checked;cf.allowReschedule=$("#ob-res").checked;cf.autoConfirm=$("#ob-auto").checked;cf.closedDates=closed});toast("Settings saved");pageAppointments()}catch(e){toast("Could not save: "+(e&&e.message||e),"error");b.disabled=false}}}
 }
 /* ---- OPD visit se jorna (OPD token ka purana tareeqa bilkul nahi badla) ---- */
 function apptPrefillNV(nv){
@@ -5039,7 +5039,7 @@ const p=a.patientId&&app.patients.find(x=>x.patientId===a.patientId),set=(i,v)=>
 if(p){nv._patientDbId=p.id;set("#nv-name",p.name);set("#nv-age",p.age||"");set("#nv-ageunit",p.ageUnit||"Years");set("#nv-gender",p.gender||"Male");set("#nv-mobile",p.mobile||"");set("#nv-address",p.address||"")}
 else{set("#nv-name",a.name);set("#nv-age",a.age||"");set("#nv-ageunit",a.ageUnit||"Years");if(a.gender)set("#nv-gender",a.gender);set("#nv-mobile",a.mobile||"")}
 if(app.doctors.some(d=>d.id===a.doctorId)){set("#nv-doc",a.doctorId);const e=$("#nv-doc");if(e)e.dispatchEvent(new Event("change"))}
-toast("Appointment "+a.bookingId+" ka data bhar diya gaya — ab Visit save karein","info");return true}
+toast("Appointment "+a.bookingId+" data has been filled in. Now save the visit.","info");return true}
 async function apptAfterVisit(a,v){
 await apptRefresh();const cur=app.appointments.find(x=>x.id===a.id)||a;if(cur.visitId)return;
 const mx=apptList().filter(x=>x.doctorId===cur.doctorId&&x.date===cur.date).reduce((m,x)=>Math.max(m,Number(x.queueNo)||0),0);

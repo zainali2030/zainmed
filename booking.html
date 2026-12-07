@@ -14,6 +14,7 @@ header{background:linear-gradient(135deg,var(--pri),var(--pri2));color:#fff;padd
 header .in{max-width:760px;margin:0 auto;display:flex;gap:14px;align-items:center}
 header img{width:64px;height:64px;border-radius:14px;background:#fff;object-fit:contain;padding:4px;flex:none}
 header h1{margin:0;font-size:22px;line-height:1.2}header p{margin:2px 0 0;font-size:13px;opacity:.92}
+.back{display:inline-flex;align-items:center;gap:6px;color:#fff;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.45);border-radius:10px;padding:8px 14px;font-weight:800;font-size:14px;text-decoration:none}
 .tabs{display:flex;gap:6px;margin:-14px 0 12px;position:relative}
 .tab{flex:1;padding:12px 8px;border:0;border-radius:12px;font-weight:800;font-size:14px;background:#fff;color:var(--mu);box-shadow:0 2px 8px rgba(15,23,42,.12);cursor:pointer}
 .tab.on{background:var(--pri);color:#fff}
@@ -56,7 +57,7 @@ footer{text-align:center;color:var(--mu);font-size:12px;margin-top:18px}
 </style>
 </head>
 <body>
-<header><div class="in"><img id="logo" class="hide" alt=""><div><h1 id="cn">Book an Appointment</h1><p id="cm"></p></div></div></header>
+<header><div class="in" id="backrow" style="margin-bottom:12px"><a class="back" id="back" href="/#appointments">← Back to ZainMed</a></div><div class="in"><img id="logo" class="hide" alt=""><div><h1 id="cn">Book an Appointment</h1><p id="cm"></p></div></div></header>
 <div class="wrap">
 <noscript><div class="msg e">Please enable JavaScript to book an appointment online.</div></noscript>
 <div id="boot" class="card" style="margin-top:14px;text-align:center"><span class="spin"></span> Loading…</div>
@@ -114,6 +115,9 @@ var $=function(s){return document.querySelector(s)};
 var parts=location.pathname.split("/").filter(Boolean);
 var CODE=(parts[0]==="book"&&parts[1])||new URLSearchParams(location.search).get("c")||"default";
 CODE=String(CODE).toLowerCase().replace(/[^a-z0-9_-]/g,"");
+/* "Back" button sirf tab dikhta hai jab page software ke andar se khola gaya ho (?from=app) — patients ko nazar nahi aata */
+var FROM_APP=new URLSearchParams(location.search).get("from")==="app";
+if(!FROM_APP){var br=document.getElementById("backrow");if(br)br.parentNode.removeChild(br)}
 var API="/api/public/"+encodeURIComponent(CODE)+"/";
 var S={info:null,doc:null,date:null,time:null,busy:false,last:null};
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
