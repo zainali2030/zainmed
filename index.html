@@ -2871,6 +2871,14 @@ const pays=[];if(Number(v.received)>0)pays.push({amount:Number(v.received),metho
 (app.payments||[]).filter(p=>p.visitId===v.id&&p.status!=="Cancelled").forEach(p=>{const k=p.kind||"payment";if(k==="payment"||k==="advanceUse"||k==="refund")pays.push({amount:Number(p.amount)||0,method:p.method||(k==="advanceUse"?"Advance Adjustment":""),kind:k,status:p.status})});
 const method={};let received=0;pays.forEach(p=>{const a=(p.kind==="refund"?-1:1)*(Number(p.amount)||0)*share;received+=a;method[p.method||"Unspecified"]=(method[p.method||"Unspecified"]||0)+a});
 const names=its.map(i=>i.description).join(" | ");out.push({date:v.date,visitId:v.id,mr:padMr(v.patientId),patient:v.patientName,tests:names,billed:r2(billed),received:r2(received),due:r2(Math.max(0,billed-received)),methods:method})});return out};
+const usCollectionRows=()=>{const out=[];(app.visits||[]).filter(v=>v.status!=="Cancelled"&&inRange(v.date,from,to)).forEach(v=>{
+const its=(v.items||[]).filter(i=>i.category==="ultrasound");if(!its.length)return;
+const billed=its.reduce((a,i)=>a+(Number(i.amount)||0),0),total=Number(v.total)||billed,share=total>0?billed/total:1;
+const pays=[];if(Number(v.received)>0)pays.push({amount:Number(v.received),method:v.paymentMethod||"Cash",kind:"payment"});
+(app.payments||[]).filter(p=>p.visitId===v.id&&p.status!=="Cancelled").forEach(p=>{const k=p.kind||"payment";if(k==="payment"||k==="advanceUse"||k==="refund")pays.push({amount:Number(p.amount)||0,method:p.method||(k==="advanceUse"?"Advance Adjustment":""),kind:k})});
+const methods={};let received=0;pays.forEach(p=>{const a=(p.kind==="refund"?-1:1)*(Number(p.amount)||0)*share;received+=a;methods[p.method||"Unspecified"]=(methods[p.method||"Unspecified"]||0)+a});
+out.push({date:v.date,visitId:v.id,mr:padMr(v.patientId),patient:v.patientName,studies:its.map(i=>i.description).join(" | "),billed:r2(billed),received:r2(received),due:r2(Math.max(0,billed-received)),methods:methods});});return out};
+const usTestWiseRows=()=>{const g={};(app.visits||[]).filter(v=>v.status!=="Cancelled"&&inRange(v.date,from,to)).forEach(v=>(v.items||[]).filter(i=>i.category==="ultrasound").forEach(i=>{const k=String(i.description||"Unnamed Ultrasound").trim(),x=g[k]||(g[k]={name:k,count:0,billed:0});x.count+=Number(i.qty)||1;x.billed+=Number(i.amount)||0}));return Object.values(g).sort((a,b)=>a.name.localeCompare(b.name)).map(x=>[x.name,x.count,r2(x.billed),(app.usreports||[]).filter(r=>inRange(r.date,from,to)&&r.typeName===x.name).length])};
 const lbTestWiseRows=()=>{const g={};(app.visits||[]).filter(v=>v.status!=="Cancelled"&&inRange(v.date,from,to)).forEach(v=>(v.items||[]).filter(i=>i.category==="lab").forEach(i=>{const k=String(i.description||"Unnamed Test").trim();const x=g[k]||(g[k]={name:k,count:0,billed:0});x.count+=Number(i.qty)||1;x.billed+=Number(i.amount)||0}));return Object.values(g).sort((a,b)=>a.name.localeCompare(b.name)).map(x=>[x.name,x.count,r2(x.billed),(app.labreports||[]).filter(r=>inRange(r.date,from,to)&&(r.tests||[]).some(t=>t.name===x.name)).length])};
 const drawList=()=>{
 const q=$("#tm-q").value.trim().toLowerCase();
@@ -2927,7 +2935,8 @@ return '<tr><td style="font-size:12px;white-space:nowrap">'+fmtDate(r.date)+'<di
 lbBind($("#tm-wrows"),()=>drawWork())};
 const drawWork=()=>{
 const rows=workList(),total=rows.reduce((a,b)=>a+b.amount,0);
-$("#tm-count").textContent=rows.length;$("#tm-amt").textContent=s.currency+" "+fmtMoney(total);
+const usCash=isUS?usCollectionRows().reduce((a,b)=>a+b.received,0):0;
+$("#tm-count").textContent=rows.length;$("#tm-amt").textContent=s.currency+" "+fmtMoney(isUS?usCash:total);
 $("#tm-wrows").innerHTML=rows.length?rows.map(r=>
 '<tr><td style="font-size:12px;white-space:nowrap">'+fmtDate(r.date)+'<div style="color:var(--slate-500)">'+fmtTime(r.time)+"</div></td>"+
 '<td><span class="tok">'+r.token+'</span></td><td class="mr">'+esc(padMr(r.patientId))+'</td><td style="font-weight:600">'+esc(r.name)+'</td><td style="font-size:12px">'+esc(r.doctor||"-")+"</td>"+
@@ -2941,9 +2950,9 @@ $("#page").innerHTML=
 '<div class="grid g3 mb">'+
 '<div class="mini-stat" style="background:var(--blue-50);border-color:var(--blue-200);color:#1e3a8a"><div class="lbl">'+(isUS?"Ultrasound Services":isINJ?"Injections / Drips in List":"Tests in Price List")+'</div><div class="val">'+listCount+"</div></div>"+
 '<div class="mini-stat" style="background:var(--green-bg);border-color:var(--green-bd);color:#065f46"><div class="lbl">'+(isUS?"Studies in Period":"Patients in Period")+'</div><div class="val" id="tm-count">0</div></div>'+
-'<div class="mini-stat" style="background:var(--violet-bg);border-color:#ddd6fe;color:#5b21b6"><div class="lbl">'+(isLAB?"Lab Charges (Billed)":"Collection in Period")+'</div><div class="val" id="tm-amt">—</div></div></div>'+
+'<div class="mini-stat" style="background:var(--violet-bg);border-color:#ddd6fe;color:#5b21b6"><div class="lbl">'+(isLAB?"Lab Charges (Billed)":isUS?"Allocated Received":"Collection in Period")+'</div><div class="val" id="tm-amt">—</div></div></div>'+
 '<div class="card"><div class="card-h"><div><h2>'+(isUS?"Ultrasound":isINJ?"Injection / Drip":"Laboratory Test")+' Price List</h2><div class="sub">Prices are added to the patient bill automatically when selected at the counter</div></div>'+
-'<div class="flex g8 fw"><button class="btn btn-outline sm" id="tm-csv">⬇ CSV</button>'+((isLAB)?'<button class="btn btn-outline sm" id="tm-testcsv">TEST-WISE CSV</button><button class="btn btn-outline sm" id="tm-labcollection" title="Payments are allocated to laboratory charges proportionally for mixed bills">LAB COLLECTION CSV</button>':"")+((isUS||isLAB)?'<button class="btn btn-outline sm" id="tm-common">📥 ADD COMMON TESTS</button>':"")+'<button class="btn btn-outline sm" id="tm-dedup">🧹 DUPLICATE HATAYEIN</button>'+((isUS||isLAB)?'<button class="btn btn-primary sm" id="tm-report">➕ NEW REPORT (Manual)</button>':"")+'<button class="btn btn-success sm" id="tm-add">➕ '+(isUS?"ADD ULTRASOUND":isINJ?"ADD INJECTION / DRIP":"ADD TEST")+"</button></div></div>"+
+'<div class="flex g8 fw"><button class="btn btn-outline sm" id="tm-csv">⬇ CSV</button>'+((isLAB)?'<button class="btn btn-outline sm" id="tm-testcsv">TEST-WISE CSV</button><button class="btn btn-outline sm" id="tm-labcollection" title="Payments are allocated to laboratory charges proportionally for mixed bills">LAB COLLECTION CSV</button>':isUS?'<button class="btn btn-outline sm" id="tm-uscollection" title="Visit-level payments are allocated proportionally to ultrasound charges">US COLLECTION CSV</button><button class="btn btn-outline sm" id="tm-ustestcsv">STUDY-WISE CSV</button>':"")+((isUS||isLAB)?'<button class="btn btn-outline sm" id="tm-common">📥 ADD COMMON TESTS</button>':"")+'<button class="btn btn-outline sm" id="tm-dedup">🧹 DUPLICATE HATAYEIN</button>'+(isUS?'<button class="btn btn-outline sm" id="tm-us-appt">📅 BOOK ULTRASOUND APPOINTMENT</button>':"")+((isUS||isLAB)?'<button class="btn btn-primary sm" id="tm-report">➕ NEW REPORT (Manual)</button>':"")+'<button class="btn btn-success sm" id="tm-add">➕ '+(isUS?"ADD ULTRASOUND":isINJ?"ADD INJECTION / DRIP":"ADD TEST")+"</button></div></div>"+
 '<div class="card-b"><input class="inp mb" id="tm-q" placeholder="🔍 Search test / category…"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Name</th><th>Category</th><th>Price</th><th>Status</th><th>Actions</th></tr></thead><tbody id="tm-rows"></tbody></table></div></div></div>'+
 '<div class="card"><div class="card-h"><div><h2>'+(isUS?"Ultrasound":isINJ?"Injection / Drip":"Laboratory")+' Work List</h2><div class="sub">Patients who have been charged for these services</div></div>'+
 '<div class="flex g8 fw"><input class="inp" type="date" id="tm-from" style="width:150px" value="'+from+'"><input class="inp" type="date" id="tm-to" style="width:150px" value="'+to+'">'+
@@ -2953,7 +2962,7 @@ $("#tm-q").addEventListener("input",drawList);
 $("#tm-from").addEventListener("change",e=>{from=e.target.value;drawWork()});
 $("#tm-to").addEventListener("change",e=>{to=e.target.value;drawWork()});
 if(isUS||isLAB)$("#tm-st").addEventListener("change",drawWork);
-$("#tm-add").onclick=()=>testModal({id:"",name:"",category:isUS?"Ultrasound":isINJ?"Injection":"Haematology",type:type,price:0,active:true},type);if(isUS)$("#tm-report").onclick=ultrasoundReportModal;if(isLAB)$("#tm-report").onclick=()=>lbEditor({},()=>drawWork());
+$("#tm-add").onclick=()=>testModal({id:"",name:"",category:isUS?"Ultrasound":isINJ?"Injection":"Haematology",type:type,price:0,active:true},type);if(isUS){$("#tm-report").onclick=ultrasoundReportModal;$("#tm-us-appt").onclick=()=>{go("appointments");setTimeout(()=>{const b=$("#ap-new");if(b){b.click();setTimeout(()=>{const f=$("#an-reason");if(f)f.value="Ultrasound Appointment"},80)}},80)}}if(isLAB)$("#tm-report").onclick=()=>lbEditor({},()=>drawWork());
 $("#tm-dedup").onclick=async()=>{
 const grp={};app.tests.filter(t=>t.type===type).slice().sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||"")).forEach(t=>{const k=String(t.name).trim().toLowerCase();(grp[k]=grp[k]||[]).push(t)});
 const del=[];Object.values(grp).forEach(g=>{if(g.length>1){const keep=g.find(x=>num(x.price)>0)||g[0];g.forEach(x=>{if(x!==keep)del.push(x)})}});
@@ -2970,6 +2979,8 @@ await qBulk("tests",add.map(x=>({id:id("tst"),name:x[0],category:x[1],type:type,
 await audit(app.user.username,"CREATE","tests","bulk",add.length+" common "+type+" tests");await loadData();toast(add.length+" tests add ho gaye");pageTestModule(type)};
 $("#tm-csv").onclick=()=>downloadCSV(type+"_price_list.csv",["Name","Category","Price","Status"],app.tests.filter(t=>t.type===type).map(t=>[t.name,t.category,t.price,t.active?"Active":"Inactive"]));
 if(isLAB&&$("#tm-testcsv"))$("#tm-testcsv").onclick=()=>downloadCSV("lab_test_wise_"+from+"_"+to+".csv",["Test","Quantity","Billed Amount","Reports Entered"],lbTestWiseRows());
+if(isUS&&$("#tm-ustestcsv"))$("#tm-ustestcsv").onclick=()=>downloadCSV("ultrasound_study_wise_"+from+"_"+to+".csv",["Study","Quantity","Billed Amount","Reports Entered"],usTestWiseRows());
+if(isUS&&$("#tm-uscollection"))$("#tm-uscollection").onclick=()=>downloadCSV("ultrasound_collection_"+from+"_"+to+".csv",["Date","Visit ID","MR No","Patient","Studies","Ultrasound Charges","Allocated Received (Proportional)","Allocated Due","Payment Method Allocation"],usCollectionRows().map(r=>[r.date,r.visitId,r.mr,r.patient,r.studies,r.billed,r.received,r.due,Object.entries(r.methods).map(x=>x[0]+": "+r2(x[1])).join(" | ")]));
 if(isLAB&&$("#tm-labcollection"))$("#tm-labcollection").onclick=()=>{const rows=lbCollectionRows();downloadCSV("lab_collection_"+from+"_"+to+".csv",["Date","Visit ID","MR No","Patient","Tests","Lab Billed","Allocated Net Received (Proportional)","Allocated Due","Payment Method Allocation"],rows.map(r=>[r.date,r.visitId,r.mr,r.patient,r.tests,r.billed,r.received,r.due,Object.entries(r.methods).map(x=>x[0]+": "+r2(x[1])).join(" | ")]))};
 $("#tm-wcsv").onclick=()=>downloadCSV(type+"_worklist_"+from+"_"+to+".csv",["Date","Time","Token","MR No","Patient","Doctor","Items","Amount"],workList().map(r=>[r.date,r.time,r.token,padMr(r.patientId),r.name,r.doctor,r.items.join(" | "),r.amount]));
 $("#tm-print").onclick=()=>{const rows=workList();
@@ -2977,7 +2988,7 @@ printReport({title:isUS?"Ultrasound Report":isINJ?"Injection / Drip Report":"Lab
 headers:["Date","Token","MR No","Patient","Doctor",isUS?"Ultrasound":isINJ?"Injection / Drip":"Tests","Amount"],
 align:["left","center","left","left","left","left","right"],
 rows:rows.map(r=>[fmtDate(r.date),r.token,padMr(r.patientId),r.name,r.doctor||"-",r.items.join(", "),fmtMoney(r.amount)]),
-summary:[[isUS?"Total Ultrasound Studies":isINJ?"Total Injection / Drip Patients":"Total Lab Patients",String(rows.length)],[isLAB?"Total Lab Charges (Billed)":"Total Collection",s.currency+" "+fmtMoney(rows.reduce((a,b)=>a+b.amount,0))]]})};
+summary:[[isUS?"Total Ultrasound Studies":isINJ?"Total Injection / Drip Patients":"Total Lab Patients",String(rows.length)],[isUS?"Ultrasound Charges (Billed)":isLAB?"Total Lab Charges (Billed)":"Total Collection",s.currency+" "+fmtMoney(rows.reduce((a,b)=>a+b.amount,0))]].concat(isUS?[["Allocated Received (Proportional)",s.currency+" "+fmtMoney(usCollectionRows().reduce((a,b)=>a+b.received,0))],["Allocated Due",s.currency+" "+fmtMoney(usCollectionRows().reduce((a,b)=>a+b.due,0))]]:[])})};
 drawList();drawWork();
 }
 
@@ -3173,8 +3184,8 @@ pad("small","msk","Ultrasound Joint / Musculoskeletal (Shoulder, Knee, etc.)","J
 pad("small","custom","Other Ultrasound (Custom — write the title yourself)","Custom Report",[],
 ["Length (cm)","Width (cm)","Depth (cm)","Size (mm)"],{customTitle:true});
 })();
-function usGroupedOptions(){return US_GROUPS.map(g=>'<optgroup label="'+esc(g[1])+'">'+US_TYPES.filter(t=>t.group===g[0]).map(t=>'<option value="'+t.id+'">'+esc(t.name)+'</option>').join("")+'</optgroup>').join("")}
-const usType=id=>US_TYPES.find(t=>t.id===id)||US_TYPES[0];
+function usGroupedOptions(){return US_GROUPS.map(g=>'<optgroup label="'+esc(g[1])+'">'+US_TYPES.filter(t=>t.group===g[0]).map(t=>'<option value="'+t.id+'">'+esc(usType(t.id).name)+'</option>').join("")+'</optgroup>').join("")}
+const usType=id=>{const base=US_TYPES.find(t=>t.id===id)||US_TYPES[0],ov=((app.settings||{}).usTemplateOverrides||{})[base.id];return ov?Object.assign({},base,{name:ov.name||base.name,sections:ov.sections||base.sections,meas:ov.meas||base.meas}):base};
 function usGuessType(desc){const d=String(desc||"").toLowerCase();
 if(/doppler|colou?r flow|duplex/.test(d)){
 if(/carotid|vertebral/.test(d))return"dopcar";
@@ -3234,6 +3245,8 @@ const b=usBody(r);const E=esc;
 const base=Number(s.reportFontSize||12),logo=Number(s.logoSize||56);
 const clinic=E(s.clinicName||""),addr=E([s.address,s.phone,s.phone2].filter(Boolean).join(" • "));
 const ageTxt=E((r.age||"")+(r.age?" "+(r.ageUnit||"Years"):""));
+const sigDoc=(app.doctors||[]).find(d=>(r.doctorId&&d.id===r.doctorId)||(!r.doctorId&&r.doctor&&d.name===r.doctor));
+const sigUrl=r.signatureDataUrl||(sigDoc&&sigDoc.signatureDataUrl)||"";
 if(A4){const f=base;
 const logoH=s.logoDataUrl?'<img src="'+s.logoDataUrl+'" style="width:'+logo+'px;height:'+logo+'px;object-fit:contain">':shieldSVG(logo,"#1d4ed8");
 const info=[["Patient Name",E(r.patientName)],["MR No",E(padMr(r.patientId)||r.mrNo||"")],["Age / Gender",ageTxt+(r.gender?" / "+E(r.gender):"")],["Date",E(fmtDate(r.date))],["Ref. By",E(r.refBy||"")],["Token",E(r.token||"")]];
@@ -3248,7 +3261,7 @@ return '<div style="font-family:Arial,Helvetica,sans-serif;color:#111;font-size:
 '<table style="width:100%;border:1px solid #999;border-collapse:collapse;font-size:'+f+'px;margin-bottom:12px">'+rows+'</table>'+
 '<table style="width:100%;border-collapse:collapse;font-size:'+f+'px">'+find+'</table>'+mt+
 (r.remarks&&r.remarks.trim()?'<div style="margin-top:12px;break-inside:avoid"><b>Remarks / Impression:</b><div style="white-space:pre-wrap;margin-top:3px">'+E(r.remarks)+'</div></div>':"")+
-'<div style="display:flex;justify-content:flex-end;margin-top:50px;break-inside:avoid"><div style="border-top:1px solid #111;min-width:220px;text-align:center;padding-top:6px"><b>'+E(r.doctor||"")+'</b><div style="font-size:'+(f-1)+'px">Sonologist / Radiologist</div></div></div>'+
+'<div style="display:flex;justify-content:flex-end;margin-top:35px;break-inside:avoid"><div style="min-width:220px;text-align:center">'+(sigUrl?'<img src="'+E(sigUrl)+'" style="display:block;margin:0 auto 3px;max-width:170px;max-height:58px;object-fit:contain">':"")+'<div style="border-top:1px solid #111;padding-top:5px"><b>'+E(r.doctor||"")+'</b><div style="font-size:'+(f-1)+'px">Sonologist / Radiologist</div></div></div></div>'+
 (s.footerText?'<p style="text-align:center;font-size:'+Math.max(9,f-2)+'px;margin-top:18px;color:#444">'+E(s.footerText)+'</p>':"")+'</div>'}
 /* ---- Thermal (58 / 80 mm) ---- */
 const w=size==="58"?"54mm":"74mm";
@@ -3264,21 +3277,70 @@ return '<div style="width:'+w+';font-family:Arial,Helvetica,sans-serif;color:#00
 li("Patient",E(r.patientName))+li("MR No",E(padMr(r.patientId)||r.mrNo||""))+li("Age/Sex",ageTxt+(r.gender?" / "+E(r.gender):""))+li("Date",E(fmtDate(r.date)))+li("Ref By",E(r.refBy||""))+li("Token",E(r.token||""))+li("Para",E(r.para||""))+li("LMP",E(r.lmp||""))+hr+
 fnd+mt2+
 (r.remarks&&r.remarks.trim()?'<div style="margin-top:5px"><b>Remarks:</b><div style="white-space:pre-wrap">'+E(r.remarks)+'</div></div>':"")+hr+
-'<div style="text-align:center;margin-top:14px"><div style="border-top:1px solid #000;display:inline-block;min-width:60%;padding-top:2px"><b>'+E(r.doctor||"Sonologist")+'</b></div></div>'+
+'<div style="text-align:center;margin-top:10px">'+(sigUrl?'<img src="'+E(sigUrl)+'" style="display:block;margin:0 auto 2px;max-width:125px;max-height:42px;object-fit:contain">':"")+'<div style="border-top:1px solid #000;display:inline-block;min-width:60%;padding-top:2px"><b>'+E(r.doctor||"Sonologist")+'</b></div></div>'+
 (s.footerText?'<div style="text-align:center;font-size:'+(f-1.5)+'px;margin-top:6px">'+E(s.footerText)+'</div>':"")+'<div style="height:8mm"></div></div>'}
 function usPrint(r,mode){
 if(mode==="A4")printHTML(usReportHTML(r,"A4"),"A4");
 else{const sz=usThermalSize();printHTML(usReportHTML(r,sz),sz)}}
 
+/* ---- PDF export and manual WhatsApp sharing ---- */
+async function usPDF(r,share){
+const patient=(app.patients||[]).find(p=>p.patientId===r.patientId)||{};
+const mobile=patient.mobile||patient.phone||"";
+const fileName=((app.settings&&app.settings.clinicName)||"ZainMed").replace(/[^A-Za-z0-9]+/g,"_").slice(0,24)+"_Ultrasound_"+(r.patientId||"Patient").replace(/[^A-Za-z0-9]+/g,"_")+"_"+(r.date||today())+".pdf";
+try{
+ toast("Creating ultrasound PDF…","info");
+ const pdf=await makePDF(usReportHTML(r,"A4"),"A4");
+ const blob=pdf.output("blob"),file=new File([blob],fileName,{type:"application/pdf"});
+ if(share&&navigator.canShare&&navigator.canShare({files:[file]})&&navigator.share){
+   await navigator.share({files:[file],title:"Ultrasound Report — "+r.patientName,text:"Ultrasound report from "+((app.settings&&app.settings.clinicName)||"ZainMed")});
+   try{await audit(app.user.username,"SHARE","usreports",r.id,"Ultrasound PDF shared using device share sheet")}catch(e){}
+   return;
+ }
+ pdf.save(fileName);
+ if(share){
+   const msg="Dear "+(r.patientName||"Patient")+", your ultrasound report from "+((app.settings&&app.settings.clinicName)||"our clinic")+" dated "+fmtDate(r.date)+" is ready. Please find the PDF attached.";
+   openWA(mobile,msg);
+   toast("PDF downloaded. WhatsApp draft opened; attach the downloaded PDF manually.","info");
+ }else toast("Ultrasound PDF downloaded","success");
+ try{await audit(app.user.username,share?"SHARE":"EXPORT","usreports",r.id,"Ultrasound PDF "+(share?"prepared for WhatsApp":"downloaded"))}catch(e){}
+}catch(e){console.error(e);toast("PDF export could not complete. Use Print A4 and choose Save as PDF.","error")}
+}
+
 /* ---- viewer ---- */
 function usView(r,onChange){
 const ov=openModal("Ultrasound Report — "+r.patientName,
 '<div style="background:#fff;border:1px solid var(--slate-300);border-radius:8px;padding:18px;overflow:auto;max-height:68vh">'+usReportHTML(r,"A4")+'</div>',
-'<button class="btn btn-neutral" data-close>Close</button><button class="btn btn-outline" id="usv-edit">✏️ EDIT</button><button class="btn btn-dark" id="usv-a4">🖨 PRINT A4</button><button class="btn btn-primary" id="usv-th">🧾 THERMAL '+usThermalSize()+'mm</button>',true);
+'<button class="btn btn-neutral" data-close>Close</button><button class="btn btn-outline" id="usv-edit">✏️ EDIT</button><button class="btn btn-dark" id="usv-a4">🖨 PRINT A4</button><button class="btn btn-primary" id="usv-th">🧾 THERMAL '+usThermalSize()+'mm</button><button class="btn btn-outline" id="usv-pdf">📄 PDF</button><button class="btn btn-success" id="usv-wa">💬 WHATSAPP</button>',true);
 ov.querySelector("[data-close]").onclick=()=>ov.remove();
 ov.querySelector("#usv-a4").onclick=()=>usPrint(r,"A4");
 ov.querySelector("#usv-th").onclick=()=>usPrint(r,"TH");
+ov.querySelector("#usv-pdf").onclick=()=>usPDF(r,false);
+ov.querySelector("#usv-wa").onclick=()=>usPDF(r,true);
 ov.querySelector("#usv-edit").onclick=()=>{ov.remove();usEditor({report:r},onChange)}}
+
+/* ---- per-clinic editable report template manager ---- */
+function usTemplateModal(typeId,onSaved){
+const base=US_TYPES.find(t=>t.id===typeId)||US_TYPES[0],current=usType(typeId);
+const lines=(current.sections||[]).flatMap(sec=>(sec[1]||[]).map(f=>sec[0]+" | "+f)).join("\n");
+const ov=openModal("Edit Ultrasound Template — "+current.name,
+'<div class="field"><label>Template Name</label><input class="inp" id="ust-name" value="'+esc(current.name)+'"></div>'+
+'<div class="field"><label>Findings (one per line: SECTION NAME | Finding text)</label><textarea class="inp" id="ust-find" rows="12" style="font-family:monospace">'+esc(lines)+'</textarea><p class="hint">Keep the section name before the | character. Findings in the same section will be grouped together.</p></div>'+
+'<div class="field"><label>Measurements (one per line)</label><textarea class="inp" id="ust-meas" rows="5">'+esc((current.meas||[]).join("\n"))+'</textarea></div>'+
+'<p class="hint">Changes apply to this clinic&#39;s future reports and report editor. Previously saved reports remain unchanged.</p>',
+'<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="ust-save">💾 SAVE TEMPLATE</button>',true);
+ ov.querySelector("[data-close]").onclick=()=>ov.remove();
+ ov.querySelector("#ust-save").onclick=async()=>{
+ const name=ov.querySelector("#ust-name").value.trim(),raw=ov.querySelector("#ust-find").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),groups=[];
+ if(!name){toast("Template name is required","error");return}
+ raw.forEach(line=>{const i=line.indexOf("|"),section=(i<0?"GENERAL":line.slice(0,i)).trim()||"GENERAL",finding=(i<0?line:line.slice(i+1)).trim();if(!finding)return;let g=groups.find(x=>x[0]===section);if(!g){g=[section,[]];groups.push(g)}g[1].push(finding)});
+ if(!groups.length){toast("Add at least one finding","error");return}
+ const measurements=ov.querySelector("#ust-meas").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+ const all=Object.assign({},app.settings,{usTemplateOverrides:Object.assign({},app.settings.usTemplateOverrides||{},{[typeId]:{name:name,sections:groups,meas:measurements}})});
+ const b=ov.querySelector("#ust-save");b.disabled=true;
+ try{await saveSettingsObj(all);await audit(app.user.username,"UPDATE","settings","usTemplateOverrides","Updated ultrasound template "+base.id);toast("Ultrasound template saved");ov.remove();if(onSaved)onSaved()}catch(e){b.disabled=false;toast("Template not saved: "+(e.message||e),"error")}
+ };
+}
 
 /* ---- editor (New / Edit) ---- */
 function usEditor(opts,onChange){
@@ -3305,7 +3367,7 @@ const ov=openModal(old?"Edit Ultrasound Report":"New Ultrasound Report",
 '<div class="card mb"><div class="card-h"><b>MEASUREMENTS</b><button class="btn btn-outline sm" id="usr-addm" type="button">➕ ADD ROW</button></div><div class="card-b"><div class="grid g2" id="usr-meas"></div></div></div>'+
 '<div class="field"><label>Remarks / Impression</label><textarea class="inp" id="usr-remarks" rows="3">'+esc(R.remarks||"")+'</textarea></div>'+
 '<p class="hint">Only ticked findings are printed in the final report. Unticked findings will not appear in the print.</p>',
-'<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="usr-save">💾 SAVE</button><button class="btn btn-dark" id="usr-a4">💾 SAVE + 🖨 A4</button><button class="btn btn-primary" id="usr-th">💾 SAVE + 🧾 THERMAL</button>',true);
+'<button class="btn btn-neutral" data-close>Cancel</button>'+(can("settings")?'<button class="btn btn-outline" id="usr-template">⚙ EDIT TEMPLATE</button>':"")+'<button class="btn btn-success" id="usr-save">💾 SAVE</button><button class="btn btn-dark" id="usr-a4">💾 SAVE + 🖨 A4</button><button class="btn btn-primary" id="usr-th">💾 SAVE + 🧾 THERMAL</button>',true);
 const $q=sel=>ov.querySelector(sel);
 $q("#usr-type").value=startType;$q("#usr-title").value=(old&&usType(old.type).customTitle&&old.typeName)||"";
 let measVals={};if(old&&old.measurements)old.measurements.forEach(m=>{measVals[m.label]=m.value});
@@ -3331,6 +3393,7 @@ customM.map((m,i)=>'<div class="field" data-cm="'+i+'" style="grid-column:span 2
 ov.querySelectorAll("[data-cmx]").forEach(b=>b.onclick=()=>{collectMeas();customM.splice(Number(b.dataset.cmx),1);drawMeas()})};
 $q("#usr-addm").onclick=()=>{collectMeas();customM.push({label:"",value:""});drawMeas()};
 $q("#usr-type").onchange=()=>{collectMeas();renderFields()};
+const tplBtn=$q("#usr-template");if(tplBtn)tplBtn.onclick=()=>{collectMeas();usTemplateModal($q("#usr-type").value,()=>renderFields())};
 ov.querySelector("[data-close]").onclick=()=>ov.remove();
 $q("#usr-pick").onclick=()=>patientPicker(p=>{pat=p;$q("#usr-mr").value=padMr(p.patientId);$q("#usr-name").value=p.name;$q("#usr-age").value=p.age||"";$q("#usr-ageunit").value=p.ageUnit||"Years";$q("#usr-gender").value=p.gender||"Female"});
 renderFields();
@@ -3351,7 +3414,7 @@ visitId:old?old.visitId:(visit?visit.id:""),itemId:old?old.itemId:(item?item.id:
 token:old?old.token:(visit?visit.token:""),
 patientName:name,age:$q("#usr-age").value.trim(),ageUnit:$q("#usr-ageunit").value,gender:$q("#usr-gender").value,
 date:$q("#usr-date").value||today(),time:old?old.time:timeNow(),
-doctor:$q("#usr-doc").value.trim(),refBy:$q("#usr-ref").value.trim(),
+doctor:$q("#usr-doc").value.trim(),doctorId:((app.doctors||[]).find(d=>d.name===$q("#usr-doc").value.trim())||{}).id||"",refBy:$q("#usr-ref").value.trim(),
 para:$q("#usr-parow").style.display==="none"?"":$q("#usr-para").value.trim(),lmp:$q("#usr-parow").style.display==="none"?"":$q("#usr-lmp").value.trim(),
 type:t.id,typeName:(t.customTitle&&$q("#usr-title").value.trim())||t.name,checks:checks,details:details,findings:findings,measurements:m,
 remarks:$q("#usr-remarks").value.trim(),status:"Final",
@@ -3372,7 +3435,7 @@ try{await usRemove(r);await audit(app.user.username,"DELETE","usreports",r.id,r.
 
 /* ---- shared button row + click binding (Work List aur Patient record dono mein) ---- */
 function usBtns(r){
-return '<div class="flex g8 fw" style="gap:4px"><button class="btn btn-outline sm" data-us="view" data-r="'+r.id+'" title="View Report">👁 View</button><button class="btn btn-neutral sm" data-us="edit" data-r="'+r.id+'" title="Edit Report">✏️ Edit</button><button class="btn btn-dark sm" data-us="a4" data-r="'+r.id+'" title="Print A4">🖨 A4</button><button class="btn btn-primary sm" data-us="th" data-r="'+r.id+'" title="Thermal print">🧾 '+usThermalSize()+'mm</button>'+(can("delete")?'<button class="btn btn-danger sm" data-us="del" data-r="'+r.id+'" title="Delete Report">🗑 Delete</button>':"")+'</div>'}
+return '<div class="flex g8 fw" style="gap:4px"><button class="btn btn-outline sm" data-us="view" data-r="'+r.id+'" title="View Report">👁 View</button><button class="btn btn-neutral sm" data-us="edit" data-r="'+r.id+'" title="Edit Report">✏️ Edit</button><button class="btn btn-dark sm" data-us="a4" data-r="'+r.id+'" title="Print A4">🖨 A4</button><button class="btn btn-primary sm" data-us="th" data-r="'+r.id+'" title="Thermal print">🧾 '+usThermalSize()+'mm</button><button class="btn btn-outline sm" data-us="pdf" data-r="'+r.id+'" title="Download PDF">📄 PDF</button><button class="btn btn-success sm" data-us="wa" data-r="'+r.id+'" title="Share by WhatsApp">💬 WA</button>'+(can("delete")?'<button class="btn btn-danger sm" data-us="del" data-r="'+r.id+'" title="Delete Report">🗑 Delete</button>':"")+'</div>'}
 function usBind(root,onChange){
 root.querySelectorAll("[data-us]").forEach(b=>b.onclick=()=>{
 const act=b.dataset.us;
@@ -3380,7 +3443,7 @@ if(act==="new"){const v=app.visits.find(x=>x.id===b.dataset.v),it=v&&v.items.fin
 usEditor({visit:v||null,item:it||null,patient:b.dataset.p?app.patients.find(p=>p.patientId===b.dataset.p):null},onChange);return}
 const r=(app.usreports||[]).find(x=>x.id===b.dataset.r);if(!r){toast("Report not found","error");return}
 if(act==="view")usView(r,onChange);else if(act==="edit")usEditor({report:r},onChange);
-else if(act==="a4")usPrint(r,"A4");else if(act==="th")usPrint(r,"TH");else if(act==="del")usDelete(r,onChange)})}
+else if(act==="a4")usPrint(r,"A4");else if(act==="th")usPrint(r,"TH");else if(act==="pdf")usPDF(r,false);else if(act==="wa")usPDF(r,true);else if(act==="del")usDelete(r,onChange)})}
 /* Patient record (EMR) card */
 function usPatientCard(pid){
 const list=usReportsOf(pid);
