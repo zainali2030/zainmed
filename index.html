@@ -2863,6 +2863,68 @@ LAB / ULTRASOUND MODULE
 function pageTestModule(type){
 const s=app.settings;const isUS=type==="ultrasound";const isINJ=type==="injection";const isLAB=type==="lab";
 let from=today(),to=today();
+/* Injection / Drip administration record billed visit ke matching item ke andar save hota hai.
+   Existing visits store + injection permission use hoti hai; naya store/table ya migration nahi. */
+const injAll=()=> (app.visits||[]).flatMap(v=>(v.items||[]).map((it,index)=>it.injectionRecord?Object.assign({},it.injectionRecord,{visitId:v.id,itemId:it.id||("i"+index),patientId:v.patientId,patientName:v.patientName,serviceName:it.description||it.injectionRecord.serviceName||"Injection / Drip",billedAmount:Number(it.amount)||0,quantity:Number(it.qty)||1}):null).filter(Boolean));
+const injOf=row=>injAll().find(x=>x.visitId===row.visitId&&x.itemId===row.itemId)||null;
+const injSave=async rec=>{
+ const visit=(app.visits||[]).find(v=>v.id===rec.visitId);if(!visit)throw new Error("The billed visit could not be found. Refresh the work list and try again.");
+ const items=(visit.items||[]).map((it,index)=>{const key=it.id||("i"+index);return key===rec.itemId?Object.assign({},it,{injectionRecord:Object.assign({},rec)}):it});
+ if(!items.some((it,index)=>(it.id||("i"+index))===rec.itemId))throw new Error("The billed injection / drip item could not be found.");
+ const updated=Object.assign({},visit,{items:items});
+ await qPut("visits",updated);
+ await audit(app.user.username,rec.createdAt===rec.updatedAt?"CREATE":"UPDATE","visits",visit.id,(rec.patientName||"")+" — "+(rec.serviceName||"")+" — injection administration");
+ await loadData();
+};
+const injPaymentsFor=v=>{
+ const pays=[];
+ if(Number(v.received)>0)pays.push({amount:Number(v.received),method:v.paymentMethod||"Cash",kind:"payment"});
+ (app.payments||[]).filter(p=>p.visitId===v.id&&p.status!=="Cancelled").forEach(p=>{const k=p.kind||"payment";if(k==="payment"||k==="advanceUse"||k==="refund")pays.push({amount:Number(p.amount)||0,method:p.method||(k==="advanceUse"?"Advance Adjustment":""),kind:k})});
+ return pays;
+};
+const injCollectionRows=()=>{
+ const out=[];
+ (app.visits||[]).filter(v=>v.status!=="Cancelled"&&inRange(v.date,from,to)).forEach(v=>{
+  const its=(v.items||[]).map((it,index)=>({it,index})).filter(x=>x.it.category==="injection");
+  if(!its.length)return;
+  const injectionTotal=its.reduce((a,x)=>a+(Number(x.it.amount)||0),0),visitTotal=Number(v.total)||injectionTotal;
+  const pays=injPaymentsFor(v);
+  its.forEach(({it,index})=>{
+   const billed=Number(it.amount)||0,share=visitTotal>0?billed/visitTotal:0,methods={};let received=0;
+   pays.forEach(pay=>{const amount=(pay.kind==="refund"?-1:1)*(Number(pay.amount)||0)*share;received+=amount;const m=pay.method||"Unspecified";methods[m]=(methods[m]||0)+amount});
+   const row={visitId:v.id,itemId:it.id||("i"+index),date:v.date,time:v.time||"",mr:padMr(v.patientId),patient:v.patientName,doctor:v.doctorName||"",service:it.description||"Injection / Drip",quantity:Number(it.qty)||1,billed:r2(billed),received:r2(received),due:r2(Math.max(0,billed-received)),methods};
+   const staff=injOf(row);row.staff=staff?staff.staffName:"Unassigned";row.status=staff?staff.status:"Not Recorded";out.push(row);
+  });
+ });
+ return out;
+};
+const injStaffSummary=()=>{
+ const groups={};injCollectionRows().forEach(r=>{const k=r.staff||"Unassigned",g=groups[k]||(groups[k]={staff:k,services:0,administered:0,billed:0,received:0,due:0});g.services+=r.quantity;if(r.status==="Administered")g.administered+=r.quantity;g.billed+=r.billed;g.received+=r.received;g.due+=r.due});
+ return Object.values(groups).sort((a,b)=>a.staff.localeCompare(b.staff)).map(g=>[g.staff,g.services,g.administered,r2(g.billed),r2(g.received),r2(g.due)]);
+};
+const injRecordModal=row=>{
+ const old=injOf(row),active=(app.staff||[]).filter(x=>x.status==="Active");
+ if(!active.length){toast("Please add an active staff member in Staff Management before recording administration.","error");return}
+ const staffOpts=active.map(x=>'<option value="'+esc(x.id)+'" '+(old&&old.staffId===x.id?"selected":"")+'>'+esc(x.name)+' — '+esc(x.designation||x.staffId||"")+'</option>').join("");
+ const ov=openModal(old?"Edit Injection / Drip Record":"Record Injection / Drip Administration",
+ '<div class="grid g2">'+
+ '<div class="field"><label>Patient</label><input class="inp" value="'+esc(row.name)+'" disabled></div><div class="field"><label>Service</label><input class="inp" value="'+esc(row.items.join(", "))+'" disabled></div>'+
+ '<div class="field"><label>Administering Staff <span class="req">*</span></label><select class="inp" id="inj-staff"><option value="">Select staff</option>'+staffOpts+'</select></div>'+
+ '<div class="field"><label>Administration Status <span class="req">*</span></label><select class="inp" id="inj-status"><option '+(old&&old.status==="Administered"?"selected":"")+'>Administered</option><option '+(old&&old.status==="Not Administered"?"selected":"")+'>Not Administered</option><option '+(old&&old.status==="Cancelled"?"selected":"")+'>Cancelled</option></select></div>'+
+ '<div class="field"><label>Date</label><input class="inp" type="date" id="inj-date" value="'+esc(old&&old.adminDate||row.date||today())+'"></div><div class="field"><label>Time</label><input class="inp" type="time" id="inj-time" value="'+esc(old&&old.adminTime||new Date().toTimeString().slice(0,5))+'"></div>'+
+ '<div class="field"><label>Dose / Volume (as prescribed)</label><input class="inp" id="inj-dose" value="'+esc(old&&old.dose||"")+'" placeholder="Enter as per clinician order"></div>'+
+ '<div class="field"><label>Route</label><select class="inp" id="inj-route">'+["","IM","IV","SC","ID","Oral","Nebulization","Other"].map(x=>'<option '+(old&&old.route===x?"selected":"")+'>'+esc(x)+'</option>').join("")+'</select></div>'+
+ '<div class="field" style="grid-column:1/-1"><label>Remarks</label><textarea class="inp" id="inj-notes" rows="2">'+esc(old&&old.notes||"")+'</textarea></div></div>',
+ '<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="inj-save">SAVE RECORD</button>');
+ ov.querySelector("[data-close]").onclick=()=>ov.remove();
+ ov.querySelector("#inj-save").onclick=async()=>{
+  const staffId=ov.querySelector("#inj-staff").value,staff=active.find(x=>x.id===staffId),status=ov.querySelector("#inj-status").value;
+  if(!staff){toast("Select the administering staff member.","error");return}
+  const now=new Date().toISOString(),rec={id:old?old.id:id("inj"),visitId:row.visitId,itemId:row.itemId,patientId:row.patientId,patientName:row.name,serviceName:row.items.join(", "),billedAmount:Number(row.amount)||0,quantity:Number(row.quantity)||1,staffId:staff.id,staffName:staff.name,adminDate:ov.querySelector("#inj-date").value,adminTime:ov.querySelector("#inj-time").value,dose:ov.querySelector("#inj-dose").value.trim(),route:ov.querySelector("#inj-route").value,status:status,notes:ov.querySelector("#inj-notes").value.trim(),createdAt:old?old.createdAt:now,updatedAt:now,createdBy:old?old.createdBy:app.user.username,updatedBy:app.user.username};
+  if(status==="Administered"&&(!rec.adminDate||!rec.adminTime)){toast("Date and time are required for an administered dose.","error");return}
+  try{await injSave(rec);ov.remove();toast("Injection / Drip record saved","success");drawWork()}catch(e){toast("Record could not be saved: "+(e.message||e),"error")}
+ };
+};
 const lbCollectionRows=()=>{
 const out=[];(app.visits||[]).filter(v=>v.status!=="Cancelled"&&inRange(v.date,from,to)).forEach(v=>{
 const its=(v.items||[]).filter(i=>i.category==="lab");if(!its.length)return;
@@ -2901,9 +2963,8 @@ const workList=()=>{
 const rows=[];
 app.visits.filter(v=>v.status!=="Cancelled"&&inRange(v.date,from,to)).forEach(v=>{
 const its=v.items.filter(i=>i.category===(isUS?"ultrasound":isINJ?"injection":"lab"));
-if(its.length){if(isUS)its.forEach(i=>rows.push({visitId:v.id,itemId:i.id||("i"+v.items.indexOf(i)),patientId:v.patientId,name:v.patientName,token:v.token,date:v.date,time:v.time,doctor:v.doctorName,items:[i.description+(i.qty>1?" x"+i.qty:"")],amount:i.amount}));
-else rows.push({visitId:v.id,patientId:v.patientId,name:v.patientName,token:v.token,date:v.date,time:v.time,doctor:v.doctorName,
-items:its.map(i=>i.description+(i.qty>1?" x"+i.qty:"")),amount:its.reduce((a,b)=>a+b.amount,0)})}});
+if(its.length){if(isUS||isINJ)its.forEach(i=>rows.push({visitId:v.id,itemId:i.id||("i"+v.items.indexOf(i)),patientId:v.patientId,name:v.patientName,token:v.token,date:v.date,time:v.time,doctor:v.doctorName,items:[i.description+(i.qty>1?" x"+i.qty:"")],amount:i.amount,quantity:Number(i.qty)||1}));
+else rows.push({visitId:v.id,patientId:v.patientId,name:v.patientName,token:v.token,date:v.date,time:v.time,doctor:v.doctorName,items:its.map(i=>i.description+(i.qty>1?" x"+i.qty:"") ),amount:its.reduce((a,b)=>a+b.amount,0)})}});
 if(isUS){(app.usreports||[]).filter(r=>!r.visitId&&inRange(r.date,from,to)).forEach(r=>rows.push({visitId:"",itemId:"",reportId:r.id,manual:true,patientId:r.patientId,name:r.patientName,token:r.token||"-",date:r.date,time:r.time||"",doctor:r.doctor,items:[r.typeName],amount:0}));
 const stf=(document.getElementById("tm-st")||{}).value||"all";
 if(stf!=="all")return rows.filter(r=>{const has=r.manual||(app.usreports||[]).some(x=>x.visitId===r.visitId&&x.itemId===r.itemId);return stf==="done"?has:!has}).sort(cmpWL)}
@@ -2933,6 +2994,14 @@ return '<tr><td style="font-size:12px;white-space:nowrap">'+fmtDate(r.date)+'<di
 "<td>"+(rep?lbBtns(rep):'<button class="btn btn-success sm" data-lb="collect" data-v="'+esc(r.visitId)+'">🧪 Collect Sample</button>')+"</td></tr>"}).join(""):
 '<tr class="empty-row"><td colspan="9">No patients in this period</td></tr>';
 lbBind($("#tm-wrows"),()=>drawWork())};
+const drawInjectionRows=rows=>{
+ $("#tm-wrows").innerHTML=rows.length?rows.map(r=>{const rec=injOf(r);return '<tr><td style="font-size:12px;white-space:nowrap">'+fmtDate(r.date)+'<div style="color:var(--slate-500)">'+fmtTime(r.time)+'</div></td>'+
+ '<td><span class="tok">'+esc(r.token||"-")+'</span></td><td class="mr">'+esc(padMr(r.patientId))+'</td><td style="font-weight:600">'+esc(r.name)+'</td><td style="font-size:12px">'+esc(r.doctor||"-")+'</td>'+
+ '<td style="font-size:12px">'+esc(r.items.join(", "))+'</td><td style="font-weight:700;white-space:nowrap">'+s.currency+' '+fmtMoney(r.amount)+'</td>'+
+ '<td style="font-size:12px">'+esc(rec?rec.staffName:"-")+'</td><td><span class="badge '+(rec&&rec.status==="Administered"?"green":rec&&rec.status==="Cancelled"?"slate":"amber")+'">'+esc(rec?rec.status:"Not Recorded")+'</span></td>'+
+ +(canAct("edit","injection")?'<td><button class="btn '+(rec?"btn-outline":"btn-success")+' sm" data-inj-edit="'+esc(r.visitId)+'" data-inj-item="'+esc(r.itemId)+'">'+(rec?"EDIT RECORD":"RECORD")+'</button></td>':'<td>—</td>')+'</tr>'}).join(""):'<tr class="empty-row"><td colspan="10">No injection / drip charges in this period</td></tr>';
+ $$('[data-inj-edit]').forEach(b=>b.onclick=()=>{const row=rows.find(x=>x.visitId===b.dataset.injEdit&&x.itemId===b.dataset.injItem);if(row)injRecordModal(row)});
+};
 const drawWork=()=>{
 const rows=workList(),total=rows.reduce((a,b)=>a+b.amount,0);
 const usCash=isUS?usCollectionRows().reduce((a,b)=>a+b.received,0):0;
@@ -2944,20 +3013,21 @@ $("#tm-wrows").innerHTML=rows.length?rows.map(r=>
 '<tr class="empty-row"><td colspan="7">No patients in this period</td></tr>';
 if(isUS)drawUSRows(rows);
 if(isLAB)drawLabRows(rows);
+if(isINJ)drawInjectionRows(rows);
 };
 const listCount=app.tests.filter(t=>t.type===type).length;
 $("#page").innerHTML=
 '<div class="grid g3 mb">'+
 '<div class="mini-stat" style="background:var(--blue-50);border-color:var(--blue-200);color:#1e3a8a"><div class="lbl">'+(isUS?"Ultrasound Services":isINJ?"Injections / Drips in List":"Tests in Price List")+'</div><div class="val">'+listCount+"</div></div>"+
 '<div class="mini-stat" style="background:var(--green-bg);border-color:var(--green-bd);color:#065f46"><div class="lbl">'+(isUS?"Studies in Period":"Patients in Period")+'</div><div class="val" id="tm-count">0</div></div>'+
-'<div class="mini-stat" style="background:var(--violet-bg);border-color:#ddd6fe;color:#5b21b6"><div class="lbl">'+(isLAB?"Lab Charges (Billed)":isUS?"Allocated Received":"Collection in Period")+'</div><div class="val" id="tm-amt">—</div></div></div>'+
+'<div class="mini-stat" style="background:var(--violet-bg);border-color:#ddd6fe;color:#5b21b6"><div class="lbl">'+(isLAB?"Lab Charges (Billed)":isUS?"Allocated Received":"Injection Charges (Billed)")+'</div><div class="val" id="tm-amt">—</div></div></div>'+
 '<div class="card"><div class="card-h"><div><h2>'+(isUS?"Ultrasound":isINJ?"Injection / Drip":"Laboratory Test")+' Price List</h2><div class="sub">Prices are added to the patient bill automatically when selected at the counter</div></div>'+
-'<div class="flex g8 fw"><button class="btn btn-outline sm" id="tm-csv">⬇ CSV</button>'+((isLAB)?'<button class="btn btn-outline sm" id="tm-testcsv">TEST-WISE CSV</button><button class="btn btn-outline sm" id="tm-labcollection" title="Payments are allocated to laboratory charges proportionally for mixed bills">LAB COLLECTION CSV</button>':isUS?'<button class="btn btn-outline sm" id="tm-uscollection" title="Visit-level payments are allocated proportionally to ultrasound charges">US COLLECTION CSV</button><button class="btn btn-outline sm" id="tm-ustestcsv">STUDY-WISE CSV</button>':"")+((isUS||isLAB)?'<button class="btn btn-outline sm" id="tm-common">📥 ADD COMMON TESTS</button>':"")+'<button class="btn btn-outline sm" id="tm-dedup">🧹 DUPLICATE HATAYEIN</button>'+(isUS?'<button class="btn btn-outline sm" id="tm-us-appt">📅 BOOK ULTRASOUND APPOINTMENT</button>':"")+((isUS||isLAB)?'<button class="btn btn-primary sm" id="tm-report">➕ NEW REPORT (Manual)</button>':"")+'<button class="btn btn-success sm" id="tm-add">➕ '+(isUS?"ADD ULTRASOUND":isINJ?"ADD INJECTION / DRIP":"ADD TEST")+"</button></div></div>"+
+'<div class="flex g8 fw"><button class="btn btn-outline sm" id="tm-csv">⬇ CSV</button>'+((isLAB)?'<button class="btn btn-outline sm" id="tm-testcsv">TEST-WISE CSV</button><button class="btn btn-outline sm" id="tm-labcollection" title="Payments are allocated to laboratory charges proportionally for mixed bills">LAB COLLECTION CSV</button>':isUS?'<button class="btn btn-outline sm" id="tm-uscollection" title="Visit-level payments are allocated proportionally to ultrasound charges">US COLLECTION CSV</button><button class="btn btn-outline sm" id="tm-ustestcsv">STUDY-WISE CSV</button>':isINJ?'<button class="btn btn-outline sm" id="tm-injcollection">INJECTION COLLECTION CSV</button><button class="btn btn-outline sm" id="tm-injstaff">STAFF-WISE CSV</button>':"")+((isUS||isLAB)?'<button class="btn btn-outline sm" id="tm-common">📥 ADD COMMON TESTS</button>':"")+'<button class="btn btn-outline sm" id="tm-dedup">🧹 DUPLICATE HATAYEIN</button>'+(isUS?'<button class="btn btn-outline sm" id="tm-us-appt">📅 BOOK ULTRASOUND APPOINTMENT</button>':"")+((isUS||isLAB)?'<button class="btn btn-primary sm" id="tm-report">➕ NEW REPORT (Manual)</button>':"")+'<button class="btn btn-success sm" id="tm-add">➕ '+(isUS?"ADD ULTRASOUND":isINJ?"ADD INJECTION / DRIP":"ADD TEST")+"</button></div></div>"+
 '<div class="card-b"><input class="inp mb" id="tm-q" placeholder="🔍 Search test / category…"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Name</th><th>Category</th><th>Price</th><th>Status</th><th>Actions</th></tr></thead><tbody id="tm-rows"></tbody></table></div></div></div>'+
 '<div class="card"><div class="card-h"><div><h2>'+(isUS?"Ultrasound":isINJ?"Injection / Drip":"Laboratory")+' Work List</h2><div class="sub">Patients who have been charged for these services</div></div>'+
 '<div class="flex g8 fw"><input class="inp" type="date" id="tm-from" style="width:150px" value="'+from+'"><input class="inp" type="date" id="tm-to" style="width:150px" value="'+to+'">'+
 ''+((isUS||isLAB)?'<select class="inp" id="tm-st" style="width:130px"><option value="all">All</option><option value="pending">Pending</option>'+(isLAB?'<option value="partial">Partial</option><option value="collected">Collected</option><option value="processing">Processing</option><option value="verify">Awaiting Verification</option><option value="approved">Approved</option><option value="rejected">Rejected</option>':"")+'<option value="done">Reported</option></select>':"")+'<button class="btn btn-outline sm" id="tm-wcsv">⬇ CSV</button><button class="btn btn-dark sm" id="tm-print">🖨 PRINT</button></div></div>'+
-'<div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date / Time</th><th>Token</th><th>MR No</th><th>Patient</th><th>Doctor</th><th>'+(isUS?"Study":isINJ?"Injection / Drip":"Tests")+'</th><th>Amount</th>'+((isUS||isLAB)?'<th>Status</th><th style="min-width:270px">Report</th>':"")+'</tr></thead><tbody id="tm-wrows"></tbody></table></div></div></div>';
+'<div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date / Time</th><th>Token</th><th>MR No</th><th>Patient</th><th>Doctor</th><th>'+(isUS?"Study":isINJ?"Injection / Drip":"Tests")+'</th><th>Amount</th>'+(isINJ?'<th>Staff</th><th>Status</th><th>Action</th>':(isUS||isLAB)?'<th>Status</th><th style="min-width:270px">Report</th>':"")+'</tr></thead><tbody id="tm-wrows"></tbody></table></div></div></div>';
 $("#tm-q").addEventListener("input",drawList);
 $("#tm-from").addEventListener("change",e=>{from=e.target.value;drawWork()});
 $("#tm-to").addEventListener("change",e=>{to=e.target.value;drawWork()});
@@ -2982,13 +3052,15 @@ if(isLAB&&$("#tm-testcsv"))$("#tm-testcsv").onclick=()=>downloadCSV("lab_test_wi
 if(isUS&&$("#tm-ustestcsv"))$("#tm-ustestcsv").onclick=()=>downloadCSV("ultrasound_study_wise_"+from+"_"+to+".csv",["Study","Quantity","Billed Amount","Reports Entered"],usTestWiseRows());
 if(isUS&&$("#tm-uscollection"))$("#tm-uscollection").onclick=()=>downloadCSV("ultrasound_collection_"+from+"_"+to+".csv",["Date","Visit ID","MR No","Patient","Studies","Ultrasound Charges","Allocated Received (Proportional)","Allocated Due","Payment Method Allocation"],usCollectionRows().map(r=>[r.date,r.visitId,r.mr,r.patient,r.studies,r.billed,r.received,r.due,Object.entries(r.methods).map(x=>x[0]+": "+r2(x[1])).join(" | ")]));
 if(isLAB&&$("#tm-labcollection"))$("#tm-labcollection").onclick=()=>{const rows=lbCollectionRows();downloadCSV("lab_collection_"+from+"_"+to+".csv",["Date","Visit ID","MR No","Patient","Tests","Lab Billed","Allocated Net Received (Proportional)","Allocated Due","Payment Method Allocation"],rows.map(r=>[r.date,r.visitId,r.mr,r.patient,r.tests,r.billed,r.received,r.due,Object.entries(r.methods).map(x=>x[0]+": "+r2(x[1])).join(" | ")]))};
-$("#tm-wcsv").onclick=()=>downloadCSV(type+"_worklist_"+from+"_"+to+".csv",["Date","Time","Token","MR No","Patient","Doctor","Items","Amount"],workList().map(r=>[r.date,r.time,r.token,padMr(r.patientId),r.name,r.doctor,r.items.join(" | "),r.amount]));
+$("#tm-wcsv").onclick=()=>downloadCSV(type+"_worklist_"+from+"_"+to+".csv",isINJ?["Date","Time","Token","MR No","Patient","Doctor","Injection / Drip","Amount","Staff","Status","Dose / Volume","Route","Remarks"]:["Date","Time","Token","MR No","Patient","Doctor","Items","Amount"],workList().map(r=>{const x=isINJ?injOf(r):null;return isINJ?[r.date,r.time,r.token,padMr(r.patientId),r.name,r.doctor,r.items.join(" | "),r.amount,x?x.staffName:"",x?x.status:"Not Recorded",x?x.dose:"",x?x.route:"",x?x.notes:""]:[r.date,r.time,r.token,padMr(r.patientId),r.name,r.doctor,r.items.join(" | "),r.amount]}));
+if(isINJ&&$("#tm-injcollection"))$("#tm-injcollection").onclick=()=>{const rows=injCollectionRows();downloadCSV("injection_collection_"+from+"_"+to+".csv",["Date","Time","Visit ID","MR No","Patient","Doctor","Injection / Drip","Quantity","Staff","Administration Status","Billed","Allocated Net Received (Proportional)","Allocated Due","Payment Method Allocation"],rows.map(r=>[r.date,r.time,r.visitId,r.mr,r.patient,r.doctor,r.service,r.quantity,r.staff,r.status,r.billed,r.received,r.due,Object.entries(r.methods).map(x=>x[0]+": "+r2(x[1])).join(" | ")]));};
+if(isINJ&&$("#tm-injstaff"))$("#tm-injstaff").onclick=()=>downloadCSV("injection_staff_wise_"+from+"_"+to+".csv",["Staff","Service Quantity","Administered Quantity","Billed","Allocated Received (Proportional)","Due"],injStaffSummary());
 $("#tm-print").onclick=()=>{const rows=workList();
 printReport({title:isUS?"Ultrasound Report":isINJ?"Injection / Drip Report":"Laboratory Report",subtitle:"Period: "+fmtDate(from)+" to "+fmtDate(to)+" • "+rows.length+" patient(s)",
-headers:["Date","Token","MR No","Patient","Doctor",isUS?"Ultrasound":isINJ?"Injection / Drip":"Tests","Amount"],
-align:["left","center","left","left","left","left","right"],
-rows:rows.map(r=>[fmtDate(r.date),r.token,padMr(r.patientId),r.name,r.doctor||"-",r.items.join(", "),fmtMoney(r.amount)]),
-summary:[[isUS?"Total Ultrasound Studies":isINJ?"Total Injection / Drip Patients":"Total Lab Patients",String(rows.length)],[isUS?"Ultrasound Charges (Billed)":isLAB?"Total Lab Charges (Billed)":"Total Collection",s.currency+" "+fmtMoney(rows.reduce((a,b)=>a+b.amount,0))]].concat(isUS?[["Allocated Received (Proportional)",s.currency+" "+fmtMoney(usCollectionRows().reduce((a,b)=>a+b.received,0))],["Allocated Due",s.currency+" "+fmtMoney(usCollectionRows().reduce((a,b)=>a+b.due,0))]]:[])})};
+headers:isINJ?["Date","Token","MR No","Patient","Doctor","Injection / Drip","Staff","Status","Amount"]:["Date","Token","MR No","Patient","Doctor",isUS?"Ultrasound":"Tests","Amount"],
+align:isINJ?["left","center","left","left","left","left","left","left","right"]:["left","center","left","left","left","left","right"],
+rows:rows.map(r=>{const x=isINJ?injOf(r):null;return isINJ?[fmtDate(r.date),r.token,padMr(r.patientId),r.name,r.doctor||"-",r.items.join(", "),x?x.staffName:"-",x?x.status:"Not Recorded",fmtMoney(r.amount)]:[fmtDate(r.date),r.token,padMr(r.patientId),r.name,r.doctor||"-",r.items.join(", "),fmtMoney(r.amount)]}),
+summary:[[isUS?"Total Ultrasound Studies":isINJ?"Total Injection / Drip Services":"Total Lab Patients",String(rows.length)],[isUS?"Ultrasound Charges (Billed)":isLAB?"Total Lab Charges (Billed)":"Injection / Drip Charges (Billed)",s.currency+" "+fmtMoney(rows.reduce((a,b)=>a+b.amount,0))]].concat(isUS?[["Allocated Received (Proportional)",s.currency+" "+fmtMoney(usCollectionRows().reduce((a,b)=>a+b.received,0))],["Allocated Due",s.currency+" "+fmtMoney(usCollectionRows().reduce((a,b)=>a+b.due,0))]]:isINJ?[["Allocated Net Received (Proportional)",s.currency+" "+fmtMoney(injCollectionRows().reduce((a,b)=>a+b.received,0))],["Allocated Due",s.currency+" "+fmtMoney(injCollectionRows().reduce((a,b)=>a+b.due,0))]]:[])})};
 drawList();drawWork();
 }
 
