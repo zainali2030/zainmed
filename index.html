@@ -1471,6 +1471,9 @@ tr(field("Doctor",v.doctorName?("Dr. "+String(v.doctorName).replace(/^dr\.?\s+/i
 '</table>'+hr+
 '<table style="width:100%;border-collapse:collapse"><tbody>'+(items||'<tr><td style="font-size:'+p+';text-align:center;padding:4px">No charges</td></tr>')+'</tbody></table>'+hr+
 nvxSlip(v,size)+
+(v.symptoms?'<div style="font-size:'+p+';margin:3px 0"><b>Symptoms:</b> '+esc(v.symptoms)+'</div>':"")+
+(v.diagnosis?'<div style="font-size:'+p+';margin:3px 0"><b>Diagnosis:</b> '+esc(v.diagnosis)+'</div>':"")+
+(v.followUpDate?'<div style="font-size:'+p+';margin:3px 0"><b>Follow-up:</b> '+esc(fmtDate(v.followUpDate))+'</div>':"")+
 (v.discount>0?line("Sub Total",cur+" "+fmtMoney(v.subTotal))+line("Discount","- "+cur+" "+fmtMoney(v.discount)):"")+
 line("TOTAL",cur+" "+fmtMoney(v.total),lg,true)+
 line("Received",cur+" "+fmtMoney(v.received))+
@@ -1481,6 +1484,27 @@ line("Due",cur+" "+fmtMoney(v.due),p,true)+
 '<div style="border-top:1px solid #000;margin-top:4px;padding-top:3px;text-align:center;font-size:'+(A4?"11px":"9.5px")+';font-weight:900;line-height:1.2">'+devFooterHTML(s)+'</div>'+
 (A4?'</div>':'')+'</div>';
 }
+function prescriptionSlipHTML(v,size){
+const s=app.settings,d=(app.doctors||[]).find(x=>x.id===v.doctorId)||{};
+const A4=size==="A4",w=A4?"100%":size==="58"?"54mm":"74mm",fs=A4?13:size==="58"?10:11;
+const meds=(v.rxItems||[]).filter(x=>x.medicine).map((x,i)=>'<tr><td style="padding:5px 3px;border-bottom:1px solid #bbb">'+(i+1)+'. '+esc(x.medicine)+'</td><td style="padding:5px 3px;border-bottom:1px solid #bbb">'+esc(x.dose||"—")+'</td><td style="padding:5px 3px;border-bottom:1px solid #bbb">'+esc(x.frequency||"—")+'</td><td style="padding:5px 3px;border-bottom:1px solid #bbb">'+esc(x.duration||"—")+'</td><td style="padding:5px 3px;border-bottom:1px solid #bbb">'+esc(x.instructions||"—")+'</td></tr>').join("");
+return '<div style="width:'+w+';'+(A4?"max-width:760px;margin:0 auto;":"")+'font:700 '+fs+'px Arial,sans-serif;color:#000;padding:'+(A4?"12px":"2px")+'">'+
+'<div style="text-align:center;font-size:'+(A4?22:fs+4)+'px;font-weight:900">'+esc(s.clinicName||"")+'</div>'+
+'<div style="text-align:center">'+esc(s.address||"")+' '+esc(s.phone||"")+'</div><hr>'+
+'<div style="text-align:center;font-size:'+(fs+3)+'px;font-weight:900;margin:6px 0">MEDICAL PRESCRIPTION</div>'+
+'<div>Patient: '+esc(v.patientName||"")+' | MR: '+esc(padMr(v.patientId||""))+'</div>'+
+'<div>Date: '+esc(fmtDate(v.date))+' | Age/Gender: '+esc((v.age||"")+" "+(v.ageUnit||"")+" / "+(v.gender||""))+'</div>'+
+'<div>Doctor: '+esc(d.name||v.doctorName||"")+(d.pmdcNo?' | PMDC: '+esc(d.pmdcNo):"")+'</div>'+
+(v.symptoms?'<p><b>Symptoms:</b> '+esc(v.symptoms)+'</p>':"")+
+(v.diagnosis?'<p><b>Diagnosis:</b> '+esc(v.diagnosis)+'</p>':"")+
+'<table style="width:100%;border-collapse:collapse;margin-top:8px"><thead><tr><th align="left">Medicine</th><th align="left">Dose</th><th align="left">Frequency</th><th align="left">Duration</th><th align="left">Instructions</th></tr></thead><tbody>'+meds+'</tbody></table>'+
+(v.prescription?'<p><b>Additional Prescription:</b><br>'+esc(v.prescription).replace(/\n/g,"<br>")+'</p>':"")+
+(v.followUpDate?'<p><b>Follow-up:</b> '+esc(fmtDate(v.followUpDate))+'</p>':"")+
+(v.notes?'<p><b>Notes:</b> '+esc(v.notes)+'</p>':"")+
+'<div style="display:flex;justify-content:space-between;align-items:end;margin-top:30px"><div>Doctor Signature'+(d.signatureDataUrl?'<br><img src="'+d.signatureDataUrl+'" style="max-width:150px;max-height:65px;object-fit:contain">':"")+'</div><div style="border-top:1px solid #000;width:130px;text-align:center;padding-top:4px">Doctor Stamp</div></div>'+
+'<div style="text-align:center;margin-top:12px;font-size:9px">'+esc(s.footerText||"")+'</div></div>';
+}
+function printPrescriptionSlip(v,size){printHTML(prescriptionSlipHTML(v,size||"A4"),size||"A4")}
 function printSlip(v,size){printHTML(slipHTML(v,app.settings,size),size||app.settings.printSize)}
 /* ---- Doctor ka mobile number (doctor record se) ---- */
 function slipDocMobile(v){
@@ -1823,10 +1847,15 @@ activeDocs.map(d=>'<option value="'+d.id+'" '+(editVisit&&editVisit.doctorId===d
 '<div id="nv-cats" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:6px"></div><div class="test-list" id="nv-tests" style="max-height:360px"></div>'+
 '<div class="grid mt" style="grid-template-columns:1fr 140px auto"><input class="inp" id="nv-chg-desc" placeholder="Additional charge description (Injection, Dressing, ECG…)"><input class="inp" id="nv-chg-amt" placeholder="Amount" inputmode="numeric"><button class="btn btn-success" id="nv-chg-add">➕ ADD CHARGE</button></div></div></div>'+
 nvxCard(editVisit)+
-'<div class="card"><div class="card-h"><h2>Clinical Notes (optional)</h2><div class="sub">Saved permanently to the patient\'s EMR history</div></div><div class="card-b"><div class="grid g3">'+
+'<div class="card"><div class="card-h"><h2>Clinical Notes (optional)</h2><div class="sub">Saved permanently to the patient\'s EMR history</div></div><div class="card-b"><div class="grid g2">'+
+'<div class="field"><label>Symptoms</label><textarea class="inp" id="nv-symptoms" placeholder="Describe the patient symptoms">'+esc(editVisit?editVisit.symptoms||"":"")+'</textarea></div>'+
 '<div class="field"><label>Diagnosis</label><textarea class="inp" id="nv-dx" placeholder="e.g. Acute gastritis">'+esc(editVisit?editVisit.diagnosis:"")+'</textarea></div>'+
-'<div class="field"><label>Prescription</label><textarea class="inp" id="nv-rx" placeholder="Tab. Panadol 500mg BD x 3 days">'+esc(editVisit?editVisit.prescription:"")+'</textarea></div>'+
-'<div class="field"><label>Remarks / Notes</label><textarea class="inp" id="nv-notes" placeholder="Any note for the record">'+esc(editVisit?editVisit.notes:"")+"</textarea></div></div></div></div></div>"+
+'<div class="field"><label>Prescription (free text / legacy)</label><textarea class="inp" id="nv-rx" placeholder="Additional prescription notes">'+esc(editVisit?editVisit.prescription:"")+'</textarea></div>'+
+'<div class="field"><label>Follow-up Date</label><input class="inp" type="date" id="nv-followup" min="'+today()+'" value="'+esc(editVisit?editVisit.followUpDate||"":"")+'"></div>'+
+'<div class="field" style="grid-column:1/-1"><label>Remarks / Notes</label><textarea class="inp" id="nv-notes" placeholder="Any note for the record">'+esc(editVisit?editVisit.notes:"")+"</textarea></div></div>"+
+'<div class="flex g8 mt mb" style="justify-content:space-between"><b>Structured Medication Prescription</b><button type="button" class="btn btn-success sm" id="rx-add">+ ADD MEDICINE</button></div>'+
+'<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Medicine</th><th>Dose</th><th>Frequency</th><th>Duration</th><th>Instructions</th><th></th></tr></thead><tbody id="rx-rows"></tbody></table></div>'+
+'<div class="flex g8 mt"><button type="button" class="btn btn-outline sm" id="rx-print-a4">PRINT PRESCRIPTION (A4)</button><button type="button" class="btn btn-outline sm" id="rx-print-80">PRINT PRESCRIPTION (80mm)</button></div></div></div></div></div>'+
 '<div>'+
 '<div class="card"><div class="card-h"><h2>Bill / Charges</h2><div class="sub">Auto-calculated</div></div><div class="card-b">'+
 '<div class="grid g2 mb"><div class="field"><label>OPD Fee</label><input class="inp" id="nv-opd" style="font-weight:700" inputmode="numeric" value="'+(editVisit?editVisit.opdFee:s.defaultOpdFee)+'"></div>'+
@@ -1896,10 +1925,16 @@ referredBy:$("#nv-ref").value||"SELF",doctorId:$("#nv-doc").value,doctorName:doc
 items:items,opdFee:t.opd,labTotal:t.lab,ultraTotal:t.ult,otherTotal:t.oth,subTotal:t.sub,discount:t.disc,
 total:t.total,received:t.recv,due:t.due,status:t.due<=0?"Paid":t.recv>0?"Partial":"Due",
 isMlc:$("#nvx-mlc").checked,referTo:$("#nvx-to").value.trim(),referReason:$("#nvx-why").value.trim(),
-diagnosis:$("#nv-dx").value,prescription:$("#nv-rx").value,notes:$("#nv-notes").value,
+symptoms:$("#nv-symptoms").value,diagnosis:$("#nv-dx").value,prescription:$("#nv-rx").value,rxItems:readRxRows(),followUpDate:$("#nv-followup").value||"",notes:$("#nv-notes").value,
 createdBy:editVisit?editVisit.createdBy:(app.user.fullName||app.user.username),
 createdAt:editVisit?editVisit.createdAt:now.toISOString(),updatedAt:now.toISOString()};
 };
+const readRxRows=()=>Array.from(document.querySelectorAll("#rx-rows tr")).map(tr=>{const o={};tr.querySelectorAll("[data-rxf]").forEach(el=>o[el.dataset.rxf]=el.value.trim());return o}).filter(x=>x.medicine);
+const rxRowHTML=(r,i)=>'<tr><td><input class="inp" data-rxf="medicine" value="'+esc(r.medicine||"")+'" placeholder="Medicine name"></td><td><input class="inp" data-rxf="dose" value="'+esc(r.dose||"")+'" placeholder="500 mg"></td><td><input class="inp" data-rxf="frequency" value="'+esc(r.frequency||"")+'" placeholder="BD"></td><td><input class="inp" data-rxf="duration" value="'+esc(r.duration||"")+'" placeholder="5 days"></td><td><input class="inp" data-rxf="instructions" value="'+esc(r.instructions||"")+'" placeholder="After meals"></td><td><button type="button" class="btn btn-danger sm" data-rxdel="'+i+'">×</button></td></tr>';
+const bindRxDelete=()=>$$("[data-rxdel]").forEach(b=>b.onclick=()=>b.closest("tr").remove());
+(editVisit&&editVisit.rxItems||[]).forEach((r,i)=>$("#rx-rows").insertAdjacentHTML("beforeend",rxRowHTML(r,i)));
+bindRxDelete();
+$("#rx-add").onclick=()=>{const b=$("#rx-rows");b.insertAdjacentHTML("beforeend",rxRowHTML({},b.children.length));bindRxDelete()};
 const updPreview=()=>{
 const v=buildVisitObj(mrNo,num($("#nv-token").value)||0,$("#nv-doc").value?activeDocs.find(d=>d.id===$("#nv-doc").value).name:"","preview");
 $("#nv-preview").innerHTML=slipHTML(v,s,"80");
@@ -1907,7 +1942,7 @@ $("#nv-preview").innerHTML=slipHTML(v,s,"80");
 updTests();
 nvxBind(nv,updBill);
 $("#nv-testq").addEventListener("input",updTests);
-["nv-opd","nv-disc","nv-recv","nv-name","nv-age","nv-mobile","nv-token"].forEach(i=>$("#"+i).addEventListener("input",updBill));
+["nv-opd","nv-disc","nv-recv","nv-name","nv-age","nv-mobile","nv-token"].forEach(i=>$("#"+i).addEventListener("input",updBill));["nv-symptoms","nv-dx","nv-rx","nv-notes","nv-followup"].forEach(i=>$("#"+i).addEventListener("input",updBill));
 $("#nv-doc").addEventListener("change",()=>{const d=activeDocs.find(x=>x.id===$("#nv-doc").value);if(d)$("#nv-opd").value=d.fee;updBill()});
 $("#nv-chg-add").onclick=()=>{
 const d=$("#nv-chg-desc").value.trim(),a=num($("#nv-chg-amt").value);
@@ -1975,6 +2010,8 @@ const tot=()=>{const e=$("#nv-stot");if(!e)return;try{const t=totals();e.textCon
 $("#page").addEventListener("input",tot);$("#page").addEventListener("click",()=>setTimeout(tot,50));tot();
 const st=document.createElement("style");st.textContent="@media(max-width:1023px){#nv-sticky{bottom:78px!important}}";sb.appendChild(st)}
 $("#nv-saveprint").onclick=()=>doSave(true);
+$("#rx-print-a4").onclick=()=>printPrescriptionSlip(buildVisitObj(mrNo,num($("#nv-token").value)||0,$("#nv-doc").value?activeDocs.find(d=>d.id===$("#nv-doc").value).name:"","preview"),"A4");
+$("#rx-print-80").onclick=()=>printPrescriptionSlip(buildVisitObj(mrNo,num($("#nv-token").value)||0,$("#nv-doc").value?activeDocs.find(d=>d.id===$("#nv-doc").value).name:"","preview"),"80");
 $("#nv-savelab").onclick=()=>doSave("lab");
 $("#nv-clear").onclick=async()=>{
 if(($("#nv-name").value||nv.items.length)&&!await confirmBox({title:"Clear Form",message:"All values entered in this form will be cleared. This does not delete any saved record. Continue?",confirmText:"Yes, clear"}))return;
@@ -2189,10 +2226,10 @@ drawChips();draw();
 PATIENT PROFILE EXTRAS (EMR page ke andar): Prescriptions, Notes, Documents
 ============================================================ */
 function patExtraHTML(p,vs){
-const rx=vs.filter(v=>v.prescription||v.diagnosis);
+const rx=vs.filter(v=>v.prescription||v.diagnosis||v.symptoms||(v.rxItems||[]).length);
 const notes=(p.noteLog||[]).slice().reverse();
-return '<div class="card mb"><div class="card-h"><div><h2>💊 Previous Prescriptions</h2><div class="sub">Diagnosis and prescription from every visit</div></div>'+(rx.length?'<button class="btn btn-dark sm" id="pe-rxprint">🖨 PRINT</button>':"")+'</div><div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Doctor</th><th>Diagnosis</th><th>Prescription</th></tr></thead><tbody>'+
-(rx.length?rx.map(v=>"<tr><td style=\"font-size:12px;white-space:nowrap\">"+fmtDate(v.date)+"</td><td style=\"font-size:12px\">"+esc(v.doctorName||"—")+'</td><td style="font-size:12px">'+esc(v.diagnosis||"—")+'</td><td style="font-size:12px;white-space:pre-wrap">'+esc(v.prescription||"—")+"</td></tr>").join(""):'<tr class="empty-row"><td colspan="4">No prescriptions recorded</td></tr>')+"</tbody></table></div></div></div>"+
+return '<div class="card mb"><div class="card-h"><div><h2>💊 Previous Prescriptions</h2><div class="sub">Diagnosis and prescription from every visit</div></div>'+(rx.length?'<button class="btn btn-dark sm" id="pe-rxprint">🖨 PRINT</button>':"")+'</div><div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Doctor</th><th>Symptoms</th><th>Diagnosis</th><th>Prescription</th><th>Follow-up</th></tr></thead><tbody>'+
+(rx.length?rx.map(v=>"<tr><td style=\"font-size:12px;white-space:nowrap\">"+fmtDate(v.date)+"</td><td style=\"font-size:12px\">"+esc(v.doctorName||"—")+'</td><td style="font-size:12px">'+esc(v.symptoms||"—")+'</td><td style="font-size:12px">'+esc(v.diagnosis||"—")+'</td><td style="font-size:12px;white-space:pre-wrap">'+esc((v.rxItems||[]).map(x=>[x.medicine,x.dose,x.frequency,x.duration,x.instructions].filter(Boolean).join(" / ")).join("\\n")||v.prescription||"—")+(v.rxItems&&v.rxItems.length?' <button class="btn btn-outline sm" data-rxprint="'+v.id+'">PRINT RX</button>':"")+'</td><td style="font-size:12px;white-space:nowrap">'+esc(v.followUpDate?fmtDate(v.followUpDate):"—")+"</td></tr>").join(""):'<tr class="empty-row"><td colspan="6">No prescriptions recorded</td></tr>')+"</tbody></table></div></div></div>"+
 '<div class="card mb"><div class="card-h"><div><h2>📝 Patient Notes</h2><div class="sub">Dated notes with the staff name</div></div></div><div class="card-b">'+
 '<div class="flex g8 mb"><textarea class="inp" id="pe-note" rows="2" style="flex:1" placeholder="Write a note about this patient…"></textarea><button class="btn btn-success" id="pe-noteadd">ADD NOTE</button></div>'+
 (notes.length?notes.map(n=>'<div style="border:1px solid var(--slate-200);border-radius:8px;padding:8px 10px;margin-bottom:6px"><div style="font-size:11px;color:var(--slate-500)">'+fmtDate(String(n.at||"").slice(0,10))+" "+esc(String(n.at||"").slice(11,16))+" • "+esc(n.by||"")+(can("delete")?' <a href="#" data-ndel="'+esc(n.id)+'" style="color:var(--red);margin-left:8px">delete</a>':"")+'</div><div style="font-size:13px;white-space:pre-wrap">'+esc(n.text)+"</div></div>").join(""):'<div style="color:var(--slate-400);font-size:13px">No notes yet</div>')+"</div></div>"+
@@ -2215,7 +2252,8 @@ else{const ov=openModal(d.title||"Document",'<div style="text-align:center"><img
 function download2(blob,name){download(name,blob)}
 function patExtraBind(root,p,vs,redraw){
 const C=app.settings.currency;
-const rxb=$("#pe-rxprint",root);if(rxb)rxb.onclick=()=>{printReport({title:"Prescription History",subtitle:padMr(p.patientId)+" — "+p.name+" • "+p.age+" "+p.ageUnit+" • "+p.gender,headers:["Date","Doctor","Diagnosis","Prescription"],align:["left","left","left","left"],rows:vs.filter(v=>v.prescription||v.diagnosis).map(v=>[fmtDate(v.date),v.doctorName||"-",v.diagnosis||"-",v.prescription||"-"])});audit(app.user.username,"PRINT","patients",p.patientId,"Prescription history printed")};
+const rxb=$("#pe-rxprint",root);if(rxb)rxb.onclick=()=>{printReport({title:"Prescription History",subtitle:padMr(p.patientId)+" — "+p.name+" • "+p.age+" "+p.ageUnit+" • "+p.gender,headers:["Date","Doctor","Symptoms","Diagnosis","Prescription","Follow-up"],align:["left","left","left","left","left","left"],rows:vs.filter(v=>v.prescription||v.diagnosis||v.symptoms||(v.rxItems||[]).length).map(v=>[fmtDate(v.date),v.doctorName||"-",v.symptoms||"-",v.diagnosis||"-",(v.rxItems||[]).map(x=>[x.medicine,x.dose,x.frequency,x.duration,x.instructions].filter(Boolean).join(" | ")).join("; ")||v.prescription||"-",v.followUpDate||"-"])});audit(app.user.username,"PRINT","patients",p.patientId,"Prescription history printed")};
+$$("[data-rxprint]",root).forEach(b=>b.onclick=()=>{const v=vs.find(x=>x.id===b.dataset.rxprint);if(v)printPrescriptionSlip(v,"A4")});
 const nb=$("#pe-noteadd",root);
 if(nb)nb.onclick=async()=>{const t=($("#pe-note",root).value||"").trim();if(!t){toast("Write a note first","error");return}
 if(!patCanEdit()){toast("You do not have permission to add notes","error");return}
@@ -2296,8 +2334,8 @@ rows:vs.map(v=>[fmtDate(v.date),v.token,v.doctorName||"-",fmtMoney(v.opdFee),fmt
 summary:[["Mobile / Address",(p.mobile||"-")+" • "+(p.address||"-")],["Emergency Contact",p.emergencyName?p.emergencyName+(p.emergencyRelation?" ("+p.emergencyRelation+")":"")+" "+(p.emergencyPhone||""):"-"],["Blood Group / Alert",(p.bloodGroup||"-")+" / "+(p.notes||"-")],["Total Visits",String(vs.length)],["OPD Charges",s.currency+" "+fmtMoney(tot.opd)],["Test Charges (Lab + Ultrasound)",s.currency+" "+fmtMoney(tot.test)],["Total Billed",s.currency+" "+fmtMoney(tot.billed)],["Total Received",s.currency+" "+fmtMoney(tot.received)],["Outstanding Due",s.currency+" "+fmtMoney(tot.due)]]});
 if(pr)audit(app.user.username,"PRINT","patients",p.patientId,"Patient history printed");
 if(cv)cv.onclick=()=>{downloadCSV("history_"+(pid||"patient")+".csv",
-["Date","Time","Token","Doctor","OPD","Lab","Ultrasound","Other","Discount","Total","Received","Due","Status","Diagnosis","Prescription","Notes"],
-vs.map(v=>[v.date,v.time,v.token,v.doctorName,v.opdFee,v.labTotal,v.ultraTotal,v.otherTotal,v.discount,v.total,visitPaid(v),v.due,v.status,v.diagnosis,v.prescription,v.notes]));audit(app.user.username,"EXPORT","patients",pid,"Patient history exported (CSV)")};
+["Date","Time","Token","Doctor","OPD","Lab","Ultrasound","Other","Discount","Total","Received","Due","Status","Symptoms","Diagnosis","Prescription","Structured Medicines","Follow-up Date","Notes"],
+vs.map(v=>[v.date,v.time,v.token,v.doctorName,v.opdFee,v.labTotal,v.ultraTotal,v.otherTotal,v.discount,v.total,visitPaid(v),v.due,v.status,v.symptoms||"",v.diagnosis,v.prescription,(v.rxItems||[]).map(x=>[x.medicine,x.dose,x.frequency,x.duration,x.instructions].filter(Boolean).join(" / ")).join("; "),v.followUpDate||"",v.notes]));audit(app.user.username,"EXPORT","patients",pid,"Patient history exported (CSV)")};
 };
 const openNotes=v=>{
 const ov=openModal("Clinical Notes — Visit "+fmtDate(v.date)+" (Token "+v.token+")",
@@ -2718,8 +2756,9 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&netOK())z
 function pageDoctors(){
 const s=app.settings;
 let from=monthNow()+"-01",to=today();
-const statsFor=()=>{const m={};app.visits.filter(v=>v.status!=="Cancelled"&&inRange(v.date,from,to)).forEach(v=>{
-if(!v.doctorId)return;m[v.doctorId]=m[v.doctorId]||{count:0,fees:0,total:0};m[v.doctorId].count++;m[v.doctorId].fees+=v.opdFee;m[v.doctorId].total+=v.total});return m};
+const statsFor=()=>{const m={},visitMap=new Map((app.visits||[]).map(v=>[v.id,v])),ledger=payLedger().filter(p=>p.status!=="Cancelled"&&inRange(p.date,from,to)&&(p.kind==="payment"||p.kind==="refund"));
+app.visits.filter(v=>v.status!=="Cancelled"&&inRange(v.date,from,to)).forEach(v=>{if(!v.doctorId)return;m[v.doctorId]=m[v.doctorId]||{count:0,fees:0,total:0,received:0,methods:{}};const st=m[v.doctorId];st.count++;st.fees+=Number(v.opdFee)||0;st.total+=Number(v.total)||0});
+ledger.forEach(p=>{const v=visitMap.get(p.visitId);if(!v||!v.doctorId||v.status==="Cancelled")return;m[v.doctorId]=m[v.doctorId]||{count:0,fees:0,total:0,received:0,methods:{}};const st=m[v.doctorId],a=(Number(p.amount)||0)*(p.kind==="refund"?-1:1);st.received+=a;st.methods[p.method||"Other"]=(st.methods[p.method||"Other"]||0)+a});return m};
 const draw=()=>{
 const m=statsFor();
 const rows=app.doctors.map(d=>{
@@ -2727,13 +2766,16 @@ const st=m[d.id]||{count:0,fees:0,total:0};
 const comm=d.commissionEnabled?Math.round(st.fees*d.commissionPercent/100):0;
 return '<tr><td style="font-weight:600"><div style="display:flex;align-items:center;gap:10px"><img src="'+(d.photo||DOC_NOPIC)+'" style="width:40px;height:40px;border-radius:50%;object-fit:cover;flex:none;border:1px solid var(--slate-200)"><div>'+esc(d.name)+'<div style="font-size:11px;color:var(--slate-500);font-weight:400">'+esc(d.qualification)+"</div></div></div></td>"+
 '<td style="font-size:12px">'+esc(d.specialization)+'</td><td style="font-size:12px">'+esc(d.mobile||"-")+'</td><td style="font-weight:700;white-space:nowrap">'+s.currency+" "+fmtMoney(d.fee)+'</td><td style="font-size:12px">'+esc(d.shift)+"</td>"+
-'<td style="text-align:center;font-weight:700">'+st.count+'</td><td style="font-size:12px;font-weight:600;white-space:nowrap">'+s.currency+" "+fmtMoney(st.fees)+"</td>"+
+'<td style="text-align:center;font-weight:700">'+st.count+'</td><td style="font-size:12px;font-weight:600;white-space:nowrap">'+s.currency+" "+fmtMoney(st.received||0)+'</td>'+
 '<td style="font-size:12px;white-space:nowrap">'+(d.commissionEnabled?'<b style="color:var(--violet)">'+s.currency+" "+fmtMoney(comm)+" ("+d.commissionPercent+'%)</b>':'<span style="color:var(--slate-400)">Disabled</span>')+"</td>"+
 '<td><span class="badge '+(d.active?"green":"slate")+'">'+(d.active?"Active":"Inactive")+"</span></td>"+
-'<td><div class="flex g8"><button class="btn btn-neutral sm" data-edit="'+d.id+'">✏️</button><button class="btn '+(d.active?"btn-warn":"btn-success")+' sm" data-tog="'+d.id+'">'+(d.active?"OFF":"ON")+"</button>"+
+'<td><span class="badge '+((d.leaveDates||[]).includes(today())?"red":d.active?"green":"slate")+'">'+((d.leaveDates||[]).includes(today())?"On Leave":d.active?"Active / Not on leave":"Inactive")+'</span></td>'+
+'<td><div class="flex g8"><button class="btn btn-outline sm" data-dhistory="'+d.id+'">HISTORY</button><button class="btn btn-neutral sm" data-edit="'+d.id+'">✏️</button><button class="btn '+(d.active?"btn-warn":"btn-success")+' sm" data-tog="'+d.id+'">'+(d.active?"OFF":"ON")+"</button>"+
 (can("delete")?'<button class="btn btn-danger sm" data-del="'+d.id+'">🗑</button>':"")+"</div></td></tr>"}).join("");
-$("#doc-rows").innerHTML=rows||'<tr class="empty-row"><td colspan="10">No doctors</td></tr>';
+$("#doc-rows").innerHTML=rows||'<tr class="empty-row"><td colspan="11">No doctors</td></tr>';
 $$("[data-edit]").forEach(b=>b.onclick=()=>doctorModal(app.doctors.find(x=>x.id===b.dataset.edit)));
+$$("[data-dhistory]").forEach(b=>b.onclick=()=>doctorHistoryModal(app.doctors.find(x=>x.id===b.dataset.dhistory)));
+$$("[data-fup]").forEach(b=>b.onclick=()=>{const v=app.visits.find(x=>x.id===b.dataset.fup);if(v){const p=app.patients.find(x=>x.patientId===v.patientId);go("emr");pageEMR(v.patientId)}});
 $$("[data-tog]").forEach(b=>b.onclick=async()=>{const d=app.doctors.find(x=>x.id===b.dataset.tog);
 await qPut("doctors",Object.assign({},d,{active:!d.active}));
 await audit(app.user.username,"UPDATE","doctors",d.id,d.active?"Deactivated":"Activated");
@@ -2746,22 +2788,39 @@ await removeRecord("doctors",d.id);await audit(app.user.username,"DELETE","docto
 $("#page").innerHTML='<div class="card"><div class="card-h"><div><h2>Doctor Management</h2><div class="sub">Add doctors, set OPD fee and track patients & commission</div></div>'+
 '<div class="flex g8 fw"><input class="inp" type="date" id="doc-from" style="width:150px" value="'+from+'"><input class="inp" type="date" id="doc-to" style="width:150px" value="'+to+'">'+
 '<button class="btn btn-outline sm" id="doc-csv">⬇ CSV</button><button class="btn btn-dark sm" id="doc-print">🖨 PRINT</button><button class="btn btn-success sm" id="doc-add">➕ ADD DOCTOR</button></div></div>'+
-'<div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Doctor</th><th>Specialization</th><th>Mobile</th><th>OPD Fee</th><th>Shift</th><th>Patients</th><th>Collection</th><th>Commission</th><th>Status</th><th>Actions</th></tr></thead><tbody id="doc-rows"></tbody></table></div></div></div>';
+'<div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Doctor</th><th>Specialization</th><th>Mobile</th><th>OPD Fee</th><th>Shift</th><th>Patients</th><th>Collection</th><th>Commission</th><th>Status</th><th>Availability</th><th>Actions</th></tr></thead><tbody id="doc-rows"></tbody></table></div></div></div>'+
+'<div class="card mt"><div class="card-h"><div><h2>📅 Follow-up Due List</h2><div class="sub">Upcoming patient follow-ups recorded during OPD visits</div></div></div><div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Follow-up Date</th><th>Patient</th><th>Doctor</th><th>Mobile</th><th>Symptoms</th><th>Action</th></tr></thead><tbody>'+app.visits.filter(v=>v.followUpDate&&v.followUpDate>=today()&&v.status!=="Cancelled").sort((a,b)=>a.followUpDate.localeCompare(b.followUpDate)).map(v=>'<tr><td>'+fmtDate(v.followUpDate)+'</td><td>'+esc(v.patientName)+'</td><td>'+esc(v.doctorName||"—")+'</td><td>'+esc(v.mobile||"—")+'</td><td>'+esc(v.symptoms||"—")+'</td><td><button class="btn btn-outline sm" data-fup="'+v.id+'">OPEN</button></td></tr>').join("")||'<tr><td colspan="6">No upcoming follow-ups</td></tr>'+'</tbody></table></div></div></div>';
 $("#doc-from").addEventListener("change",e=>{from=e.target.value;draw()});
 $("#doc-to").addEventListener("change",e=>{to=e.target.value;draw()});
 $("#doc-add").onclick=()=>doctorModal({id:"",name:"",specialization:"General Physician",qualification:"",fee:500,mobile:"",commissionEnabled:false,commissionPercent:0,shift:"Morning",active:true});
 $("#doc-csv").onclick=()=>{const m=statsFor();downloadCSV("doctors_"+from+"_to_"+to+".csv",
-["Doctor","Specialization","Qualification","Mobile","Fee","Shift","Status","Patients","OPD Collection","Commission %","Commission"],
-app.doctors.map(d=>{const st=m[d.id]||{count:0,fees:0};return[d.name,d.specialization,d.qualification,d.mobile,d.fee,d.shift,d.active?"Active":"Inactive",st.count,st.fees,d.commissionEnabled?d.commissionPercent:0,d.commissionEnabled?Math.round(st.fees*d.commissionPercent/100):0]}))};
+["Doctor","Specialization","Qualification","Mobile","Fee","Shift","Status","Patients","OPD Fee Total","Net Collection","Collection by Method","Commission %","Commission"],
+app.doctors.map(d=>{const st=m[d.id]||{count:0,fees:0,received:0,methods:{}};return[d.name,d.specialization,d.qualification,d.mobile,d.fee,d.shift,d.active?"Active":"Inactive",st.count,st.fees,st.received,Object.keys(st.methods).map(k=>k+": "+fmtMoney(st.methods[k])).join("; "),d.commissionEnabled?d.commissionPercent:0,d.commissionEnabled?Math.round(st.fees*d.commissionPercent/100):0]}))};
 $("#doc-print").onclick=()=>{const m=statsFor();
-const rows=app.doctors.map(d=>{const st=m[d.id]||{count:0,fees:0};const comm=d.commissionEnabled?Math.round(st.fees*d.commissionPercent/100):0;return[d.name,d.specialization,fmtMoney(d.fee),st.count,fmtMoney(st.fees),fmtMoney(comm),d.active?"Active":"Inactive"]});
+const rows=app.doctors.map(d=>{const st=m[d.id]||{count:0,fees:0,received:0};const comm=d.commissionEnabled?Math.round(st.fees*d.commissionPercent/100):0;return[d.name,d.specialization,fmtMoney(d.fee),st.count,fmtMoney(st.fees),fmtMoney(st.received||0),fmtMoney(comm),d.active?"Active":"Inactive"]});
 printReport({title:"Doctor-wise Patients & Collection",subtitle:"Period: "+fmtDate(from)+" to "+fmtDate(to),
-headers:["Doctor","Specialization","Fee","Patients","OPD Collection","Commission","Status"],
-align:["left","left","right","center","right","right","center"],rows:rows,
-summary:[["Total Patients",String(rows.reduce((a,r)=>a+r[3],0))],["Total OPD Collection",s.currency+" "+fmtMoney(rows.reduce((a,r)=>a+num(r[4]),0))],["Total Commission Payable",s.currency+" "+fmtMoney(rows.reduce((a,r)=>a+num(r[5]),0))]]})};
+headers:["Doctor","Specialization","Fee","Patients","OPD Fees","Net Collection","Commission","Status"],
+align:["left","left","right","center","right","right","right","center"],rows:rows,
+summary:[["Total Patients",String(rows.reduce((a,r)=>a+r[3],0))],["Total OPD Fees",s.currency+" "+fmtMoney(rows.reduce((a,r)=>a+num(r[4]),0))],["Total Net Collection",s.currency+" "+fmtMoney(rows.reduce((a,r)=>a+num(r[5]),0))],["Total Commission Payable",s.currency+" "+fmtMoney(rows.reduce((a,r)=>a+num(r[6]),0))]]})};
 draw();
 }
 const DOC_NOPIC="data:image/svg+xml;utf8,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#dbeafe"/><circle cx="32" cy="24" r="11" fill="#60a5fa"/><path d="M10 64c2-17 12-24 22-24s20 7 22 24z" fill="#60a5fa"/></svg>');
+function doctorHistoryModal(d){
+if(!d)return;
+const vs=app.visits.filter(v=>v.doctorId===d.id).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
+const ids=new Set(vs.map(v=>v.id));
+const pays=payLedger().filter(p=>ids.has(p.visitId)&&p.status!=="Cancelled");
+const by={};pays.filter(p=>p.kind==="payment"||p.kind==="refund").forEach(p=>{const k=p.method||"Other";by[k]=by[k]||{in:0,out:0};by[k][p.kind==="refund"?"out":"in"]+=(Number(p.amount)||0)});
+const methods=Object.keys(by).map(k=>'<tr><td>'+esc(k)+'</td><td style="text-align:right">'+app.settings.currency+' '+fmtMoney(by[k].in)+'</td><td style="text-align:right">'+app.settings.currency+' '+fmtMoney(by[k].out)+'</td><td style="text-align:right;font-weight:700">'+app.settings.currency+' '+fmtMoney(by[k].in-by[k].out)+'</td></tr>').join("");
+const rows=vs.map(v=>'<tr><td>'+fmtDate(v.date)+'</td><td>'+esc(v.patientName)+'</td><td>'+esc(padMr(v.patientId))+'</td><td>'+esc(String(v.token||"-"))+'</td><td style="text-align:right">'+fmtMoney(v.opdFee)+'</td><td>'+esc(v.status||"")+'</td></tr>').join("");
+const ov=openModal("Consultation History — "+d.name,
+'<div class="grid g2 mb"><div class="info-tile"><div class="lbl">Consultations</div><div class="val">'+vs.length+'</div></div><div class="info-tile"><div class="lbl">Collected on linked visits</div><div class="val">'+app.settings.currency+' '+fmtMoney(pays.filter(p=>p.kind==="payment").reduce((a,p)=>a+p.amount,0)-pays.filter(p=>p.kind==="refund").reduce((a,p)=>a+p.amount,0))+'</div></div></div>'+
+'<h3>Collection by Payment Method</h3><div class="tbl-wrap mb"><table class="tbl"><thead><tr><th>Method</th><th style="text-align:right">Received</th><th style="text-align:right">Refunded</th><th style="text-align:right">Net</th></tr></thead><tbody>'+ (methods||'<tr><td colspan="4">No payments recorded</td></tr>')+'</tbody></table></div>'+
+'<h3>Patient Consultations</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Patient</th><th>MR No</th><th>Token</th><th>OPD Fee</th><th>Status</th></tr></thead><tbody>'+ (rows||'<tr><td colspan="6">No consultations found</td></tr>')+'</tbody></table></div>',
+'<button class="btn btn-neutral" data-close>CLOSE</button><button class="btn btn-outline" id="dh-csv">EXPORT CSV</button>');
+ov.querySelector("[data-close]").onclick=()=>ov.remove();
+ov.querySelector("#dh-csv").onclick=()=>downloadCSV("doctor_"+d.id+"_consultations.csv",["Date","Patient","MR No","Token","OPD Fee","Diagnosis","Symptoms"],vs.map(v=>[v.date,v.patientName,v.patientId,v.token,v.opdFee,v.diagnosis||"",v.symptoms||""]));
+}
 function doctorModal(d){
 const s=app.settings;
 const ov=openModal(d.id?"Edit Doctor — "+d.name:"Add New Doctor",
@@ -2770,6 +2829,11 @@ const ov=openModal(d.id?"Edit Doctor — "+d.name:"Add New Doctor",
 '<div class="field"><label>Specialization</label><input class="inp" id="dm-spec" value="'+esc(d.specialization)+'"></div>'+
 '<div class="field"><label>Qualification</label><input class="inp" id="dm-qual" value="'+esc(d.qualification)+'" placeholder="MBBS, FCPS"></div>'+
 '<div class="field"><label>Mobile</label><input class="inp" id="dm-mob" value="'+esc(d.mobile)+'"></div>'+
+'<div class="field"><label>Email</label><input class="inp" id="dm-email" type="email" value="'+esc(d.email||"")+'"></div>'+
+'<div class="field"><label>Address</label><input class="inp" id="dm-address" value="'+esc(d.address||"")+'"></div>'+
+'<div class="field"><label>PMDC Registration No.</label><input class="inp" id="dm-pmdc" value="'+esc(d.pmdcNo||"")+'"></div>'+
+'<div class="field"><label>Signature / Stamp (image)</label><input class="inp" id="dm-signature" type="file" accept="image/*"><div style="font-size:11px;color:var(--slate-500)">Optional image; stored with the doctor profile</div></div>'+
+'<div class="field" style="grid-column:1/-1"><label>Leave Dates (one YYYY-MM-DD date per line)</label><textarea class="inp" id="dm-leaves" rows="3" placeholder="2026-12-25">'+esc((d.leaveDates||[]).join("\n"))+'</textarea></div>'+
 '<div class="field"><label>Consultation / OPD Fee <span class="req">*</span></label><input class="inp" id="dm-fee" inputmode="numeric" value="'+d.fee+'"></div>'+
 '<div class="field"><label>Duty Shift</label><select class="inp" id="dm-shift">'+s.shifts.map(x=>'<option '+(d.shift===x?"selected":"")+">"+x+"</option>").join("")+'<option '+(d.shift==="Full Day"?"selected":"")+">Full Day</option></select></div>"+
 '<div class="field"><label>Commission Enabled</label><select class="inp" id="dm-cen"><option value="no" '+(!d.commissionEnabled?"selected":"")+">No</option><option value=\"yes\" "+(d.commissionEnabled?"selected":"")+">Yes</option></select></div>"+
@@ -2780,11 +2844,13 @@ ov.querySelector("[data-close]").onclick=()=>ov.remove();
 ov.querySelector("#dm-cen").addEventListener("change",e=>{ov.querySelector("#dm-cp").disabled=e.target.value!=="yes"});
 let photo=d.photo||"";
 ov.querySelector("#dm-file").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const S=200,c=document.createElement("canvas");c.width=c.height=S;const x=c.getContext("2d");const m=Math.min(im.width,im.height);x.drawImage(im,(im.width-m)/2,(im.height-m)/2,m,m,0,0,S,S);photo=c.toDataURL("image/jpeg",0.75);ov.querySelector("#dm-pic").src=photo};im.src=r.result};r.readAsDataURL(f)};
+let signature=d.signatureDataUrl||"";
+ov.querySelector("#dm-signature").onchange=e=>{const f=e.target.files[0];if(!f)return;if(f.size>1024*1024){toast("Signature image must be 1 MB or smaller","error");e.target.value="";return}const r=new FileReader();r.onload=()=>{signature=String(r.result||"")};r.readAsDataURL(f)};
 ov.querySelector("#dm-save").onclick=async()=>{
 const name=$("#dm-name",ov).value.trim();
 if(!name){toast("Doctor name is required","error");return}
 const obj={id:d.id||id("doc"),name:name,specialization:$("#dm-spec",ov).value,qualification:$("#dm-qual",ov).value,
-mobile:$("#dm-mob",ov).value,fee:num($("#dm-fee",ov).value),shift:$("#dm-shift",ov).value,
+mobile:$("#dm-mob",ov).value,email:$("#dm-email",ov).value.trim(),address:$("#dm-address",ov).value.trim(),pmdcNo:$("#dm-pmdc",ov).value.trim(),signatureDataUrl:signature,leaveDates:$("#dm-leaves",ov).value.split(/\\r?\\n/).map(x=>x.trim()).filter(x=>/^\\d{4}-\\d{2}-\\d{2}$/.test(x)),fee:num($("#dm-fee",ov).value),shift:$("#dm-shift",ov).value,
 commissionEnabled:$("#dm-cen",ov).value==="yes",commissionPercent:num($("#dm-cp",ov).value),
 active:$("#dm-active",ov).value==="active",photo:photo,createdAt:d.createdAt||new Date().toISOString()};
 await qPut("doctors",obj);await audit(app.user.username,d.id?"UPDATE":"CREATE","doctors",obj.id,obj.name);
@@ -2797,6 +2863,15 @@ LAB / ULTRASOUND MODULE
 function pageTestModule(type){
 const s=app.settings;const isUS=type==="ultrasound";const isINJ=type==="injection";const isLAB=type==="lab";
 let from=today(),to=today();
+const lbCollectionRows=()=>{
+const out=[];(app.visits||[]).filter(v=>v.status!=="Cancelled"&&inRange(v.date,from,to)).forEach(v=>{
+const its=(v.items||[]).filter(i=>i.category==="lab");if(!its.length)return;
+const billed=its.reduce((a,i)=>a+(Number(i.amount)||0),0),total=Number(v.total)||billed,share=total>0?billed/total:1;
+const pays=[];if(Number(v.received)>0)pays.push({amount:Number(v.received),method:v.paymentMethod||"Cash",kind:"payment",status:"Active"});
+(app.payments||[]).filter(p=>p.visitId===v.id&&p.status!=="Cancelled").forEach(p=>{const k=p.kind||"payment";if(k==="payment"||k==="advanceUse"||k==="refund")pays.push({amount:Number(p.amount)||0,method:p.method||(k==="advanceUse"?"Advance Adjustment":""),kind:k,status:p.status})});
+const method={};let received=0;pays.forEach(p=>{const a=(p.kind==="refund"?-1:1)*(Number(p.amount)||0)*share;received+=a;method[p.method||"Unspecified"]=(method[p.method||"Unspecified"]||0)+a});
+const names=its.map(i=>i.description).join(" | ");out.push({date:v.date,visitId:v.id,mr:padMr(v.patientId),patient:v.patientName,tests:names,billed:r2(billed),received:r2(received),due:r2(Math.max(0,billed-received)),methods:method})});return out};
+const lbTestWiseRows=()=>{const g={};(app.visits||[]).filter(v=>v.status!=="Cancelled"&&inRange(v.date,from,to)).forEach(v=>(v.items||[]).filter(i=>i.category==="lab").forEach(i=>{const k=String(i.description||"Unnamed Test").trim();const x=g[k]||(g[k]={name:k,count:0,billed:0});x.count+=Number(i.qty)||1;x.billed+=Number(i.amount)||0}));return Object.values(g).sort((a,b)=>a.name.localeCompare(b.name)).map(x=>[x.name,x.count,r2(x.billed),(app.labreports||[]).filter(r=>inRange(r.date,from,to)&&(r.tests||[]).some(t=>t.name===x.name)).length])};
 const drawList=()=>{
 const q=$("#tm-q").value.trim().toLowerCase();
 const list=app.tests.filter(t=>t.type===type&&(!q||t.name.toLowerCase().includes(q)||t.category.toLowerCase().includes(q)));
@@ -2826,7 +2901,7 @@ const stf=(document.getElementById("tm-st")||{}).value||"all";
 if(stf!=="all")return rows.filter(r=>{const has=r.manual||(app.usreports||[]).some(x=>x.visitId===r.visitId&&x.itemId===r.itemId);return stf==="done"?has:!has}).sort(cmpWL)}
 if(isLAB){(app.labreports||[]).filter(r=>!r.visitId&&inRange(r.date,from,to)).forEach(r=>rows.push({visitId:"",reportId:r.id,manual:true,patientId:r.patientId,name:r.patientName,token:r.token||"-",date:r.date,time:r.time||"",doctor:r.refBy||"",items:(r.tests||[]).map(t=>t.name),amount:0}));
 const stl=(document.getElementById("tm-st")||{}).value||"all";
-if(stl!=="all")return rows.filter(r=>{const st=lbStatus(r);return stl==="done"?st==="Reported":stl==="partial"?st==="Partial":st==="Pending"}).sort(cmpWL)}
+if(stl!=="all")return rows.filter(r=>{const st=lbStatus(r);return stl==="done"?st==="Reported":stl==="partial"?st==="Partial":stl==="collected"?st==="Collected":stl==="processing"?st==="Processing":stl==="verify"?st==="Awaiting Doctor Approval"||st==="Results Entered":stl==="approved"?st==="Approved":stl==="rejected"?st==="Rejected":st==="Pending"||st==="Sample Pending"}).sort(cmpWL)}
 return rows.sort(cmpWL);
 };
 const drawUSRows=rows=>{
@@ -2844,10 +2919,10 @@ const drawLabRows=rows=>{
 $("#tm-wrows").innerHTML=rows.length?rows.map(r=>{
 const rep=lbRepOf(r),st=lbStatus(r);
 return '<tr><td style="font-size:12px;white-space:nowrap">'+fmtDate(r.date)+'<div style="color:var(--slate-500)">'+fmtTime(r.time)+"</div></td>"+
-'<td><span class="tok">'+esc(r.token)+'</span></td><td class="mr">'+esc(padMr(r.patientId))+'</td><td style="font-weight:600">'+esc(r.name)+'</td><td style="font-size:12px">'+esc(r.doctor||"-")+"</td>"+
+'<td><span class="tok">'+esc(r.token)+'</span></td><td class="mr">'+esc(padMr(r.patientId))+'</td><td style="font-weight:600">'+esc(r.name)+(rep&&rep.sampleId?'<div style="font-size:10px;color:var(--slate-500)">'+esc(rep.sampleId)+'</div>':"")+'</td><td style="font-size:12px">'+esc(r.doctor||"-")+"</td>"+
 '<td style="font-size:12px">'+esc(r.items.join(", "))+'</td><td style="font-weight:700;white-space:nowrap">'+s.currency+" "+fmtMoney(r.amount)+"</td>"+
-'<td><span class="badge '+(st==="Reported"?"green":st==="Partial"?"blue":"amber")+'">'+st+"</span></td>"+
-"<td>"+(rep?lbBtns(rep):'<button class="btn btn-success sm" data-lb="new" data-v="'+esc(r.visitId)+'">➕ New Report</button>')+"</td></tr>"}).join(""):
+'<td><span class="badge '+(st==="Approved"||st==="Reported"?"green":st==="Awaiting Doctor Approval"||st==="Results Entered"?"blue":st==="Rejected"?"red":"amber")+'">'+st+"</span></td>"+
+"<td>"+(rep?lbBtns(rep):'<button class="btn btn-success sm" data-lb="collect" data-v="'+esc(r.visitId)+'">🧪 Collect Sample</button>')+"</td></tr>"}).join(""):
 '<tr class="empty-row"><td colspan="9">No patients in this period</td></tr>';
 lbBind($("#tm-wrows"),()=>drawWork())};
 const drawWork=()=>{
@@ -2866,13 +2941,13 @@ $("#page").innerHTML=
 '<div class="grid g3 mb">'+
 '<div class="mini-stat" style="background:var(--blue-50);border-color:var(--blue-200);color:#1e3a8a"><div class="lbl">'+(isUS?"Ultrasound Services":isINJ?"Injections / Drips in List":"Tests in Price List")+'</div><div class="val">'+listCount+"</div></div>"+
 '<div class="mini-stat" style="background:var(--green-bg);border-color:var(--green-bd);color:#065f46"><div class="lbl">'+(isUS?"Studies in Period":"Patients in Period")+'</div><div class="val" id="tm-count">0</div></div>'+
-'<div class="mini-stat" style="background:var(--violet-bg);border-color:#ddd6fe;color:#5b21b6"><div class="lbl">Collection in Period</div><div class="val" id="tm-amt">—</div></div></div>'+
+'<div class="mini-stat" style="background:var(--violet-bg);border-color:#ddd6fe;color:#5b21b6"><div class="lbl">'+(isLAB?"Lab Charges (Billed)":"Collection in Period")+'</div><div class="val" id="tm-amt">—</div></div></div>'+
 '<div class="card"><div class="card-h"><div><h2>'+(isUS?"Ultrasound":isINJ?"Injection / Drip":"Laboratory Test")+' Price List</h2><div class="sub">Prices are added to the patient bill automatically when selected at the counter</div></div>'+
-'<div class="flex g8 fw"><button class="btn btn-outline sm" id="tm-csv">⬇ CSV</button>'+((isUS||isLAB)?'<button class="btn btn-outline sm" id="tm-common">📥 ADD COMMON TESTS</button>':"")+'<button class="btn btn-outline sm" id="tm-dedup">🧹 DUPLICATE HATAYEIN</button>'+((isUS||isLAB)?'<button class="btn btn-primary sm" id="tm-report">➕ NEW REPORT (Manual)</button>':"")+'<button class="btn btn-success sm" id="tm-add">➕ '+(isUS?"ADD ULTRASOUND":isINJ?"ADD INJECTION / DRIP":"ADD TEST")+"</button></div></div>"+
+'<div class="flex g8 fw"><button class="btn btn-outline sm" id="tm-csv">⬇ CSV</button>'+((isLAB)?'<button class="btn btn-outline sm" id="tm-testcsv">TEST-WISE CSV</button><button class="btn btn-outline sm" id="tm-labcollection" title="Payments are allocated to laboratory charges proportionally for mixed bills">LAB COLLECTION CSV</button>':"")+((isUS||isLAB)?'<button class="btn btn-outline sm" id="tm-common">📥 ADD COMMON TESTS</button>':"")+'<button class="btn btn-outline sm" id="tm-dedup">🧹 DUPLICATE HATAYEIN</button>'+((isUS||isLAB)?'<button class="btn btn-primary sm" id="tm-report">➕ NEW REPORT (Manual)</button>':"")+'<button class="btn btn-success sm" id="tm-add">➕ '+(isUS?"ADD ULTRASOUND":isINJ?"ADD INJECTION / DRIP":"ADD TEST")+"</button></div></div>"+
 '<div class="card-b"><input class="inp mb" id="tm-q" placeholder="🔍 Search test / category…"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Name</th><th>Category</th><th>Price</th><th>Status</th><th>Actions</th></tr></thead><tbody id="tm-rows"></tbody></table></div></div></div>'+
 '<div class="card"><div class="card-h"><div><h2>'+(isUS?"Ultrasound":isINJ?"Injection / Drip":"Laboratory")+' Work List</h2><div class="sub">Patients who have been charged for these services</div></div>'+
 '<div class="flex g8 fw"><input class="inp" type="date" id="tm-from" style="width:150px" value="'+from+'"><input class="inp" type="date" id="tm-to" style="width:150px" value="'+to+'">'+
-''+((isUS||isLAB)?'<select class="inp" id="tm-st" style="width:130px"><option value="all">All</option><option value="pending">Pending</option>'+(isLAB?'<option value="partial">Partial</option>':"")+'<option value="done">Reported</option></select>':"")+'<button class="btn btn-outline sm" id="tm-wcsv">⬇ CSV</button><button class="btn btn-dark sm" id="tm-print">🖨 PRINT</button></div></div>'+
+''+((isUS||isLAB)?'<select class="inp" id="tm-st" style="width:130px"><option value="all">All</option><option value="pending">Pending</option>'+(isLAB?'<option value="partial">Partial</option><option value="collected">Collected</option><option value="processing">Processing</option><option value="verify">Awaiting Verification</option><option value="approved">Approved</option><option value="rejected">Rejected</option>':"")+'<option value="done">Reported</option></select>':"")+'<button class="btn btn-outline sm" id="tm-wcsv">⬇ CSV</button><button class="btn btn-dark sm" id="tm-print">🖨 PRINT</button></div></div>'+
 '<div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date / Time</th><th>Token</th><th>MR No</th><th>Patient</th><th>Doctor</th><th>'+(isUS?"Study":isINJ?"Injection / Drip":"Tests")+'</th><th>Amount</th>'+((isUS||isLAB)?'<th>Status</th><th style="min-width:270px">Report</th>':"")+'</tr></thead><tbody id="tm-wrows"></tbody></table></div></div></div>';
 $("#tm-q").addEventListener("input",drawList);
 $("#tm-from").addEventListener("change",e=>{from=e.target.value;drawWork()});
@@ -2894,13 +2969,15 @@ if(!await confirmBox({title:"Add Common Tests",message:add.length+" new tests wi
 await qBulk("tests",add.map(x=>({id:id("tst"),name:x[0],category:x[1],type:type,price:x[2],active:true,createdAt:new Date().toISOString()})));
 await audit(app.user.username,"CREATE","tests","bulk",add.length+" common "+type+" tests");await loadData();toast(add.length+" tests add ho gaye");pageTestModule(type)};
 $("#tm-csv").onclick=()=>downloadCSV(type+"_price_list.csv",["Name","Category","Price","Status"],app.tests.filter(t=>t.type===type).map(t=>[t.name,t.category,t.price,t.active?"Active":"Inactive"]));
+if(isLAB&&$("#tm-testcsv"))$("#tm-testcsv").onclick=()=>downloadCSV("lab_test_wise_"+from+"_"+to+".csv",["Test","Quantity","Billed Amount","Reports Entered"],lbTestWiseRows());
+if(isLAB&&$("#tm-labcollection"))$("#tm-labcollection").onclick=()=>{const rows=lbCollectionRows();downloadCSV("lab_collection_"+from+"_"+to+".csv",["Date","Visit ID","MR No","Patient","Tests","Lab Billed","Allocated Net Received (Proportional)","Allocated Due","Payment Method Allocation"],rows.map(r=>[r.date,r.visitId,r.mr,r.patient,r.tests,r.billed,r.received,r.due,Object.entries(r.methods).map(x=>x[0]+": "+r2(x[1])).join(" | ")]))};
 $("#tm-wcsv").onclick=()=>downloadCSV(type+"_worklist_"+from+"_"+to+".csv",["Date","Time","Token","MR No","Patient","Doctor","Items","Amount"],workList().map(r=>[r.date,r.time,r.token,padMr(r.patientId),r.name,r.doctor,r.items.join(" | "),r.amount]));
 $("#tm-print").onclick=()=>{const rows=workList();
 printReport({title:isUS?"Ultrasound Report":isINJ?"Injection / Drip Report":"Laboratory Report",subtitle:"Period: "+fmtDate(from)+" to "+fmtDate(to)+" • "+rows.length+" patient(s)",
 headers:["Date","Token","MR No","Patient","Doctor",isUS?"Ultrasound":isINJ?"Injection / Drip":"Tests","Amount"],
 align:["left","center","left","left","left","left","right"],
 rows:rows.map(r=>[fmtDate(r.date),r.token,padMr(r.patientId),r.name,r.doctor||"-",r.items.join(", "),fmtMoney(r.amount)]),
-summary:[[isUS?"Total Ultrasound Studies":isINJ?"Total Injection / Drip Patients":"Total Lab Patients",String(rows.length)],["Total Collection",s.currency+" "+fmtMoney(rows.reduce((a,b)=>a+b.amount,0))]]})};
+summary:[[isUS?"Total Ultrasound Studies":isINJ?"Total Injection / Drip Patients":"Total Lab Patients",String(rows.length)],[isLAB?"Total Lab Charges (Billed)":"Total Collection",s.currency+" "+fmtMoney(rows.reduce((a,b)=>a+b.amount,0))]]})};
 drawList();drawWork();
 }
 
@@ -3994,11 +4071,52 @@ await qDel("settings","lbr_"+rep.id)}
 const lbReportsOf=pid=>(app.labreports||[]).filter(r=>r.patientId===pid).sort((a,b)=>(a.date+(a.time||""))<(b.date+(b.time||""))?1:-1);
 const lbFilled=t=>(t.rows||[]).filter(r=>!r.h&&String(r.v||"").trim()).length;
 function lbRepOf(row){return row.manual?(app.labreports||[]).find(x=>x.id===row.reportId):(app.labreports||[]).find(x=>x.visitId&&x.visitId===row.visitId)}
+function lbNewSampleId(){return "LB-"+today().replace(/-/g,"")+"-"+Math.random().toString(36).slice(2,10).toUpperCase()}
+function lbWorkflowStatus(r){
+if(!r)return"Pending";
+if(r.sampleStatus==="Rejected")return"Rejected";
+if(r.doctorApprovalStatus==="Approved")return"Approved";
+if(r.verificationStatus==="Verified")return"Awaiting Doctor Approval";
+if(r.sampleStatus==="Processing")return"Processing";
+if(r.sampleStatus==="Collected")return (r.tests||[]).some(t=>lbFilled(t)>0)?"Results Entered":"Collected";
+if(r.sampleStatus==="Pending")return"Sample Pending";
+return r.status||"Reported";
+}
 function lbStatus(row){
-const rep=lbRepOf(row);if(!rep)return"Pending";if(row.manual)return"Reported";
+const rep=lbRepOf(row);if(!rep)return"Pending";
+if(rep.sampleStatus||rep.verificationStatus||rep.doctorApprovalStatus)return lbWorkflowStatus(rep);
+if(row.manual)return"Reported";
 const v=app.visits.find(x=>x.id===row.visitId);const n=v?v.items.filter(i=>i.category==="lab").length:1;
 const m=(rep.tests||[]).filter(t=>lbFilled(t)>0).length;
 return m===0?"Pending":m<n?"Partial":"Reported"}
+async function lbCollectFromVisit(v,onChange){
+if(!v)return;let existing=(app.labreports||[]).find(x=>x.visitId===v.id);
+if(existing){lbEditor({report:existing},onChange);return}
+const pat=app.patients.find(p=>p.patientId===v.patientId)||null;
+const items=(v.items||[]).filter(i=>i.category==="lab");
+if(!items.length){toast("No laboratory tests found on this visit","error");return}
+const tests=items.map(it=>{const te=app.tests.find(t=>t.id===it.refId)||app.tests.find(t=>t.name===it.description);return{testId:te?te.id:"",name:it.description,rows:lbParams(te||{name:it.description},v.gender||"Male").map(x=>x.h?{n:x.n,h:1}:{n:x.n,u:x.u||"",r:x.r||"",r0:x.r||"",o:x.o||"",v:""}),remarks:lbNote(te||{name:it.description})}});
+const now=new Date().toISOString(),sid=lbNewSampleId(),user=(app.user&&app.user.username)||"";
+const r={id:id("lbr"),patientId:v.patientId||"",mrNo:padMr(v.patientId)||"",visitId:v.id,token:v.token||"",patientName:v.patientName||pat&&pat.name||"",age:v.age||(pat&&pat.age)||"",ageUnit:v.ageUnit||(pat&&pat.ageUnit)||"Years",gender:v.gender||(pat&&pat.gender)||"Male",date:v.date||today(),time:v.time||timeNow(),doctor:"",refBy:v.doctorName||v.referredBy||"",tests,remarks:"",status:"Sample Collected",sampleId:sid,sampleStatus:"Collected",collectedAt:now,collectedBy:user,recollectionCount:0,sampleEvents:[{sampleId:sid,status:"Collected",at:now,by:user}],verificationStatus:"Pending",doctorApprovalStatus:"Pending",createdBy:user,createdAt:now,updatedAt:now};
+try{await lbSave(r);await audit(user,"CREATE","labreports",r.id,"Sample collected — "+sid+" — "+r.patientName);await loadData();const saved=(app.labreports||[]).find(x=>x.id===r.id)||r;toast("Sample collected: "+sid,"success");lbEditor({report:saved},onChange)}catch(e){toast("Sample was not saved: "+(e.message||e),"error")}
+}
+function lbWorkflowModal(r,onChange){
+const sid=r.sampleId||"Not assigned",events=(r.sampleEvents||[]).slice().reverse();
+const ov=openModal("Laboratory Workflow — "+r.patientName,
+'<div class="grid g2 mb"><div class="mini-stat"><div class="lbl">Sample ID</div><div class="val" style="font-size:16px">'+esc(sid)+'</div></div><div class="mini-stat"><div class="lbl">Current Status</div><div class="val" style="font-size:16px">'+esc(lbWorkflowStatus(r))+'</div></div></div>'+ 
+'<div class="field"><label>Doctor / Approver Name</label><input class="inp" id="lbw-doctor" value="'+esc(r.approvedBy||r.doctor||((app.user&&app.user.username)||""))+'" placeholder="Enter approving doctor name"></div>'+ 
+'<div class="field"><label>Reason / Notes (required for rejection)</label><textarea class="inp" id="lbw-reason" rows="2" placeholder="Enter reason or workflow note">'+esc(r.rejectionReason||"")+'</textarea></div>'+ 
+'<div class="card mt"><div class="card-h"><b>Sample History</b></div><div class="card-b">'+(events.length?events.map(e=>'<div style="padding:6px 0;border-bottom:1px solid var(--slate-200);font-size:12px"><b>'+esc(e.status||"")+'</b> — '+esc(e.sampleId||"")+'<div class="hint">'+esc(e.at||"")+' • '+esc(e.by||"")+(e.reason?' • '+esc(e.reason):"")+'</div></div>').join(""):'<div class="hint">No sample history available.</div>')+'</div></div>',
+'<button class="btn btn-neutral" data-close>Close</button><button class="btn btn-outline" data-wf="process">▶ Start Processing</button><button class="btn btn-success" data-wf="verify">✓ Verify Results</button><button class="btn btn-primary" data-wf="approve">Doctor Approval</button><button class="btn btn-warn" data-wf="reject">Reject Sample</button><button class="btn btn-dark" data-wf="recollect">Collect Again</button>',true);
+const save=async(action)=>{const now=new Date().toISOString(),user=(app.user&&app.user.username)||"",reason=ov.querySelector("#lbw-reason").value.trim(),doctor=ov.querySelector("#lbw-doctor").value.trim();let n=Object.assign({},r,{updatedAt:now});
+if(action==="process"){if(r.sampleStatus==="Rejected"){toast("Rejected sample must be recollected first","error");return}n.sampleStatus="Processing";n.processingAt=now;n.processingBy=user}
+if(action==="verify"){if(r.sampleStatus==="Rejected"){toast("Rejected sample must be recollected before verification","error");return}if(!(r.tests||[]).length||(r.tests||[]).some(t=>lbFilled(t)===0)){toast("Enter at least one result for every test before verification","error");return}n.verificationStatus="Verified";n.verifiedAt=now;n.verifiedBy=user;n.status="Verified"}
+if(action==="approve"){if(r.verificationStatus!=="Verified"){toast("Verify the results before doctor approval","error");return}if(!doctor){toast("Doctor / approver name is required","error");return}n.doctorApprovalStatus="Approved";n.approvedAt=now;n.approvedBy=doctor;n.status="Approved"}
+if(action==="reject"){if(!reason){toast("Rejection reason is required","error");return}n.sampleStatus="Rejected";n.rejectedAt=now;n.rejectedBy=user;n.rejectionReason=reason;n.verificationStatus="Pending";n.verifiedAt="";n.verifiedBy="";n.doctorApprovalStatus="Pending";n.approvedAt="";n.approvedBy="";n.sampleEvents=(r.sampleEvents||[]).concat([{sampleId:r.sampleId||"",status:"Rejected",at:now,by:user,reason}]);n.status="Sample Rejected"}
+if(action==="recollect"){if(r.sampleStatus!=="Rejected"){toast("Only a rejected sample can be recollected","error");return}const oldId=r.sampleId||"",newId=lbNewSampleId();n.rejectedSampleResults=(r.rejectedSampleResults||[]).concat([{sampleId:oldId,rejectedAt:r.rejectedAt||now,reason:r.rejectionReason||reason,tests:r.tests}]);n.tests=(r.tests||[]).map(t=>Object.assign({},t,{rows:(t.rows||[]).map(x=>x.h?Object.assign({},x):Object.assign({},x,{v:""}))}));n.sampleId=newId;n.sampleStatus="Collected";n.collectedAt=now;n.collectedBy=user;n.recollectionCount=(Number(r.recollectionCount)||0)+1;n.rejectionReason="";n.verificationStatus="Pending";n.verifiedAt="";n.verifiedBy="";n.doctorApprovalStatus="Pending";n.approvedAt="";n.approvedBy="";n.status="Sample Recollected";n.sampleEvents=(r.sampleEvents||[]).concat([{sampleId:newId,status:"Recollected",at:now,by:user,reason:"Previous sample: "+oldId}])}
+try{await lbSave(n);await audit(user,"UPDATE","labreports",r.id,"Lab workflow: "+action+" — "+(n.sampleId||""));await loadData();toast("Laboratory workflow updated","success");ov.remove();if(onChange)onChange(n)}catch(e){toast("Update failed: "+(e.message||e),"error")}};
+ov.querySelector("[data-close]").onclick=()=>ov.remove();ov.querySelectorAll("[data-wf]").forEach(b=>b.onclick=()=>save(b.dataset.wf));
+}
 /* ---- printable HTML ---- */
 function lbTestsForPrint(r){
 return (r.tests||[]).map(t=>{const out=[];let head=null;
@@ -4012,7 +4130,7 @@ const ageTxt=E((r.age||"")+(r.age?" "+(r.ageUnit||"Years"):""));
 const tests=lbTestsForPrint(r);
 if(A4){const f=base;
 const logoH=s.logoDataUrl?'<img src="'+s.logoDataUrl+'" style="width:'+logo+'px;height:'+logo+'px;object-fit:contain">':shieldSVG(logo,"#1d4ed8");
-const info=[["Patient Name",E(r.patientName)],["MR No",E(padMr(r.patientId)||r.mrNo||"")],["Age / Gender",ageTxt+(r.gender?" / "+E(r.gender):"")],["Date",E(fmtDate(r.date))],["Ref. By",E(r.refBy||"")],["Token",E(r.token||"")]];
+const info=[["Patient Name",E(r.patientName)],["MR No",E(padMr(r.patientId)||r.mrNo||"")],["Age / Gender",ageTxt+(r.gender?" / "+E(r.gender):"")],["Date",E(fmtDate(r.date))],["Ref. By",E(r.refBy||"")],["Token",E(r.token||"")],["Sample ID",E(r.sampleId||"—")],["Report Status",E(r.doctorApprovalStatus==="Approved"?"Doctor Approved":r.verificationStatus==="Verified"?"Verified":"Unverified")]];
 let rows="";for(let i=0;i<info.length;i+=2){const a=info[i],c=info[i+1];rows+='<tr><td style="padding:4px 6px;width:50%"><b>'+a[0]+':</b> '+a[1]+'</td><td style="padding:4px 6px">'+(c?'<b>'+c[0]+':</b> '+c[1]:"")+'</td></tr>'}
 const blocks=tests.map(t=>'<div style="margin-top:12px"><div style="background:#1d4ed8;color:#fff;font-weight:800;padding:5px 8px;-webkit-print-color-adjust:exact;print-color-adjust:exact;break-after:avoid">'+E(t.name).toUpperCase()+'</div>'+
 '<table style="width:100%;border-collapse:collapse;font-size:'+f+'px"><thead><tr style="background:#eef2ff;-webkit-print-color-adjust:exact;print-color-adjust:exact"><th style="text-align:left;padding:4px 8px;border-bottom:1px solid #999;width:38%">Test</th><th style="text-align:left;padding:4px 8px;border-bottom:1px solid #999;width:20%">Result</th><th style="text-align:left;padding:4px 8px;border-bottom:1px solid #999;width:14%">Unit</th><th style="text-align:left;padding:4px 8px;border-bottom:1px solid #999">Normal Range</th></tr></thead><tbody>'+
@@ -4036,7 +4154,7 @@ const fl=lbFlag(x.v,x.r);return '<div style="margin:3px 0"><div style="display:f
 return '<div style="width:'+w+';font-family:Arial,Helvetica,sans-serif;color:#000;font-size:'+f+'px;line-height:1.35;font-weight:600;word-break:break-word">'+
 '<div style="text-align:center">'+(s.logoDataUrl?'<img src="'+s.logoDataUrl+'" style="height:'+logo+'px;width:auto;max-width:100%;object-fit:contain;filter:grayscale(1) contrast(1.4)">':"")+'<div style="font-size:'+(f+3)+'px;font-weight:900">'+clinic+'</div><div style="font-size:'+(f-1.5)+'px">'+addr+'</div></div>'+hr+
 '<div style="text-align:center;font-weight:900;font-size:'+(f+1)+'px">LABORATORY REPORT</div>'+hr+
-li("Patient",E(r.patientName))+li("MR No",E(padMr(r.patientId)||r.mrNo||""))+li("Age/Sex",ageTxt+(r.gender?" / "+E(r.gender):""))+li("Date",E(fmtDate(r.date)))+li("Ref By",E(r.refBy||""))+li("Token",E(r.token||""))+hr+
+li("Patient",E(r.patientName))+li("MR No",E(padMr(r.patientId)||r.mrNo||""))+li("Age/Sex",ageTxt+(r.gender?" / "+E(r.gender):""))+li("Date",E(fmtDate(r.date)))+li("Ref By",E(r.refBy||""))+li("Token",E(r.token||""))+li("Sample ID",E(r.sampleId||""))+li("Status",E(r.doctorApprovalStatus==="Approved"?"Doctor Approved":r.verificationStatus==="Verified"?"Verified":"Unverified"))+hr+
 fnd+
 (r.remarks&&r.remarks.trim()?'<div style="margin-top:5px"><b>Remarks:</b><div style="white-space:pre-wrap">'+E(r.remarks)+'</div></div>':"")+hr+
 '<div style="font-size:'+(f-1.5)+'px">H = High, L = Low, * = Abnormal</div>'+
@@ -4071,6 +4189,7 @@ tests.push({testId:te?te.id:"",name:it.description,rows:lbParams(te||{name:it.de
 const docs=app.doctors.filter(d=>d.active!==false);
 const ov=openModal(old?"Edit Lab Report":"New Lab Report",
 '<div class="grid g2 mb">'+
+'<div class="field"><label>Sample ID</label><input class="inp" id="lbr-sampleid" readonly value="'+esc(R.sampleId||'Will be assigned on save')+'"></div>'+
 '<div class="field"><label>Date</label><input class="inp" type="date" id="lbr-date" value="'+esc(R.date||(visit&&visit.date)||today())+'"></div>'+
 '<div class="field"><label>MR No</label><div class="flex g8"><input class="inp" id="lbr-mr" readonly style="background:var(--slate-50);font-weight:700" value="'+esc(pat?padMr(pat.patientId):(R.patientId?padMr(R.patientId):""))+'"><button class="btn btn-outline sm" id="lbr-pick" type="button">🔍 PATIENT</button></div></div>'+
 '<div class="field"><label>Patient Name <span class="req">*</span></label><input class="inp" id="lbr-name" value="'+esc(R.patientName||(pat&&pat.name)||(visit&&visit.patientName)||"")+'"></div>'+
@@ -4110,8 +4229,9 @@ $q("#lbr-pick").onclick=()=>patientPicker(p=>{pat=p;$q("#lbr-mr").value=padMr(p.
 draw();
 const build=()=>{
 const name=$q("#lbr-name").value.trim();if(!name){toast("Patient name is required","error");return null}
-const now=new Date().toISOString(),p=pat;
+const now=new Date().toISOString(),p=pat,sampleId=(old&&old.sampleId)||lbNewSampleId();
 const clean=tests.map(t=>({testId:t.testId,name:t.name,remarks:(t.remarks||"").trim(),rows:t.rows.filter(x=>(x.n||"").trim()).map(x=>x.h?{n:x.n.trim(),h:1}:{n:x.n.trim(),u:(x.u||"").trim(),r:(x.r||"").trim(),v:(x.v||"").trim(),o:x.o||""})}));
+const resultsChanged=!!old&&JSON.stringify(clean)!==JSON.stringify(old.tests||[]);
 return Object.assign({},old||{},{
 id:old?old.id:id("lbr"),
 patientId:p?p.patientId:(old?old.patientId:(visit?visit.patientId:"")),
@@ -4120,7 +4240,12 @@ visitId:old?old.visitId:(visit?visit.id:""),token:old?old.token:(visit?visit.tok
 patientName:name,age:$q("#lbr-age").value.trim(),ageUnit:$q("#lbr-ageunit").value,gender:$q("#lbr-gender").value,
 date:$q("#lbr-date").value||today(),time:old?old.time:timeNow(),
 doctor:$q("#lbr-doc").value.trim(),refBy:$q("#lbr-ref").value.trim(),
-tests:clean,remarks:$q("#lbr-remarks").value.trim(),status:"Final",
+tests:clean,remarks:$q("#lbr-remarks").value.trim(),status:resultsChanged?"Results Entered":(old&&old.status?old.status:"Results Entered"),
+sampleId:sampleId,sampleStatus:(old&&old.sampleStatus)||"Collected",
+collectedAt:(old&&old.collectedAt)||now,collectedBy:(old&&old.collectedBy)||((app.user&&app.user.username)||""),
+recollectionCount:Number(old&&old.recollectionCount)||0,sampleEvents:(old&&old.sampleEvents)||[{sampleId:sampleId,status:"Collected",at:now,by:(app.user&&app.user.username)||""}],
+verificationStatus:resultsChanged?"Pending":((old&&old.verificationStatus)||"Pending"),verifiedAt:resultsChanged?"":((old&&old.verifiedAt)||""),verifiedBy:resultsChanged?"":((old&&old.verifiedBy)||""),
+doctorApprovalStatus:resultsChanged?"Pending":((old&&old.doctorApprovalStatus)||"Pending"),approvedAt:resultsChanged?"":((old&&old.approvedAt)||""),approvedBy:resultsChanged?"":((old&&old.approvedBy)||""),
 createdBy:old?old.createdBy:(app.user&&app.user.username)||"",createdAt:old?old.createdAt:now,updatedAt:now})};
 const saveDefaults=async()=>{
 for(const t of tests){if(!t.save||!t.testId)continue;const te=app.tests.find(x=>x.id===t.testId);if(!te)continue;
@@ -4140,19 +4265,27 @@ async function lbDelete(r,onChange){
 if(!await confirmBox({title:"Delete Lab Report",message:'"'+r.patientName+'" ('+fmtDate(r.date)+") lab report will be deleted permanently.",danger:true,confirmText:"DELETE",requireText:"DELETE"}))return;
 try{await lbRemove(r);await audit(app.user.username,"DELETE","labreports",r.id,"Lab — "+r.patientName);await loadData();toast("Lab report deleted","info");if(onChange)onChange()}catch(e){toast("Could not delete: "+(e.message||e),"error")}}
 const lbCanDel=()=>can("delete")||(app.user&&app.user.role==="lab");
+function lbShareWA(r){
+if(r.doctorApprovalStatus!=="Approved"){toast("Doctor approval is required before sharing the report","error");return}
+const p=(app.patients||[]).find(x=>x.patientId===r.patientId),phone=p&&(p.mobile||p.phone||p.mobileNo||p.contact);
+if(!phone){toast("Patient mobile number is not available","error");return}
+const msg="Dear "+(r.patientName||"Patient")+", your laboratory report (Sample ID: "+(r.sampleId||"-")+") from "+(app.settings.clinicName||"the clinic")+" is ready. Please contact the clinic to receive your report.";
+openWA(phone,msg)
+}
 function lbBtns(r){
-return '<div class="flex g8 fw" style="gap:4px"><button class="btn btn-outline sm" data-lb="view" data-r="'+r.id+'">👁 View</button><button class="btn btn-neutral sm" data-lb="edit" data-r="'+r.id+'">✏️ Edit</button><button class="btn btn-dark sm" data-lb="a4" data-r="'+r.id+'">🖨 A4</button><button class="btn btn-primary sm" data-lb="th" data-r="'+r.id+'">🧾 '+usThermalSize()+'mm</button>'+(lbCanDel()?'<button class="btn btn-danger sm" data-lb="del" data-r="'+r.id+'">🗑 Delete</button>':"")+'</div>'}
+return '<div class="flex g8 fw" style="gap:4px"><button class="btn btn-outline sm" data-lb="view" data-r="'+r.id+'">👁 View</button><button class="btn btn-neutral sm" data-lb="edit" data-r="'+r.id+'">✏️ Edit</button><button class="btn btn-success sm" data-lb="workflow" data-r="'+r.id+'">⚙ Workflow</button><button class="btn btn-outline sm" data-lb="wa" data-r="'+r.id+'">WA Notice</button><button class="btn btn-dark sm" data-lb="a4" data-r="'+r.id+'">🖨 A4</button><button class="btn btn-primary sm" data-lb="th" data-r="'+r.id+'">🧾 '+usThermalSize()+'mm</button>'+(lbCanDel()?'<button class="btn btn-danger sm" data-lb="del" data-r="'+r.id+'">🗑 Delete</button>':"")+'</div>'}
 function lbBind(root,onChange){
 root.querySelectorAll("[data-lb]").forEach(b=>b.onclick=()=>{
 const act=b.dataset.lb;
 if(act==="new"){const v=b.dataset.v?app.visits.find(x=>x.id===b.dataset.v):null;lbEditor({visit:v||null,patient:b.dataset.p?app.patients.find(p=>p.patientId===b.dataset.p):null},onChange);return}
+if(act==="collect"){const v=app.visits.find(x=>x.id===b.dataset.v);lbCollectFromVisit(v,onChange);return}
 const r=(app.labreports||[]).find(x=>x.id===b.dataset.r);if(!r){toast("Report not found","error");return}
-if(act==="view")lbView(r,onChange);else if(act==="edit")lbEditor({report:r},onChange);
+if(act==="view")lbView(r,onChange);else if(act==="edit")lbEditor({report:r},onChange);else if(act==="workflow")lbWorkflowModal(r,onChange);else if(act==="wa")lbShareWA(r);
 else if(act==="a4")lbPrint(r,"A4");else if(act==="th")lbPrint(r,"TH");else if(act==="del")lbDelete(r,onChange)})}
 function lbPatientCard(pid){
 const list=lbReportsOf(pid);
-return '<div class="card mb"><div class="card-h"><div><h2>🧪 Lab Reports</h2><div class="sub">Is patient ki tamam lab reports</div></div><button class="btn btn-primary sm" data-lb="new" data-p="'+esc(pid)+'">➕ NEW REPORT</button></div><div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Tests</th><th>Token</th><th>Actions</th></tr></thead><tbody>'+
-(list.length?list.map(r=>'<tr><td style="white-space:nowrap;font-size:12px"><b>'+fmtDate(r.date)+'</b></td><td style="font-size:12px">'+esc((r.tests||[]).map(t=>t.name).join(", "))+'</td><td>'+(r.token?'<span class="tok">'+esc(r.token)+'</span>':"—")+'</td><td>'+lbBtns(r)+'</td></tr>').join(""):'<tr class="empty-row"><td colspan="4">This patient has no lab report</td></tr>')+'</tbody></table></div></div></div>'}
+return '<div class="card mb"><div class="card-h"><div><h2>🧪 Lab Reports</h2><div class="sub">Is patient ki tamam lab reports</div></div><button class="btn btn-primary sm" data-lb="new" data-p="'+esc(pid)+'">➕ NEW REPORT</button></div><div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Tests</th><th>Sample ID / Status</th><th>Token</th><th>Actions</th></tr></thead><tbody>'+
+(list.length?list.map(r=>'<tr><td style="white-space:nowrap;font-size:12px"><b>'+fmtDate(r.date)+'</b></td><td style="font-size:12px">'+esc((r.tests||[]).map(t=>t.name).join(", "))+'</td><td style="font-size:11px">'+esc(r.sampleId||"—")+'<div>'+esc(lbWorkflowStatus(r))+'</div></td><td>'+(r.token?'<span class="tok">'+esc(r.token)+'</span>':"—")+'</td><td>'+lbBtns(r)+'</td></tr>').join(""):'<tr class="empty-row"><td colspan="5">This patient has no lab report</td></tr>')+'</tbody></table></div></div></div>'}
 /* ---- Test format (parameters + normal ranges) editor ---- */
 function lbFormatModal(test,onDone){
 let rows=lbRaw(test).map(x=>Object.assign({n:"",u:"",r:"",rf:"",o:""},x));
@@ -4287,7 +4420,7 @@ ov.querySelector("#vb-printlab").onclick=()=>printLabSlip(v);
    payments store ke naye records: kind = payment | advance | advanceUse | refund | closing
 ============================================================ */
 /*TASK1-PURE-START*/
-const ZM_VERSION="1.3.1";
+const ZM_VERSION="1.5.0";
 const PAY_DIGITAL=/jazz|easypais|bank|card|raast|online/i;
 function payIsDigital(m){return PAY_DIGITAL.test(String(m||""))}
 function payKind(p){return p&&p.kind?p.kind:"payment"}
