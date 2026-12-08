@@ -96,6 +96,8 @@ async function initDB() {
     "data LONGTEXT NOT NULL, " +
     "updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, " +
     "PRIMARY KEY (clinic,store,id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+  /* Live Sync: "kya naya badla?" wali query tez rakhne ke liye index (peechay chalta hai, startup nahi rokta) */
+  (async () => { try { const [ix] = await pool.query("SHOW INDEX FROM records WHERE Key_name='idx_clinic_upd'"); if (!ix.length) await pool.query("ALTER TABLE records ADD INDEX idx_clinic_upd (clinic, updated_at)"); } catch (e) { console.warn("idx_clinic_upd:", e.message); } })();
 
   /* Agar records table purani (bina clinic column) hai to khud upgrade ho jayegi — purana data 'abraj' clinic ka ban jayega */
   const [cols] = await pool.query(
@@ -1216,6 +1218,18 @@ async function prepUser(code, u) {
 const trashReadOk = (req, res) => { if (req.params.store !== "trash" || req.owner || SEC.canUser(req.user, "delete", req.clinicType)) return true; res.status(403).json({ error: "Recycle Bin dekhne ki ijazat nahi." }); return false; };
 /* Patient documents (reports, CNIC, scans): sirf Patients / EMR ki ijazat wale users parh sakte hain */
 const patdocReadOk = (req, res) => { if ((req.params.store !== "patdocs" && req.params.store !== "patdocdata") || req.owner || SEC.canAny(req.user, ["patients", "emr"], req.clinicType)) return true; res.status(403).json({ error: "You do not have permission to view patient documents." }); return false; };
+/* ===== LIVE SYNC PULSE: dusre device par kya badla? (sirf store + id wapas, data nahi; data normal route se ijazat ke saath aata hai) ===== */
+const PULSE_STORES = ["patients","visits","payments","doctors","tests","expenses","appointments","leads","staff","attendance","usreports","labreports","inventory","distorders","distledger","distmaster","diststores","patdocs","trash","settings"];
+app.get("/api/sync/pulse", async (req, res) => {
+  try {
+    const [[t]] = await pool.query("SELECT UNIX_TIMESTAMP() AS n");
+    const now = Number(t.n), since = Number(req.query.since) || 0;
+    if (!since) return res.json({ now, changed: [] });
+    const [rows] = await pool.query("SELECT store AS s, id AS i, UNIX_TIMESTAMP(updated_at) AS u FROM records WHERE clinic=? AND updated_at>=FROM_UNIXTIME(?) AND store IN (?) ORDER BY updated_at DESC LIMIT 60",
+      [req.clinic, Math.max(0, since - 3), PULSE_STORES]);
+    res.json({ now, changed: rows.map(r => ({ s: r.s, i: r.i, u: Number(r.u) })), more: rows.length >= 60 });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
 app.get("/api/:store", async (req, res) => {
   if (!okStore(req, res) || !trashReadOk(req, res) || !patdocReadOk(req, res)) return;
   try { const rows = await loadStore(req.clinic, req.params.store); res.json(req.params.store === "users" ? rows.map(SEC.publicUser) : rows); }

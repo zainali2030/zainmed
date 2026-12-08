@@ -3129,6 +3129,45 @@ if(manual||(!busy&&sig()!==before)){const y=window.scrollY;go(app.route);window.
 if(manual)toast("Data refreshed","success")}
 setInterval(()=>{if(!document.hidden&&netOK())zmRefresh(false)},25000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&netOK())zmRefresh(false)});
+/* ============ LIVE SYNC (v1.6.0): laptop par likha patient mobile par 5 second ke andar khud aa jata hai ============ */
+let _lsSince=0,_lsSeen={},_lsBusy=false,_lsPending=false,_lsLastAct=Date.now(),_lsTimer=0,_lsFails=0;
+["pointerdown","keydown","touchstart","scroll"].forEach(ev=>window.addEventListener(ev,()=>{_lsLastAct=Date.now()},{passive:true,capture:true}));
+function lsBusyNow(){return !!document.querySelector(".modal-overlay")||/INPUT|SELECT|TEXTAREA/.test((document.activeElement||{}).tagName||"")||["newvisit","settings","users","backup","agent"].indexOf(app.route)>=0}
+function lsRedraw(){const y=window.scrollY;try{go(app.route)}catch(e){}window.scrollTo(0,y)}
+async function lsTick(){
+if(_lsBusy||!CLINIC||!app.user||document.hidden||!netOK())return;
+_lsBusy=true;
+try{
+if(_lsPending&&!lsBusyNow()){_lsPending=false;lsRedraw()}
+const r=await api("GET","/api/sync/pulse?since="+_lsSince,undefined,{timeout:6000});
+_lsFails=0;
+if(!r||!r.now)return;
+const first=!_lsSince;_lsSince=r.now;
+if(first)return;
+const fresh=(r.changed||[]).filter(c=>{const k=c.s+"/"+c.i;if(_lsSeen[k]===c.u)return false;_lsSeen[k]=c.u;return true});
+const ks=Object.keys(_lsSeen);if(ks.length>400)ks.slice(0,200).forEach(k=>delete _lsSeen[k]);
+if(!fresh.length)return;
+const LOCAL=["patients","visits","doctors","tests","payments","expenses","leads","appointments","staff","attendance"];
+let changed=false,full=!!r.more||fresh.length>25;
+if(!full){
+for(const c of fresh){
+if(LOCAL.indexOf(c.s)>=0){
+let rec=null;try{rec=await qGet(c.s,c.i)}catch(e){full=true;break}
+const arr=app[c.s]||[],old=arr.find(x=>String(recKey(x))===String(c.i));
+if(!rec){if(old){upsertLocal(c.s,{id:c.i},true);changed=true}}
+else if(!old||JSON.stringify(old)!==JSON.stringify(rec)){upsertLocal(c.s,rec);changed=true}
+}else if(c.s==="trash"||c.s==="usreports"||c.s==="labreports"||c.s==="settings"){full=true}
+else{changed=true}
+}}
+if(full){await loadData();changed=true}
+else if(changed){app.patients.sort((a,b)=>a.patientId<b.patientId?1:-1);app.visits.sort((a,b)=>a.createdAt<b.createdAt?1:-1);app.doctors.sort((a,b)=>a.name.localeCompare(b.name))}
+if(changed){if(lsBusyNow())_lsPending=true;else lsRedraw()}
+}catch(e){_lsFails++}
+finally{_lsBusy=false}}
+function lsLoop(){clearTimeout(_lsTimer);const idle=Date.now()-_lsLastAct>90000;const d=_lsFails>2?30000:(idle?20000:5000);_lsTimer=setTimeout(async()=>{try{await lsTick()}catch(e){}lsLoop()},d)}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){_lsLastAct=Date.now();lsTick()}});
+lsLoop();
+
 
 function pageDoctors(){
 const s=app.settings;
@@ -4932,7 +4971,7 @@ ov.querySelector("#vb-printlab").onclick=()=>printLabSlip(v);
    payments store ke naye records: kind = payment | advance | advanceUse | refund | closing
 ============================================================ */
 /*TASK1-PURE-START*/
-const ZM_VERSION="1.5.4";
+const ZM_VERSION="1.6.0";
 const PAY_DIGITAL=/jazz|easypais|bank|card|raast|online/i;
 function payIsDigital(m){return PAY_DIGITAL.test(String(m||""))}
 function payKind(p){return p&&p.kind?p.kind:"payment"}
