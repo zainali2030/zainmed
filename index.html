@@ -586,6 +586,55 @@ footer.app-foot{color:#6b7280}
 @media(max-width:520px){.kpi-grid{gap:8px}.kpi{padding:12px}.kpi .val{font-size:18px}.spk{width:60px}.hero{padding:14px}.hero h2{font-size:17px}.hero .btn{flex:1}
 .dash-split .grid.g4.mb{grid-template-columns:1fr 1fr!important}.dash-split #d-q{grid-column:1/-1}}
 
+/* ===== SIDEBAR v2 (Glassy Sidebar): sections, search, collapse rail, user card ===== */
+.sidebar .sb-brand{padding:14px 14px 12px;gap:10px;border-bottom:0}
+.sidebar .sb-logo{width:46px;height:46px;border-radius:50%}
+.sidebar .sb-name{font-size:17px}
+.sidebar .sb-clinic{max-width:130px}
+.sb-collapse{display:none;margin-left:auto;width:30px;height:30px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.1);color:#fff;font-size:18px;line-height:1;align-items:center;justify-content:center;flex:none;transition:transform .2s,background .15s}
+.sb-collapse:hover{background:rgba(255,255,255,.22)}
+.sb-search{display:flex;align-items:center;gap:8px;margin:0 12px 6px;padding:0 10px;height:38px;border-radius:14px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);color:#cfe8ff;flex:none}
+.sb-search input{flex:1;min-width:0;height:100%;background:none;border:0!important;outline:0;color:#fff;font-size:13px;padding:0!important;box-shadow:none!important}
+.sb-search input::placeholder{color:#a9c9e6}
+.sb-search kbd{font:600 10px ui-sans-serif,system-ui;background:rgba(255,255,255,.14);border-radius:6px;padding:2px 6px;color:#dbeafe}
+.sb-search:focus-within{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.45)}
+.sb-sec{font-size:10.5px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:#9fd0ee;padding:14px 14px 5px;opacity:.85}
+.sidebar .sb-nav{padding:4px 10px 10px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.3) transparent}
+.sidebar .sb-nav::-webkit-scrollbar{width:6px}.sidebar .sb-nav::-webkit-scrollbar-track{background:transparent}.sidebar .sb-nav::-webkit-scrollbar-thumb{background:rgba(255,255,255,.28)}
+.sidebar .nav-item{padding:9px 12px;border-radius:999px;gap:11px;font-size:13px}
+.sidebar .nav-item .ni{width:22px;text-align:center;font-size:16px;flex:none}
+.sidebar .nav-item .nl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.sidebar .nav-item.active{background:#fff;color:#1e3a8a;font-weight:800;box-shadow:0 6px 18px rgba(0,0,0,.22);position:relative}
+.sidebar .nav-item.active::before{content:"";position:absolute;left:-10px;top:50%;width:4px;height:22px;margin-top:-11px;border-radius:0 4px 4px 0;background:#22d3ee}
+.sidebar .nav-sub .nav-item{border-radius:12px}
+.sb-empty{padding:18px 14px;text-align:center;font-size:12px;color:#cfe8ff}
+.sidebar .sb-foot{padding:10px;border-top:0}
+.sb-user{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:18px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.16)}
+.sb-av{position:relative;width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#22d3ee,#6366f1);color:#fff;font-weight:800;display:grid;place-items:center;flex:none}
+.sb-av .dot{position:absolute;right:-1px;bottom:-1px;margin:0;width:10px;height:10px;border:2px solid #0b2a47}
+.sb-un{font-size:13px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sb-ur{font-size:11px;color:#a9d3f5;text-transform:capitalize}
+@media(min-width:1024px){
+.sb-collapse{display:flex}
+body.sb-mini .sidebar{width:76px}
+body.sb-mini .main-wrap{margin-left:100px}
+body.sb-mini .sb-txt,body.sb-mini .sb-search,body.sb-mini .nav-item .nl,body.sb-mini .nav-caret{display:none}
+body.sb-mini .sb-brand{flex-direction:column;padding:14px 0 8px;gap:8px}
+body.sb-mini .sb-collapse{margin:0;transform:rotate(180deg)}
+body.sb-mini .sidebar .nav-item{justify-content:center;padding:10px 0}
+body.sb-mini .sb-sec{display:block;height:1px;padding:0;margin:8px 14px;background:rgba(255,255,255,.18);font-size:0}
+body.sb-mini .sb-user{justify-content:center;padding:6px;background:none;border:0}
+body.sb-mini .nav-sub{margin-left:0;padding-left:0;border:0}
+body.sb-mini .sidebar .nav-item.active::before{left:-8px}
+.sidebar,.main-wrap{transition:width .2s,margin .2s}
+}
+@media(max-width:1023px){
+.sidebar .nav-item{padding:11px 14px;font-size:14px}
+.sb-search{height:42px}
+.sidebar .sb-nav{padding-bottom:90px}
+}
+@media(prefers-reduced-motion:reduce){.sidebar,.main-wrap,.sb-collapse{transition:none!important}}
+.stat.kpi .lbl{color:#1e293b;font-size:12px}.stat.kpi .sub{color:#475569}
 </style>
 </head>
 <body>
@@ -1654,23 +1703,27 @@ go("dashboard");
 let _clockTimer=null;
 function renderShell(){
 const s=app.settings;try{if(s.theme){zmApplyTheme(s.theme);localStorage.setItem("zm_theme",JSON.stringify(s.theme))}}catch(e){}
-const navBtn=n=>'<button class="nav-item'+(app.route===n.key?" active":"")+'" data-nav="'+n.key+'"><span style="font-size:16px">'+n.icon+"</span><span>"+esc(n.label)+"</span></button>";
+const navBtn=n=>'<button class="nav-item'+(app.route===n.key?" active":"")+'" data-nav="'+n.key+'" title="'+esc(n.label)+'"><span class="ni">'+n.icon+'</span><span class="nl">'+esc(n.label)+"</span></button>";
 const visNav=NAV.filter(n=>can(n.perm)&&subOK(n)),flatMs=!!(app.user&&app.user.role==="medicalstore");
 const flatDist=!!(isDistAccount()||(app.user&&app.user.role==="distributor"));
 const GRPS={ms:{icon:"💊",label:"Medical Store",pre:"ms_",flat:flatMs},dist:{icon:"🚚",label:"Distributor",pre:"dist",flat:flatDist}};
 app.grpOpen=app.grpOpen||{};const grpDone={};
+const SEC_OF=k=>/^(dashboard|newvisit|patients|appointments|emr|doctors)$/.test(k)?"Front Desk":/^(lab|ultrasound|injection)$/.test(k)?"Diagnostics":/^(billing|payments|delivery|admission|mlc)$/.test(k)?"Billing & Wards":/^(dist_|ms_|distributor)/.test(k)?"Stores":/^(expenses|reports|agent)$/.test(k)?"Business":"Admin";
+let lastSec="";
 const navItems=visNav.map(n=>{
 const g=n.grp&&GRPS[n.grp];
+let secH="";{const sc=SEC_OF(n.key);if(sc!==lastSec&&!(flatMs||flatDist)){secH='<div class="sb-sec">'+sc+'</div>'}lastSec=sc}
+return secH+(function(){
 if(g&&!g.flat){if(grpDone[n.grp])return"";grpDone[n.grp]=true;
 const op=String(app.route||"").indexOf(g.pre)===0||app.grpOpen[n.grp];
-return '<button class="nav-item nav-group'+(op?" open":"")+'" data-navgrp="'+n.grp+'"><span style="font-size:16px">'+g.icon+'</span><span>'+g.label+'</span><span class="nav-caret">▾</span></button><div class="nav-sub'+(op?" open":"")+'" id="nav-sub-'+n.grp+'">'+visNav.filter(k=>k.grp===n.grp).map(navBtn).join("")+"</div>"}
-return navBtn(n)}).join("");
+return '<button class="nav-item nav-group'+(op?" open":"")+'" data-navgrp="'+n.grp+'" title="'+g.label+'"><span class="ni">'+g.icon+'</span><span class="nl">'+g.label+'</span><span class="nav-caret">▾</span></button><div class="nav-sub'+(op?" open":"")+'" id="nav-sub-'+n.grp+'">'+visNav.filter(k=>k.grp===n.grp).map(navBtn).join("")+"</div>"}
+return navBtn(n)})()}).join("");
 mount('<aside class="sidebar hidden-m" id="sidebar">'+
 '<div class="sb-brand"><div class="sb-logo zm-logo"></div>'+
-'<div style="min-width:0"><div class="sb-name">ZainMed</div><div class="sb-clinic">'+esc(s.clinicName)+'</div><div class="sb-time">'+esc(s.timing)+"</div></div></div>"+
-'<nav class="sb-nav">'+navItems+"</nav>"+
-'<div class="sb-foot"><div class="row"><span style="color:#93c5fd">Server Records</span><b style="color:#fff">'+app.visits.length+"</b></div>"+
-'<div style="display:flex;align-items:center;gap:6px"><span class="dot '+(API_OK?"on":"off")+'"></span><span style="color:#93c5fd">'+(API_OK?"Server connected (MySQL online)":"Server offline — connection error")+"</span></div></div></aside>"+
+'<div class="sb-txt" style="min-width:0;flex:1"><div class="sb-name">ZainMed</div><div class="sb-clinic">'+esc(s.clinicName)+'</div><div class="sb-time">'+esc(s.timing)+'</div></div><button class="sb-collapse" id="sb-collapse" title="Collapse / expand menu" aria-label="Collapse menu">‹</button></div>'+
+'<div class="sb-search"><span>🔍</span><input id="sb-q" type="search" placeholder="Search menu…" autocomplete="off"><kbd>Ctrl K</kbd></div>'+
+'<nav class="sb-nav">'+navItems+'<div class="sb-empty" id="sb-empty" style="display:none">No menu item found</div></nav>'+
+'<div class="sb-foot"><div class="sb-user"><div class="sb-av">'+esc((app.user.fullName||"U").trim().charAt(0).toUpperCase())+'<span class="dot '+(API_OK?"on":"off")+'"></span></div><div class="sb-txt" style="min-width:0"><div class="sb-un">'+esc(app.user.fullName)+'</div><div class="sb-ur">'+esc(app.user.role)+' • '+(API_OK?"Online":"Offline")+'</div></div></div></div></aside>'+
 '<div class="main-wrap">'+
 '<header class="topbar"><button class="hamburger" id="hbtn">☰</button>'+
 '<div style="min-width:0;flex:1"><h1 id="page-title">Dashboard</h1><p class="sub">'+esc(s.clinicName)+" • "+esc(s.address)+"</p></div>"+
@@ -1681,6 +1734,16 @@ zmLangSelect("zm-lang")+'<button class="net-pill on" id="net-pill" title="Sync s
 '<footer class="app-foot">'+esc(s.clinicName)+" — Management System • All records are stored centrally in the clinic server database (MySQL). Every connected computer sees the same data.</footer></div>");
 $("#hbtn").onclick=()=>{$("#sidebar").classList.toggle("hidden-m");$("#backdrop").classList.toggle("show")};
 $("#backdrop").onclick=()=>{$("#sidebar").classList.add("hidden-m");$("#backdrop").classList.remove("show")};
+try{document.body.classList.toggle("sb-mini",localStorage.getItem("zm_sb_mini")==="1")}catch(e){}
+$("#sb-collapse").onclick=()=>{const m=document.body.classList.toggle("sb-mini");try{localStorage.setItem("zm_sb_mini",m?"1":"0")}catch(e){}};
+{const q=$("#sb-q"),nv=$(".sb-nav");const filt=()=>{const v=q.value.trim().toLowerCase();let hits=0;
+nv.querySelectorAll(".sb-sec,.nav-sub,.nav-group,.nav-item[data-nav]").forEach(e=>{e.style.display=""});
+if(v){nv.querySelectorAll(".nav-sub").forEach(e=>e.style.display="block");nv.querySelectorAll(".nav-group").forEach(e=>e.style.display="none");
+nv.querySelectorAll(".nav-item[data-nav]").forEach(b=>{const ok=b.textContent.toLowerCase().indexOf(v)>=0;b.style.display=ok?"":"none";if(ok)hits++});
+nv.querySelectorAll(".sb-sec").forEach(e=>e.style.display="none")}
+$("#sb-empty").style.display=(v&&!hits)?"block":"none"};
+q.oninput=filt;q.onkeydown=e=>{if(e.key==="Enter"){const f=[...nv.querySelectorAll(".nav-item[data-nav]")].find(b=>b.style.display!=="none"&&q.value.trim());if(f)f.click()}if(e.key==="Escape"){q.value="";filt();q.blur()}};
+if(!window._zmSbKey){window._zmSbKey=1;document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){const i=document.getElementById("sb-q");if(i){e.preventDefault();document.body.classList.remove("sb-mini");const sb=document.getElementById("sidebar");if(sb)sb.classList.remove("hidden-m");i.focus()}}})}}
 if($("#ai-top"))$("#ai-top").onclick=()=>go("agent");{const bb=$("#bell-btn");if(bb){bb.onclick=bellOpen;setTimeout(()=>{try{bellDraw()}catch(e){}},1500)}}
 {const rb=$("#refresh-btn");if(rb)rb.onclick=async()=>{rb.style.opacity=".4";rb.disabled=true;try{await zmRefresh(true)}finally{const b2=$("#refresh-btn");if(b2){b2.style.opacity="";b2.disabled=false}}}}
 $("#logout-btn").onclick=()=>{if(isOwner()){sessionStorage.removeItem("abraj_owner");location.href="/master.html";return}app.user=null;setToken("");sessionStorage.removeItem("abraj_session_user");renderLogin()};
@@ -4660,7 +4723,7 @@ ov.querySelector("#vb-printlab").onclick=()=>printLabSlip(v);
    payments store ke naye records: kind = payment | advance | advanceUse | refund | closing
 ============================================================ */
 /*TASK1-PURE-START*/
-const ZM_VERSION="1.5.0";
+const ZM_VERSION="1.5.1";
 const PAY_DIGITAL=/jazz|easypais|bank|card|raast|online/i;
 function payIsDigital(m){return PAY_DIGITAL.test(String(m||""))}
 function payKind(p){return p&&p.kind?p.kind:"payment"}
