@@ -635,6 +635,41 @@ body.sb-mini .sidebar .nav-item.active::before{left:-8px}
 }
 @media(prefers-reduced-motion:reduce){.sidebar,.main-wrap,.sb-collapse{transition:none!important}}
 .stat.kpi .lbl{color:#1e293b;font-size:12px}.stat.kpi .sub{color:#475569}
+/* ===== SUB PANEL CSS ===== */
+[data-zsrc]{display:none!important}
+#zm-sub,#zm-sub-fab{display:none}
+.zs-h{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 6px}
+.zs-h b{font-size:15px;color:#1e3a8a;font-weight:800}
+.zs-x{width:28px;height:28px;border-radius:50%;border:1px solid #cbd5e1;background:#fff;color:#1e3a8a;font-size:16px;line-height:1}
+.zs-sec{font-size:10.5px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:#64748b;padding:12px 16px 4px}
+.zs-body{padding:0 10px 12px;overflow-y:auto;flex:1}
+.zs-i{display:block;width:100%;text-align:left;border:0;background:transparent;color:#1e293b;font-size:13.5px;font-weight:600;padding:10px 12px;border-radius:12px;margin-bottom:2px;transition:background .15s}
+.zs-i:hover{background:#eef2ff}
+.zs-i.on{background:linear-gradient(135deg,#e0e7ff,#cffafe);color:#1e3a8a;font-weight:800;box-shadow:inset 3px 0 0 #6366f1}
+.zs-i.act{background:#f1f5f9;border:1px solid #e2e8f0;margin-bottom:6px}
+.zs-i.act.g{background:#059669;color:#fff;border-color:#059669}.zs-i.act.p{background:#4f46e5;color:#fff;border-color:#4f46e5}
+.zs-i.act.w{background:#f59e0b;color:#fff;border-color:#f59e0b}.zs-i.act.r{background:#e11d48;color:#fff;border-color:#e11d48}
+@media(min-width:1024px){
+body.has-sub #zm-sub{display:flex;flex-direction:column;position:fixed;top:12px;bottom:12px;left:272px;width:206px;z-index:35;background:rgba(255,255,255,.93);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-radius:24px;border:1px solid rgba(255,255,255,.6);box-shadow:0 18px 50px rgba(0,0,0,.28);transition:left .2s}
+body.has-sub .main-wrap{margin-left:490px}
+body.sb-mini.has-sub #zm-sub{left:98px}
+body.sb-mini.has-sub .main-wrap{margin-left:316px}
+body.has-sub.sub-off #zm-sub{display:none}
+body.has-sub.sub-off .main-wrap{margin-left:274px}
+body.sb-mini.has-sub.sub-off .main-wrap{margin-left:100px}
+body.has-sub.sub-off #zm-sub-fab{display:block;position:fixed;left:272px;top:96px;z-index:35;border:0;border-radius:0 14px 14px 0;background:#fff;color:#1e3a8a;font-weight:800;font-size:12px;padding:10px 12px;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+body.sb-mini.has-sub.sub-off #zm-sub-fab{left:98px}
+body.has-sub.sub-off #zm-sub-fab span{display:none}
+}
+@media(max-width:1023px){
+body.has-sub #zm-sub-fab{display:flex;align-items:center;gap:6px;position:fixed;left:12px;bottom:78px;z-index:900;border:0;border-radius:999px;background:#fff;color:#1e3a8a;font-weight:800;font-size:13px;padding:11px 16px;box-shadow:0 8px 24px rgba(0,0,0,.35);max-width:60vw}
+body.has-sub #zm-sub-fab span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.has-sub #zm-sub{display:flex;flex-direction:column;position:fixed;left:0;right:0;bottom:66px;max-height:62vh;z-index:960;background:#fff;border-radius:24px 24px 0 0;box-shadow:0 -12px 40px rgba(0,0,0,.35);transform:translateY(120%);transition:transform .22s;visibility:hidden}
+body.has-sub #zm-sub.open{transform:none;visibility:visible}
+.zs-x{display:none}
+.zs-i{padding:13px 14px;font-size:15px}
+}
+@media print{#zm-sub,#zm-sub-fab{display:none!important}[data-zsrc]{display:revert!important}}
 </style>
 </head>
 <body>
@@ -1752,8 +1787,56 @@ $$("[data-navgrp]").forEach(b=>b.onclick=()=>{const sub=$("#nav-sub-"+b.dataset.
 if(_clockTimer)clearInterval(_clockTimer);
 tickClock();_clockTimer=setInterval(tickClock,1000);
 {const np=$("#net-pill");if(np){np.onclick=openSyncModal}NET.state="";setNetState()}
-showBanner();renderDock();renderBnav();applyBg(app.settings);
+showBanner();renderDock();renderBnav();applyBg(app.settings);zmSubInit();setTimeout(zmSubSync,60);
 }
+/* ===== SUB PANEL (v1.5.2): page ke tab / action buttons side ke safed panel mein ===== */
+let _zmSubSig="",_zmSubItems=[],_zmSubT=0,_zmSubInit=false;
+function zmSubScan(){
+const pg=document.getElementById("page");if(!pg)return[];
+const out=[];const cards=[...pg.children].filter(e=>e.classList&&e.classList.contains("card")).slice(0,2);
+const own=b=>!b.closest(".modal-overlay,.modal");
+const lab=b=>b.textContent.replace(/\s+/g," ").trim();
+cards.forEach(c=>{
+const h=c.querySelector(":scope > .card-h");
+if(h){const bs=[...h.querySelectorAll("button")].filter(own);
+const hostFlex=bs.length?bs[0].parentElement:null;
+if(bs.length&&hostFlex&&[...hostFlex.children].every(x=>x.tagName==="BUTTON")){hostFlex.setAttribute("data-zsrc","act");bs.forEach(b=>out.push({el:b,kind:"act",label:lab(b),on:false,cls:b.className}))}}
+const cb=c.querySelector(":scope > .card-b");
+if(cb)[...cb.children].forEach(r=>{
+const ch=[...r.children];
+if(r.classList.contains("flex")&&ch.length>=2&&ch.every(x=>x.tagName==="BUTTON")){r.setAttribute("data-zsrc",ch.some(b=>/btn-primary|btn-dark|active/.test(b.className))&&ch.some(b=>/btn-outline/.test(b.className))?"tab":"act");
+const isTab=r.getAttribute("data-zsrc")==="tab";
+ch.forEach(b=>out.push({el:b,kind:isTab?"tab":"act",label:lab(b),on:/btn-primary|btn-dark|active/.test(b.className)&&isTab,cls:b.className}))}})});
+return out.filter(i=>i.label)}
+function zmSubSync(){
+let p=document.getElementById("zm-sub"),f=document.getElementById("zm-sub-fab");
+if(!document.getElementById("page")||!(app&&app.user)){if(p)p.remove();if(f)f.remove();document.body.classList.remove("has-sub");return}
+const items=zmSubScan();
+if(items.length<2){if(p)p.remove();if(f)f.remove();document.body.classList.remove("has-sub");_zmSubSig="";return}
+const title=(document.getElementById("page-title")||{}).textContent||"Options";
+const sig=title+"|"+items.map(i=>i.kind+i.label+(i.on?"*":"")).join("~");
+document.body.classList.add("has-sub");
+if(sig===_zmSubSig&&p){_zmSubItems=items;return}
+_zmSubSig=sig;_zmSubItems=items;
+const was=p&&p.classList.contains("open");
+if(!p){p=document.createElement("aside");p.id="zm-sub";document.body.appendChild(p)}
+if(!f){f=document.createElement("button");f.id="zm-sub-fab";document.body.appendChild(f)}
+const sec=(k,t)=>{const l=items.map((i,n)=>[i,n]).filter(x=>x[0].kind===k);return l.length?'<div class="zs-sec">'+t+'</div>'+l.map(x=>{const i=x[0];const tone=/btn-success/.test(i.cls)?"g":/btn-danger|btn-red/.test(i.cls)?"r":/btn-warn/.test(i.cls)?"w":/btn-primary/.test(i.cls)?"p":"";return '<button class="zs-i '+(i.on?"on ":"")+(k==="act"?"act "+tone:"")+'" data-zi="'+x[1]+'">'+esc(i.label)+'</button>'}).join(""):""};
+p.innerHTML='<div class="zs-h"><b>'+esc(title)+'</b><button class="zs-x" id="zs-x" title="Hide panel">‹</button></div><div class="zs-body">'+sec("tab","Views")+sec("act","Actions")+'</div>';
+f.innerHTML='☰ <span>'+esc(title)+'</span>';
+p.classList.toggle("open",!!was);
+p.onclick=e=>{const b=e.target.closest(".zs-i");if(b){const it=_zmSubItems[+b.dataset.zi];if(it&&it.el&&it.el.isConnected){it.el.click();p.classList.remove("open");setTimeout(zmSubSync,200);setTimeout(zmSubSync,900)}return}
+if(e.target.closest("#zs-x")){document.body.classList.add("sub-off");try{localStorage.setItem("zm_sub_off","1")}catch(x){}}};
+f.onclick=()=>{if(window.innerWidth>=1024){document.body.classList.remove("sub-off");try{localStorage.setItem("zm_sub_off","0")}catch(x){}}else p.classList.toggle("open")};
+}
+function zmSubInit(){
+if(_zmSubInit)return;_zmSubInit=true;
+try{if(localStorage.getItem("zm_sub_off")==="1")document.body.classList.add("sub-off")}catch(e){}
+const root=document.getElementById("root")||document.body;
+new MutationObserver(()=>{clearTimeout(_zmSubT);_zmSubT=setTimeout(()=>{try{zmSubSync()}catch(e){}},120)}).observe(root,{childList:true,subtree:true});
+document.addEventListener("click",e=>{const p=document.getElementById("zm-sub");if(p&&p.classList.contains("open")&&!e.target.closest("#zm-sub,#zm-sub-fab"))p.classList.remove("open")});
+}
+
 function tickClock(){const el=$("#clock");if(!el)return;const d=new Date();
 el.innerHTML=d.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",second:"2-digit"})+"<small>"+d.toLocaleDateString([],{weekday:"short",day:"2-digit",month:"short",year:"numeric"})+"</small>"}
 function showBanner(){
@@ -4723,7 +4806,7 @@ ov.querySelector("#vb-printlab").onclick=()=>printLabSlip(v);
    payments store ke naye records: kind = payment | advance | advanceUse | refund | closing
 ============================================================ */
 /*TASK1-PURE-START*/
-const ZM_VERSION="1.5.1";
+const ZM_VERSION="1.5.2";
 const PAY_DIGITAL=/jazz|easypais|bank|card|raast|online/i;
 function payIsDigital(m){return PAY_DIGITAL.test(String(m||""))}
 function payKind(p){return p&&p.kind?p.kind:"payment"}
