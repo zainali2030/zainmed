@@ -717,6 +717,27 @@ body.has-sub #zm-sub.open{transform:none;visibility:visible}
 .pq-hist{margin-top:22px;font-size:13px}.pq-hrow{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:10px 0;border-bottom:1px solid #e2e8f0}
 .pq-sm{font-size:11.5px;opacity:.75}.pq-st{font-weight:800}
 @media(max-width:640px){.pq .grid.g2{grid-template-columns:1fr}}
+/* ===== SETTINGS CONTROL CENTER CSS ===== */
+.stc-head{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;padding:14px 18px;margin-bottom:16px;border-radius:20px;background:rgba(255,255,255,.88);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:0 8px 28px rgba(15,23,42,.18);color:#0f172a}
+.stc-ttl{flex:1;min-width:180px}.stc-ttl h1{margin:0;font-size:20px;color:#1e3a8a}.stc-bc{font-size:12px;color:#64748b;margin-top:2px}.stc-bc b{color:#334155}
+.stc-srch{display:flex;align-items:center;gap:8px;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:999px;padding:0 14px;height:40px;min-width:220px;flex:1;max-width:340px}
+.stc-srch input{flex:1;border:0!important;background:none!important;outline:0;box-shadow:none!important;font-size:14px;padding:0!important;min-width:0}
+.stc-act{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.stc-dirty{color:#b45309;font-weight:800;font-size:12px}
+.stc-body{display:grid;grid-template-columns:260px minmax(0,1fr);gap:16px;align-items:start}
+.stc-menu{position:sticky;top:96px;display:flex;flex-direction:column;gap:4px;padding:10px;border-radius:20px;background:rgba(255,255,255,.88);box-shadow:0 8px 28px rgba(15,23,42,.14);max-height:calc(100vh - 120px);overflow:auto}
+.stc-m{display:flex;align-items:center;gap:10px;border:0;background:transparent;border-radius:14px;padding:10px 12px;text-align:left;font-size:13.5px;font-weight:700;color:#334155;cursor:pointer}
+.stc-m:hover{background:#eef2ff}.stc-m.on{background:linear-gradient(135deg,#4f46e5,#3b82f6);color:#fff;box-shadow:0 6px 16px rgba(79,70,229,.35)}
+.stc-m .stc-i{width:24px;text-align:center;font-size:17px;flex:none}.stc-m .stc-t{flex:1}.stc-m em{font-style:normal;font-size:10px;font-weight:800;background:#e2e8f0;color:#64748b;border-radius:99px;padding:2px 8px}
+.stc-m.soon{opacity:.6}
+.stc-pane{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.stc-pane > .card{margin:0!important}.stc-pane > .card.stc-nm{display:none!important}
+.stc-pane > .card{background:rgba(255,255,255,.93)!important;color:#0f172a;box-shadow:0 10px 30px rgba(15,23,42,.16)}.stc-pane > .card .card-h{background:transparent}.stc-pane > .card .inp{background:#f8fafc}
+.stc-row{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #e2e8f0;font-size:14px}.stc-row span{color:#64748b}
+.stc-empty{padding:30px;text-align:center;color:#64748b;background:rgba(255,255,255,.85);border-radius:16px}
+@media(max-width:900px){.stc-body{grid-template-columns:minmax(0,1fr)}
+.stc-menu{position:static;flex-direction:row;overflow-x:auto;max-height:none;padding:8px;gap:6px;-webkit-overflow-scrolling:touch}
+.stc-m{flex:none;white-space:nowrap;padding:9px 14px}.stc-m em{display:none}
+.stc-head{position:static}.stc-srch{max-width:none;min-width:100%;order:3}.stc-act{width:100%;justify-content:flex-end}}
 </style>
 </head>
 <body>
@@ -4971,7 +4992,7 @@ ov.querySelector("#vb-printlab").onclick=()=>printLabSlip(v);
    payments store ke naye records: kind = payment | advance | advanceUse | refund | closing
 ============================================================ */
 /*TASK1-PURE-START*/
-const ZM_VERSION="1.6.0";
+const ZM_VERSION="1.7.0";
 const PAY_DIGITAL=/jazz|easypais|bank|card|raast|online/i;
 function payIsDigital(m){return PAY_DIGITAL.test(String(m||""))}
 function payKind(p){return p&&p.kind?p.kind:"payment"}
@@ -7336,7 +7357,8 @@ drawPerms();
 /* ============================================================
 SETTINGS
 ============================================================ */
-function pageSettings(){
+function pageSettings(){pageSettingsLegacy();try{zmSettingsShell()}catch(e){console.error("settings shell",e)}}
+function pageSettingsLegacy(){
 const s=Object.assign({},app.settings);
 $("#page").innerHTML='<div class="grid" style="grid-template-columns:2fr 1fr;align-items:start">'+
 '<div class="card"><div class="card-h"><h2>Clinic Information</h2><div class="sub">Appears on every printed slip and report</div></div><div class="card-b"><div class="grid g2">'+
@@ -7448,6 +7470,89 @@ await audit(app.user.username,"UPDATE","settings","app","Clinic settings updated
 toast("Settings saved to the server database");
 };
 }
+/* ============ SETTINGS CONTROL CENTER (v1.7.0, part 1): categories + search + Save / Cancel / Reset ============ */
+const STC_RESET={
+general:["tagline","timing","footerText","tokenMode","defaultOpdFee","shifts","paymentMethods","expenseCategories"],
+appearance:["theme","bgImage","bgDim","sbImage","sbDim"],
+printing:["printSize","usThermalSize","slipFontSize","reportFontSize","logoSize","showMrOnSlip","slipLogos","msName","msAddress","msPhone","msFooter","devFooter","slipTitle"]};
+let _stcCat="general";
+function stcLinkCard(ic,title,desc,body,btnId,btnTxt){return '<div class="card stc-link"><div class="card-h"><div><h2>'+ic+' '+title+'</h2><div class="sub">'+desc+'</div></div></div><div class="card-b">'+body+(btnId?'<button class="btn btn-primary mt" id="'+btnId+'" type="button">'+btnTxt+'</button>':"")+'</div></div>'}
+function stcInfoRow(a,b){return '<div class="stc-row"><span>'+a+'</span><b>'+b+'</b></div>'}
+function zmSettingsShell(){
+const pg=document.getElementById("page");if(!pg||!pg.querySelector("#st-save"))return;
+const get=sel=>{const e=pg.querySelector(sel);return e?e.closest(".card"):null};
+const C={clinic:get("#st-name"),token:get("#st-tokmode"),lists:get("#st-shifts"),theme:get("#th-box"),bg:get("#bg-rm")||get("#bg-file"),print:get("#st-size"),sl:get("#sl-prev-opd"),ms:get("#st-msname"),dev:get("#st-dev")};
+const saveBtn=pg.querySelector("#st-save");const saveRow=saveBtn.parentElement;
+const s=app.settings,u=app.user||{};
+const roles={};(app.users||[]).forEach(x=>{const r=x.role||"user";roles[r]=(roles[r]||0)+1});
+const pl=app.plan;
+const extra={
+users:can("users")?stcLinkCard("👥","Users & Permissions","Create users, choose their role and switch each module ON / OFF for them.",stcInfoRow("Total users",(app.users||[]).length)+Object.keys(roles).map(r=>stcInfoRow(esc(r.charAt(0).toUpperCase()+r.slice(1)),roles[r])).join(""),"stc-go-users","Open Users & Permissions"):null,
+backup:can("backup")?stcLinkCard("💾","Backup & Restore","Download a full backup of your data or restore from a backup file.",stcInfoRow("Last backup",s.lastBackupAt?esc(new Date(s.lastBackupAt).toLocaleString()):"Never")+stcInfoRow("Backup reminder","every "+esc(s.backupReminderDays||3)+" day(s) (change it in Printing & Invoices › Logo & Print Settings)"),"stc-go-backup","Open Backup & Restore"):null,
+plan:stcLinkCard("💳","Plan & Usage","Your current plan, usage and payment.",pl?stcInfoRow("Plan",esc(pl.name||"-"))+stcInfoRow("Status",pl.lifetime?"Lifetime":pl.readOnly?"Expired (view only)":pl.daysLeft!==null&&pl.daysLeft!==undefined?esc(pl.daysLeft)+" days left":"Active"):'<div class="hint">Plan details load when the server is reachable.</div>',"stc-go-plan","Open Plan & Usage"),
+lang:'<div class="card stc-link"><div class="card-h"><div><h2>🌐 Language</h2><div class="sub">Choose the language of the software. It is remembered on this device.</div></div></div><div class="card-b"><div class="field" style="max-width:320px"><label>Software language</label>'+zmLangSelect("zm-lang-l").replace('style="width:auto;padding:6px 8px;font-size:13px"','style="width:100%"')+'</div></div></div>',
+sys:stcLinkCard("ℹ️","Application Information","Details about this installation.",stcInfoRow("Software","ZainMed")+stcInfoRow("Version",esc(ZM_VERSION))+stcInfoRow("Clinic code",esc(CLINIC||"-"))+stcInfoRow("Signed in as",esc(u.fullName||u.username||"-")+" ("+esc(u.role||"-")+")")+stcInfoRow("Server",API_OK?"Connected":"Offline"),"","")};
+const CATS=[
+{k:"general",ic:"🏥",t:"General",d:"Clinic information, tokens and counter lists",cards:[C.clinic,C.token,C.lists]},
+{k:"users",ic:"👥",t:"Users & Permissions",d:"Accounts, roles and access",cards:[extra.users]},
+{k:"appearance",ic:"🎨",t:"Appearance & Branding",d:"Theme, colors, background and menu picture",cards:[C.theme,C.bg]},
+{k:"sidebar",ic:"🧭",t:"Sidebar & Navigation",soon:1},
+{k:"dashboard",ic:"📊",t:"Dashboard Customization",soon:1},
+{k:"printing",ic:"🖨",t:"Printing & Invoices",d:"Logo, paper size, slips, store slip and footer",cards:[C.print,C.sl,C.ms,C.dev]},
+{k:"notify",ic:"🔔",t:"Notifications",soon:1},
+{k:"security",ic:"🔐",t:"Security",soon:1},
+{k:"backup",ic:"💾",t:"Backup & Restore",d:"Backups and restore",cards:[extra.backup]},
+{k:"lang",ic:"🌐",t:"Language & Regional",d:"Software language",cards:[extra.lang]},
+{k:"currency",ic:"💱",t:"Currency & Date",soon:1},
+{k:"integr",ic:"🔌",t:"Integrations",soon:1},
+{k:"logs",ic:"📜",t:"Activity Logs",soon:1},
+{k:"system",ic:"⚙️",t:"System Preferences",d:"Application information",cards:[extra.sys]},
+{k:"plan",ic:"💳",t:"Plan & Usage",d:"Plan, usage and payment",cards:[extra.plan]}];
+/* nodes ko grid se nikal kar panes mein rakho (handlers wahi rehte hain) */
+const panes={};
+CATS.forEach(c=>{if(c.soon)return;const p=document.createElement("div");p.className="stc-pane";p.dataset.cat=c.k;
+c.cards.filter(Boolean).forEach(x=>{if(typeof x==="string"){const t=document.createElement("div");t.innerHTML=x;x=t.firstElementChild}x.style.gridColumn="auto";x.style.marginTop="0";p.appendChild(x)});panes[c.k]=p});
+saveRow.style.display="none";
+const wrap=document.createElement("div");wrap.className="stc";
+wrap.innerHTML='<div class="stc-head"><div class="stc-ttl"><h1>⚙️ Settings</h1><div class="stc-bc" id="stc-bc"></div></div><div class="stc-srch"><span>🔍</span><input id="stc-q" type="search" placeholder="Search settings…" autocomplete="off"></div><div class="stc-act"><span class="stc-dirty" id="stc-dirty" style="display:none">● Unsaved changes</span><button class="btn btn-outline" id="stc-reset" type="button">↺ Reset to Default</button><button class="btn btn-neutral" id="stc-cancel" type="button">Cancel</button><button class="btn btn-success" id="stc-save" type="button">💾 Save Changes</button></div></div>'+
+'<div class="stc-body"><nav class="stc-menu" id="stc-menu"></nav><div class="stc-work" id="stc-work"><div class="stc-empty" id="stc-none" style="display:none">No setting matches your search.</div></div></div>';
+const work=wrap.querySelector("#stc-work");Object.keys(panes).forEach(k=>work.appendChild(panes[k]));
+pg.innerHTML="";pg.appendChild(wrap);pg.appendChild(saveRow);
+const visible=c=>!c.soon&&c.cards.filter(Boolean).some(x=>{const el=typeof x==="string"?true:x;return el===true||el.style.display!=="none"});
+const menu=wrap.querySelector("#stc-menu");
+menu.innerHTML=CATS.filter(c=>c.soon||visible(c)).map(c=>'<button type="button" class="stc-m'+(c.soon?" soon":"")+'" data-c="'+c.k+'"><span class="stc-i">'+c.ic+'</span><span class="stc-t">'+esc(c.t)+'</span>'+(c.soon?'<em>Soon</em>':'')+'</button>').join("");
+const firstOK=CATS.find(c=>!c.soon&&visible(c));if(!CATS.find(c=>c.k===_stcCat&&!c.soon&&visible(c)))_stcCat=firstOK?firstOK.k:"general";
+const show=k=>{_stcCat=k;wrap.querySelector("#stc-q").value="";
+Object.keys(panes).forEach(x=>{panes[x].style.display=x===k?"":"none";panes[x].querySelectorAll(":scope > .card").forEach(cd=>cd.style.removeProperty("--stc-hide"))});
+menu.querySelectorAll(".stc-m").forEach(b=>b.classList.toggle("on",b.dataset.c===k));
+const c=CATS.find(x=>x.k===k);wrap.querySelector("#stc-bc").innerHTML='Settings › <b>'+esc(c.t)+'</b>'+(c.d?' — '+esc(c.d):"");
+wrap.querySelector("#stc-none").style.display="none";
+work.querySelectorAll(".stc-pane > .card").forEach(cd=>cd.classList.remove("stc-nm"));
+const rb=wrap.querySelector("#stc-reset");rb.style.display=STC_RESET[k]?"":"none"};
+menu.onclick=e=>{const b=e.target.closest(".stc-m");if(!b)return;if(b.classList.contains("soon"))return toast("This section is coming in the next step","info");show(b.dataset.c)};
+/* search */
+wrap.querySelector("#stc-q").oninput=e=>{const v=e.target.value.trim().toLowerCase();if(!v){show(_stcCat);return}
+let hits=0;Object.keys(panes).forEach(k=>{let any=false;panes[k].querySelectorAll(":scope > .card").forEach(cd=>{if(cd.style.display==="none"){return}const ok=cd.textContent.toLowerCase().indexOf(v)>=0||[...cd.querySelectorAll("input,textarea")].some(i=>String(i.placeholder||"").toLowerCase().indexOf(v)>=0);cd.classList.toggle("stc-nm",!ok);if(ok){any=true;hits++}});panes[k].style.display=any?"":"none"});
+menu.querySelectorAll(".stc-m").forEach(b=>b.classList.remove("on"));wrap.querySelector("#stc-bc").innerHTML='Search results for <b>'+esc(e.target.value)+'</b>';
+wrap.querySelector("#stc-none").style.display=hits?"none":"";wrap.querySelector("#stc-reset").style.display="none"};
+/* link buttons */
+const lk=(id,r)=>{const b=wrap.querySelector("#"+id);if(b)b.onclick=()=>go(r)};lk("stc-go-users","users");lk("stc-go-backup","backup");lk("stc-go-plan","plan");
+/* dirty / save / cancel / reset */
+let dirty=false;const setD=v=>{dirty=v;wrap.querySelector("#stc-dirty").style.display=v?"":"none"};
+work.addEventListener("input",()=>setD(true));work.addEventListener("change",e=>{if(!e.target||e.target.id!=="zm-lang-l")setD(true)});
+work.addEventListener("click",e=>{if(e.target.closest("[data-th],#th-reset,#bg-rm,#sb-rm,[data-slcommon],[data-slnone],#st-mr,#st-logorm"))setD(true)});
+wrap.querySelector("#stc-save").onclick=()=>{saveBtn.click();setTimeout(()=>setD(false),900)};
+wrap.querySelector("#stc-cancel").onclick=async()=>{if(dirty&&!await confirmBox({title:"Discard changes?",message:"Your unsaved changes on this page will be lost.",confirmText:"DISCARD",danger:true}))return;try{zmApplyTheme(app.settings.theme||{id:"blue"})}catch(x){}pageSettings()};
+wrap.querySelector("#stc-reset").onclick=async()=>{const keys=STC_RESET[_stcCat];if(!keys)return;const c=CATS.find(x=>x.k===_stcCat);
+if(!await confirmBox({title:"Reset "+c.t+" to default?",message:"This resets only the settings of '"+c.t+"' to the factory values. Your clinic name, address, phone, logo, patients and all records stay as they are.",confirmText:"RESET",danger:true}))return;
+const obj=Object.assign({},app.settings);keys.forEach(k=>{if(DEFAULT_SETTINGS[k]!==undefined)obj[k]=JSON.parse(JSON.stringify(DEFAULT_SETTINGS[k]));else delete obj[k]});
+if(_stcCat==="appearance")obj.theme={id:"blue"};
+keepLockedSettings(obj);
+try{await saveSettingsObj(obj);try{localStorage.setItem("zm_theme",JSON.stringify(app.settings.theme||null))}catch(x){}
+try{zmApplyTheme(app.settings.theme||{id:"blue"});applyBg(app.settings)}catch(x){}
+await audit(app.user.username,"UPDATE","settings","app","Reset to default: "+c.t);toast("Settings reset to default ✔","success");pageSettings()}catch(e){toast(e.message||"Could not reset","error")}};
+show(_stcCat)}
+
 /* ============================================================
 BACKUP & RESTORE
 ============================================================ */
