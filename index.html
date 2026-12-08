@@ -690,6 +690,33 @@ body.has-sub #zm-sub.open{transform:none;visibility:visible}
 .zs-i .zl{font-size:11px}
 }
 @media print{#zm-sub,#zm-sub-fab{display:none!important}[data-zsrc]{display:revert!important}}
+/* ===== PAY FORM CSS ===== */
+.pq .card-b{padding-top:6px}
+.pq-head{display:flex;gap:14px;align-items:center;padding:18px 18px 8px}
+.pq-ic{width:48px;height:48px;border-radius:16px;background:linear-gradient(135deg,#10b981,#06b6d4);display:grid;place-items:center;font-size:24px;flex:none;box-shadow:0 8px 20px rgba(16,185,129,.35)}
+.pq-head h2{margin:0;font-size:19px}.pq-sub{font-size:12.5px;opacity:.75;margin-top:2px}
+.pq-step{display:flex;align-items:center;gap:10px;font-weight:800;font-size:14px;margin:20px 0 10px}
+.pq-n{width:24px;height:24px;border-radius:50%;background:#4f46e5;color:#fff;font-size:12px;display:grid;place-items:center}
+.pq-plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.pq-plan{border:2px solid #e2e8f0;background:#fff;border-radius:18px;padding:14px 10px;display:flex;flex-direction:column;align-items:center;gap:2px;color:#0f172a;transition:.15s}
+.pq-plan .pq-pr{font-size:19px;font-weight:800;color:#4f46e5}.pq-plan small{opacity:.7}
+.pq-plan.on{border-color:#10b981;background:#ecfdf5;box-shadow:0 8px 22px rgba(16,185,129,.25)}
+.pq-seg{display:inline-flex;margin-top:10px;background:#e2e8f0;border-radius:999px;padding:3px}
+.pq-seg button{border:0;background:transparent;border-radius:999px;padding:8px 18px;font-weight:700;font-size:13px;color:#334155}
+.pq-seg button.on{background:#fff;color:#4338ca;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.pq-amt{margin-top:12px;padding:12px 14px;border-radius:14px;background:linear-gradient(135deg,#eef2ff,#ecfeff);font-weight:600;color:#1e293b;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.pq-amt b{font-size:22px;color:#4338ca}
+.pq-pay{display:flex;gap:10px;align-items:flex-start;background:#f0fdf4;border:1px dashed #34d399;border-radius:14px;padding:12px 14px;font-size:14px;font-weight:600;color:#14532d}
+.pq-meths{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px}
+.pq-m{border:2px solid #e2e8f0;background:#fff;border-radius:14px;padding:10px 6px;font-weight:700;font-size:12.5px;display:flex;flex-direction:column;align-items:center;gap:4px;color:#0f172a}
+.pq-m span{font-size:20px}.pq-m.on{border-color:#4f46e5;background:#eef2ff;color:#3730a3}
+.pq-fb{font-size:12px;margin-top:5px;color:#64748b;min-height:16px}.pq-fb.ok{color:#059669;font-weight:700}.pq-fb.bad{color:#e11d48;font-weight:700}
+.inp.pq-bad{border-color:#e11d48!important;background:#fff1f2}.inp.pq-good{border-color:#10b981!important;background:#f0fdf4}
+.pq-drop{display:flex;align-items:center;justify-content:center;border:2px dashed #94a3b8;border-radius:14px;padding:16px;font-weight:700;color:#475569;cursor:pointer;background:rgba(255,255,255,.6)}
+.pq-go{width:100%;margin-top:14px;padding:14px;font-size:15px;border-radius:14px}
+.pq-hist{margin-top:22px;font-size:13px}.pq-hrow{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:10px 0;border-bottom:1px solid #e2e8f0}
+.pq-sm{font-size:11.5px;opacity:.75}.pq-st{font-weight:800}
+@media(max-width:640px){.pq .grid.g2{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -849,25 +876,83 @@ const now=Date.now();if(b._zmT&&now-b._zmT<1800){e.stopImmediatePropagation();e.
 b._zmT=now},true);
 /* ===== PAYMENT REQUEST (Easypaisa/JazzCash/bank transfer ka saboot) + 🔔 NOTIFICATION BELL ===== */
 function zmShrink(file,max,cb){const fr=new FileReader();fr.onload=()=>{const im=new Image();im.onload=()=>{const k=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);cb(c.toDataURL("image/jpeg",.7))};im.onerror=()=>cb("");im.src=fr.result};fr.onerror=()=>cb("");fr.readAsDataURL(file)}
+/* ===== PAYMENT FORM v1.6.0: steps, Pakistani banks & wallets, TID format check ===== */
+const PQ_WALLETS=[["Easypaisa","📱","dig"],["JazzCash","📲","dig"],["SadaPay","💳","alnum"],["NayaPay","💳","alnum"],["UPaisa","📱","alnum"],["Raast","⚡","alnum"]];
+const PQ_BANKS=["Allied Bank (ABL)","Al Baraka Bank","Askari Bank","Bank Alfalah","Bank Al Habib","BankIslami","Bank of Khyber","Bank of Punjab","Dubai Islamic Bank","Faysal Bank","Habib Bank (HBL)","Habib Metropolitan Bank","JS Bank","MCB Bank","Meezan Bank","National Bank of Pakistan","Silkbank","Sindh Bank","Soneri Bank","Standard Chartered","United Bank (UBL)","Other bank"];
+function pqCheckTid(method,raw){
+const t=String(raw||"").trim();if(!t)return{ok:false,msg:"",empty:true};
+const wal=PQ_WALLETS.find(w=>w[0]===method);
+const c=t.replace(/[\s-]/g,"");
+if(!/^[A-Za-z0-9]+$/.test(c))return{ok:false,msg:"TID can contain only letters and numbers (no symbols)."};
+if(wal&&wal[2]==="dig"){if(!/^\d+$/.test(c))return{ok:false,msg:method+" TID has numbers only."};if(c.length<10||c.length>12)return{ok:false,msg:method+" TID is 10 to 12 digits (you typed "+c.length+")."}}
+else if(wal){if(c.length<8||c.length>24)return{ok:false,msg:method+" TID is 8 to 24 characters (you typed "+c.length+")."}}
+else{if(c.length<6||c.length>30)return{ok:false,msg:"Bank reference / TID is 6 to 30 characters (you typed "+c.length+")."}}
+if(/^(.)\1+$/.test(c))return{ok:false,msg:"This TID looks fake (same character repeated)."};
+const asc="01234567890123456789",desc="98765432109876543210";
+if(/^\d+$/.test(c)&&(asc.indexOf(c)>=0||desc.indexOf(c)>=0))return{ok:false,msg:"This TID looks fake (a simple number sequence)."};
+if(/^(test|abc|xyz|demo|fake|none|na|null)/i.test(c))return{ok:false,msg:"Please type the real TID from your payment receipt."};
+if(/^\d+$/.test(c)&&new Set(c.split("")).size<=2&&c.length>=8)return{ok:false,msg:"This TID looks fake (too few different digits)."};
+return{ok:true,msg:"TID format looks correct ✔",tid:c}}
 async function payBox(pl){
 const isAdm=app.user&&app.user.role==="admin";let mine=[];try{mine=await api("GET","/api/payreq")||[]}catch(e){}
+app._pqMine=mine;
 const per=p=>p==="lifetime"?"Lifetime":p==="year"?"1 Year":"1 Month";
 const st={pending:["⏳ Pending (being checked)","#92400e"],approved:["✔ Approved — plan renewed","#166534"],rejected:["✘ Rejected","#be123c"]};
-const list=mine.length?'<div style="margin-top:12px;font-size:13px"><b>Your requests</b>'+mine.map(r=>'<div style="padding:8px 0;border-bottom:1px solid #e2e8f0">'+esc(pname2(pl,r.plan))+' · '+per(r.period)+' · Rs '+r.amount+' · Trx '+esc(r.trx)+'<br><b style="color:'+(st[r.status]||st.pending)[1]+'">'+(st[r.status]||st.pending)[0]+'</b>'+(r.note?' — '+esc(r.note):'')+'</div>').join("")+'</div>':"";
-const opts=(pl.plans||[]).filter(p=>p.key!=="trial").map(p=>'<option value="'+p.key+'">'+esc(p.name)+'</option>').join("");
-return '<div class="card" style="margin-top:14px"><div class="card-h"><h2>💳 Pay and activate your plan</h2><div class="sub">Send the money by Easypaisa / JazzCash / bank, then submit the proof here. Your plan is activated as soon as it is verified.</div></div><div class="card-b">'+
-'<div style="white-space:pre-line;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:12px;font-size:14px;font-weight:600;margin-bottom:12px">'+(pl.payInfo?esc(pl.payInfo):"Payment details are not set yet — please contact us on WhatsApp.")+'</div>'+
-(isAdm?'<div class="grid g2" style="gap:10px"><div class="field"><label>Plan</label><select class="inp" id="pq-plan">'+opts+'</select></div><div class="field"><label>Period</label><select class="inp" id="pq-per"><option value="month">1 Month</option><option value="year">1 Year</option><option value="lifetime">Lifetime</option></select></div>'+
-'<div class="field"><label>Transaction ID (TID) *</label><input class="inp" id="pq-trx" placeholder="e.g. 12345678901"></div><div class="field"><label>Sender number / name</label><input class="inp" id="pq-snd"></div></div>'+
-'<div class="field"><label>Screenshot (optional)</label><input type="file" accept="image/*" id="pq-shot"></div><div id="pq-amt" style="font-weight:800;margin:6px 0"></div><button class="btn btn-success" id="pq-go">📤 Send request</button>':'<div class="hint">Only the Admin can send a payment request.</div>')+list+'</div></div>'}
+const list=mine.length?'<div class="pq-hist"><b>Your requests</b>'+mine.map(r=>'<div class="pq-hrow"><div><b>'+esc(pname2(pl,r.plan))+'</b> · '+per(r.period)+' · Rs '+Number(r.amount).toLocaleString("en-US")+'<div class="pq-sm">TID '+esc(r.trx)+(r.sender?' · '+esc(r.sender):'')+'</div></div><span class="pq-st" style="color:'+(st[r.status]||st.pending)[1]+'">'+(st[r.status]||st.pending)[0]+'</span>'+(r.note?'<div class="pq-sm" style="width:100%">'+esc(r.note)+'</div>':'')+'</div>').join("")+'</div>':"";
+const plans=(pl.plans||[]).filter(p=>p.key!=="trial");
+const tiles=plans.map(p=>'<button type="button" class="pq-plan" data-pp="'+p.key+'"><b>'+esc(p.name)+'</b><span class="pq-pr">Rs '+Number(p.price).toLocaleString("en-US")+'</span><small>'+(p.key==="lifetime"?"one-time":"per month")+'</small></button>').join("");
+const meth=PQ_WALLETS.map(w=>'<button type="button" class="pq-m" data-pm="'+w[0]+'"><span>'+w[1]+'</span>'+w[0]+'</button>').join("")+'<button type="button" class="pq-m" data-pm="__bank"><span>🏦</span>Bank transfer</button>';
+const bankOpts='<option value="">Select your bank…</option>'+PQ_BANKS.map(b=>'<option>'+esc(b)+'</option>').join("");
+return '<div class="card pq" style="margin-top:14px"><div class="pq-head"><div class="pq-ic">💳</div><div><h2>Pay and activate your plan</h2><div class="pq-sub">Send the money, then submit the proof here. Your plan is activated as soon as it is verified.</div></div></div><div class="card-b">'+
+(isAdm?
+'<div class="pq-step"><span class="pq-n">1</span> Choose your plan</div><div class="pq-plans">'+tiles+'</div>'+
+'<div class="pq-seg" id="pq-seg"><button type="button" data-pd="month">1 Month</button><button type="button" data-pd="year">1 Year</button></div>'+
+'<div class="pq-amt" id="pq-amt"></div>'+
+'<div class="pq-step"><span class="pq-n">2</span> Send the money to</div>'+
+'<div class="pq-pay"><div style="white-space:pre-line;flex:1">'+(pl.payInfo?esc(pl.payInfo):"Payment details are not set yet — please contact us on WhatsApp.")+'</div>'+(pl.payInfo?'<button type="button" class="btn btn-outline sm" id="pq-copy">📋 Copy</button>':'')+'</div>'+
+'<div class="pq-step"><span class="pq-n">3</span> How did you pay?</div><div class="pq-meths">'+meth+'</div>'+
+'<div class="field" id="pq-bankw" style="display:none;margin-top:10px"><label>Your bank</label><select class="inp" id="pq-bank">'+bankOpts+'</select></div>'+
+'<div class="pq-step"><span class="pq-n">4</span> Enter the payment proof</div>'+
+'<div class="grid g2" style="gap:12px"><div class="field"><label>Transaction ID (TID) *</label><input class="inp" id="pq-trx" inputmode="text" autocomplete="off" placeholder="Choose a payment method first"><div class="pq-fb" id="pq-fb"></div></div>'+
+'<div class="field"><label>Your mobile / account number</label><input class="inp" id="pq-snd" inputmode="tel" maxlength="24" placeholder="e.g. 0300 1234567"></div></div>'+
+'<div class="field"><label>Screenshot of payment (optional, helps faster approval)</label><label class="pq-drop" id="pq-drop"><input type="file" accept="image/*" id="pq-shot" hidden><span id="pq-dt">📷 Tap to add screenshot</span></label></div>'+
+'<button class="btn btn-success pq-go" id="pq-go">📤 Send request</button>'
+:'<div class="hint">Only the Admin can send a payment request.</div>')+list+'</div></div>'}
 function pname2(pl,k){const p=(pl.plans||[]).find(x=>x.key===k);return p?p.name:k}
 function payWire(pl){const go=document.getElementById("pq-go");if(!go)return;
-const amt=()=>{const p=(pl.plans||[]).find(x=>x.key===$("#pq-plan").value),per=$("#pq-per").value;if(!p)return;
-let v=per==="lifetime"?(pl.plans.find(x=>x.key==="lifetime")||{}).price:per==="year"?p.price*(pl.yearMonths||10):p.price;
-$("#pq-amt").textContent=per==="lifetime"&&p.key!=="lifetime"?"For lifetime, choose the 'Lifetime' plan.":"Amount to send: Rs "+Number(v).toLocaleString("en-US")};
-$("#pq-plan").onchange=()=>{if($("#pq-plan").value==="lifetime")$("#pq-per").value="lifetime";else if($("#pq-per").value==="lifetime")$("#pq-per").value="month";amt()};$("#pq-per").onchange=amt;amt();
-go.onclick=async()=>{const trx=$("#pq-trx").value.trim();if(trx.length<4)return toast("Enter the Transaction ID","error");
-go.disabled=true;const send=async shot=>{try{await api("POST","/api/payreq",{plan:$("#pq-plan").value,period:$("#pq-per").value,trx:trx,sender:$("#pq-snd").value.trim(),shot:shot||""});toast("Request bhej di gayi ✔ Check hote hi plan chal jayega");pagePlan()}catch(e){toast(e.message||"Could not be sent","error");go.disabled=false}};
+const S={plan:((pl.plans||[]).filter(p=>p.key!=="trial")[0]||{}).key||"basic",period:"month",method:"",bank:""};
+if(pl.plan&&(pl.plans||[]).some(p=>p.key===pl.plan&&p.key!=="trial"))S.plan=pl.plan;
+const price=()=>{const p=(pl.plans||[]).find(x=>x.key===S.plan);if(!p)return 0;return S.plan==="lifetime"?p.price:S.period==="year"?p.price*(pl.yearMonths||10):p.price};
+const draw=()=>{
+if(S.plan==="lifetime")S.period="lifetime";else if(S.period==="lifetime")S.period="month";
+document.querySelectorAll(".pq-plan").forEach(b=>b.classList.toggle("on",b.dataset.pp===S.plan));
+document.querySelectorAll("#pq-seg button").forEach(b=>b.classList.toggle("on",b.dataset.pd===S.period));
+$("#pq-seg").style.display=S.plan==="lifetime"?"none":"";
+$("#pq-amt").innerHTML='Amount to send <b>Rs '+Number(price()).toLocaleString("en-US")+'</b>'+(S.period==="year"?' <small>(1 year)</small>':S.plan==="lifetime"?' <small>(one-time)</small>':' <small>(1 month)</small>');
+document.querySelectorAll(".pq-m").forEach(b=>b.classList.toggle("on",b.dataset.pm===S.method||(b.dataset.pm==="__bank"&&S.method==="__bank")));
+$("#pq-bankw").style.display=S.method==="__bank"?"":"none";
+const m=S.method==="__bank"?(S.bank||"Bank"):S.method;
+$("#pq-trx").placeholder=!S.method?"Choose a payment method first":(PQ_WALLETS.find(w=>w[0]===S.method&&w[2]==="dig")?"e.g. 12345678901 (10–12 digits)":"Reference / TID from your receipt");
+chk()};
+const chk=()=>{const fb=$("#pq-fb"),inp=$("#pq-trx");const m=S.method==="__bank"?(S.bank||"Bank"):S.method;const r=pqCheckTid(m,inp.value);
+inp.classList.toggle("pq-bad",!r.ok&&!r.empty);inp.classList.toggle("pq-good",r.ok);
+fb.className="pq-fb "+(r.ok?"ok":r.empty?"":"bad");fb.textContent=r.empty?"Copy the TID exactly from your payment receipt.":(r.ok&&!S.method?"Choose a payment method.":r.msg);return r};
+document.querySelectorAll(".pq-plan").forEach(b=>b.onclick=()=>{S.plan=b.dataset.pp;draw()});
+document.querySelectorAll("#pq-seg button").forEach(b=>b.onclick=()=>{S.period=b.dataset.pd;draw()});
+document.querySelectorAll(".pq-m").forEach(b=>b.onclick=()=>{S.method=b.dataset.pm;draw()});
+$("#pq-bank").onchange=()=>{S.bank=$("#pq-bank").value;chk()};
+$("#pq-trx").oninput=chk;
+const cp=$("#pq-copy");if(cp)cp.onclick=()=>{try{navigator.clipboard.writeText(pl.payInfo||"");toast("Payment details copied","info")}catch(e){}};
+$("#pq-shot").onchange=()=>{const f=$("#pq-shot").files[0];$("#pq-dt").textContent=f?"✔ "+f.name:"📷 Tap to add screenshot"};
+draw();
+go.onclick=async()=>{
+if(!S.method)return toast("Choose how you paid (Easypaisa, JazzCash, bank…)","error");
+if(S.method==="__bank"&&!S.bank)return toast("Select your bank","error");
+const mname=S.method==="__bank"?S.bank:S.method;const r=pqCheckTid(mname,$("#pq-trx").value);
+if(!r.ok){chk();return toast(r.empty?"Enter the Transaction ID":"The Transaction ID is wrong: "+r.msg,"error")}
+if((app._pqMine||[]).some(x=>x.status!=="rejected"&&String(x.trx).toLowerCase()===r.tid.toLowerCase()))return toast("This Transaction ID has already been submitted.","error");
+const snd=($("#pq-snd").value.trim().replace(/[^\w+ ]/g,"")),sender=(mname+" | "+snd).slice(0,40);
+go.disabled=true;const send=async shot=>{try{await api("POST","/api/payreq",{plan:S.plan,period:S.period,trx:r.tid,sender:sender,shot:shot||""});toast("Request sent ✔ Your plan starts as soon as it is checked");pagePlan()}catch(e){toast(e.message||"Could not be sent","error");go.disabled=false}};
 const f=$("#pq-shot").files[0];if(f)zmShrink(f,1000,send);else send("")}}
 
 /* 🔔 Bell: plan, payment, kam stock/expiry, pending orders, unsynced — sab ek jagah */
@@ -4847,7 +4932,7 @@ ov.querySelector("#vb-printlab").onclick=()=>printLabSlip(v);
    payments store ke naye records: kind = payment | advance | advanceUse | refund | closing
 ============================================================ */
 /*TASK1-PURE-START*/
-const ZM_VERSION="1.5.3";
+const ZM_VERSION="1.5.4";
 const PAY_DIGITAL=/jazz|easypais|bank|card|raast|online/i;
 function payIsDigital(m){return PAY_DIGITAL.test(String(m||""))}
 function payKind(p){return p&&p.kind?p.kind:"payment"}
