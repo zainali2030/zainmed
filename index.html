@@ -783,6 +783,97 @@ body.has-sub #zm-sub.open{transform:none;visibility:visible}
 .stc-hits{display:flex;flex-direction:column;gap:8px}.stc-hit{display:flex;align-items:center;gap:12px;border:0;background:rgba(255,255,255,.95);border-radius:14px;padding:10px 14px;text-align:left;cursor:pointer;box-shadow:0 4px 14px rgba(15,23,42,.1)}
 .stc-hit .stc-i{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;font-size:18px;flex:none}.stc-hit span:nth-child(2){flex:1;display:flex;flex-direction:column}.stc-hit small{color:#64748b}
 .stc .tbl-wrap{background:#fff;border-radius:12px}.stc .tbl td,.stc .tbl th{color:#0f172a}
+
+/* ===== v1.9.0 SETTINGS REDESIGN + REAL DARK MODE ===== */
+@media screen{
+.stc-head{position:static!important;background:rgba(255,255,255,.94)!important;box-shadow:0 2px 10px rgba(15,23,42,.08)!important;border:1px solid #ece8e1!important;border-radius:20px!important;padding:14px 20px!important;margin-bottom:14px!important}.stc-ph{background:rgba(255,255,255,.94);border:1px solid #ece8e1;border-radius:20px;padding:16px 22px 6px;margin-bottom:14px}.stc-ph:empty{display:none}
+.stc-ttl h1{font-size:26px;color:var(--slate-900)!important;letter-spacing:-.4px}.stc-bc{color:var(--slate-500)}
+.stc-srch{background:#fff;border:1px solid #e7e3dc;border-radius:14px}
+.stc-menu{background:#fff!important;border:1px solid #ece8e1;border-radius:20px;box-shadow:0 2px 10px rgba(15,23,42,.05)!important;padding:10px;gap:2px}
+.stc-mh{display:none!important}
+.stc-m{border-radius:12px;border-left:0!important;padding:8px 10px;gap:11px}
+.stc-m .stc-i{width:34px;height:34px;border-radius:10px;font-size:17px}
+.stc-m .stc-t small,.stc-m i,.stc-m em{display:none!important}
+.stc-m .stc-t b{font-size:14px;font-weight:600;color:var(--slate-800)}
+.stc-m:hover{background:#f6f3ee}
+.stc-m.on{background:var(--blue-600)!important}.stc-m.on .stc-t b{color:#fff}.stc-m.on .stc-i{background:rgba(255,255,255,.22)!important;color:#fff!important}
+.stc-banner{background:linear-gradient(120deg,var(--blue-700),var(--blue-500))!important}
+.stc-ph h2{font-size:30px;font-weight:800;letter-spacing:-.5px;margin:0 0 2px;color:var(--slate-900)}.stc-ph p{color:var(--slate-500);margin:0 0 14px;font-size:14px}
+.stc-pane>.card,.stc-ov,.apc,.stc-hit{background:#fff!important;border:1px solid #ece8e1!important;border-radius:20px!important;box-shadow:0 1px 3px rgba(15,23,42,.05)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.stc-pane>.card:hover,.apc:hover{transform:none!important}
+.stc .card::after,.stc .apc::after{display:none!important}
+.stc-tabs{background:#fff!important;border:1px solid #ece8e1;box-shadow:none!important}.stc-tabs button.on{background:var(--blue-600)!important;box-shadow:none}
+.stc-ovgo{background:var(--blue-50);color:var(--blue-700)}
+.stc-pane.wide{max-width:none!important}
+.stc-foot{position:sticky;bottom:0;z-index:25;display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px;padding:12px 16px;background:rgba(255,255,255,.97);backdrop-filter:blur(10px);border:1px solid #ece8e1;border-radius:18px;box-shadow:0 -4px 22px rgba(15,23,42,.08)}
+.stc-foot .sp{flex:1}
+.stc-foot #stc-reset{border-radius:99px;background:transparent;border:1.5px solid var(--slate-300)}
+.stc-foot #stc-save{background:var(--blue-600)!important;color:#fff!important;padding:11px 24px;border-radius:14px;font-weight:800}
+.stc-dirty{display:inline-flex;align-items:center;gap:7px;background:var(--blue-50);color:var(--blue-700)!important;font-weight:700;font-size:12px;padding:7px 12px;border-radius:99px}
+.stc-dirty::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--blue-600)}
+@media(max-width:900px){.stc-foot{bottom:64px;padding:8px 10px;gap:6px;flex-wrap:nowrap;border-radius:14px}.stc-foot .btn{padding:8px 11px!important;font-size:12px!important;white-space:nowrap}.stc-foot #stc-cancel{display:none}.stc-dirty{font-size:0!important;padding:0!important;width:10px;height:10px;background:var(--blue-600)!important}.stc-dirty::before{display:none}.stc-ph h2{font-size:24px}}
+/* appearance */
+.ap-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px;align-items:start;grid-column:1/-1}
+.ap-col{display:flex;flex-direction:column;gap:16px;min-width:0}
+.apc{padding:18px 18px 20px;color:var(--slate-900)}.apc h3{font-size:15px;font-weight:800;margin:0;display:flex;justify-content:space-between;align-items:center}
+.apc .d{font-size:12.5px;color:var(--slate-500);margin:2px 0 14px}.ap-fv{color:var(--blue-600);font-size:12px}
+.ap-lab{font-size:12px;font-weight:700;color:var(--slate-500);margin:12px 0 6px}
+.ap-themes{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.ap-th{border:2px solid var(--slate-200);background:var(--slate-50);border-radius:14px;padding:0;cursor:pointer;overflow:hidden;font-size:12px;font-weight:700;color:var(--slate-800)}
+.ap-th.on{border-color:var(--blue-600);box-shadow:0 0 0 3px var(--blue-100)}
+.ap-th .pv{height:66px;position:relative;overflow:hidden}.ap-th .lb{padding:7px 0 9px}
+.ap-th .ck{position:absolute;top:5px;right:5px;width:18px;height:18px;border-radius:50%;background:var(--blue-600);color:#fff;font-size:11px;display:none;place-items:center;z-index:3}.ap-th.on .ck{display:grid}
+.ap-mk{position:absolute;inset:0;display:flex;gap:5px;padding:7px}.ap-mk .sb{width:22%;border-radius:5px}.ap-mk .ct{flex:1;display:flex;flex-direction:column;gap:4px;padding-top:3px}
+.ap-mk .ct span{height:6px;border-radius:3px;width:60%}.ap-mk .ct span:nth-child(2){width:80%}.ap-mk .ct span.a{width:34%;height:10px;background:var(--blue-600)}
+.ap-mk.light{background:#f4f1ec}.ap-mk.light .sb{background:#fff}.ap-mk.light .ct span:not(.a){background:#d9d4cb}
+.ap-mk.dark{background:#0f1726}.ap-mk.dark .sb{background:#1c2638}.ap-mk.dark .ct span:not(.a){background:#38455e}.ap-mk.half{clip-path:inset(0 0 0 50%)}
+.ap-sws{display:flex;flex-wrap:wrap;gap:12px}.ap-sw{width:34px;height:34px;border-radius:50%;border:0;cursor:pointer;position:relative;box-shadow:inset 0 0 0 2px rgba(255,255,255,.4)}
+.ap-sw.on{outline:3px solid var(--slate-900);outline-offset:2px}.ap-sw.custom{background:conic-gradient(red,yellow,lime,aqua,blue,magenta,red);overflow:hidden;display:block}
+.ap-sw.custom input{opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer;padding:0;border:0}
+.ap-seg{display:flex;background:var(--slate-100);border-radius:99px;padding:4px;gap:2px}
+.ap-seg button{flex:1;border:0;background:transparent;border-radius:99px;padding:9px 6px;font-weight:600;font-size:13px;color:var(--slate-600);cursor:pointer}
+.ap-seg button.on{background:var(--blue-600);color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+.ap-pv{background:var(--slate-50);border-radius:16px;padding:14px}.ap-pv .hd{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:13px;margin-bottom:8px}
+.ap-pv .live{background:var(--blue-100);color:var(--blue-700);font-size:11px;font-weight:700;padding:3px 10px;border-radius:99px}
+.ap-pv label{display:flex;align-items:center;gap:10px;padding:7px 0;font-size:13.5px;cursor:pointer}
+.ap-pv label input{appearance:none;-webkit-appearance:none;width:18px;height:18px;border-radius:6px;border:2px solid var(--slate-300);display:grid;place-items:center;cursor:pointer;flex:none;margin:0;background:#fff}
+.ap-pv label input:checked{background:var(--blue-600);border-color:var(--blue-600)}.ap-pv label input:checked::after{content:"✓";color:#fff;font-size:12px;font-weight:800}
+.ap-pvf{display:flex;justify-content:space-between;font-size:12.5px;font-weight:600;margin-top:10px}.ap-pvf b{color:var(--blue-600)}
+.ap-bar{height:7px;background:var(--slate-200);border-radius:9px;overflow:hidden;margin-top:6px}.ap-bar i{display:block;height:100%;background:var(--blue-600);border-radius:9px;transition:width .3s}
+.ap-rng{width:100%;accent-color:var(--blue-600);margin:4px 0}.ap-fs{display:flex;justify-content:space-between;color:var(--slate-500)}
+.ap-sample{background:var(--slate-100);border-radius:12px;padding:12px 14px;margin-top:10px}
+.ap-tg{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--slate-200);cursor:pointer}.ap-tg:last-child{border:0;padding-bottom:0}
+.ap-tg b{font-size:14px;display:block}.ap-tg small{color:var(--slate-500);font-size:12px}.ap-tg input{position:absolute;opacity:0;pointer-events:none}
+.ap-tg i{flex:none;position:relative;width:44px;height:25px;border-radius:99px;background:var(--slate-300);transition:.2s}
+.ap-tg i:after{content:"";position:absolute;top:3px;left:3px;width:19px;height:19px;border-radius:50%;background:#fff;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.ap-tg input:checked+i{background:var(--blue-600)}.ap-tg input:checked+i:after{left:22px}
+}
+/* switches that the preferences control */
+html.zm-nomotion *,html.zm-nomotion *::before,html.zm-nomotion *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+html.zm-calm .card:hover,html.zm-calm .stat:hover,html.zm-calm .btn:hover{transform:none!important}
+html.zm-calm .card::after,html.zm-calm .stat::after,html.zm-calm .mini-stat::after,html.zm-calm .sum-box::after,html.zm-calm .info-tile::after,html.zm-calm .modal::after,html.zm-calm .nav-item::after,html.zm-calm .btn::before,html.zm-calm .icon-btn::before,html.zm-calm button::before{display:none!important}
+html.zm-calm .tbl tbody tr:hover td{background-image:none!important}
+html.zm-monoicons .sidebar .nav-item .ni,html.zm-monoicons #zm-bnav button span:first-child{filter:grayscale(1) brightness(1.5)}
+/* ---------- REAL DARK MODE ---------- */
+@media screen{
+html[data-zscheme="dark"]{color-scheme:dark;--slate-900:#e8edf5;--slate-800:#d5dce8;--slate-700:#b9c3d3;--slate-600:#98a4b8;--slate-500:#8793a8;--slate-400:#6b778c;--slate-300:#3a455a;--slate-200:#2b3548;--slate-100:#1a2233;--slate-50:#141b29;--green-bg:#0f2a22;--green-bd:#14532d;--red-bg:#2d1519;--red-bd:#7f1d1d;--amber-bg:#2b2310;--amber-bd:#78350f;--violet-bg:#221a3a;--cyan-bg:#10282f;--blue-50:#16223b!important;--blue-100:#1b2a4a!important;--blue-200:#27407a!important}
+html[data-zscheme="dark"],html[data-zscheme="dark"] body{background:#0b1120!important;background-image:radial-gradient(60% 45% at 0% 0%,rgba(59,130,246,.16),transparent 70%),radial-gradient(50% 50% at 100% 100%,rgba(124,58,237,.14),transparent 70%)!important;background-attachment:fixed!important;color:#e8edf5}
+html[data-zscheme="dark"] body::before{background:none!important}
+html[data-zscheme="dark"] .card,html[data-zscheme="dark"] .stat,html[data-zscheme="dark"] .preview-box,html[data-zscheme="dark"] .mini-stat,html[data-zscheme="dark"] .sum-box,html[data-zscheme="dark"] .info-tile,html[data-zscheme="dark"] .modal,html[data-zscheme="dark"] .tbl-wrap,html[data-zscheme="dark"] .toast,html[data-zscheme="dark"] .medical-store-ui .card,html[data-zscheme="dark"] .stc-head,html[data-zscheme="dark"] .stc-ph,html[data-zscheme="dark"] .stc-menu,html[data-zscheme="dark"] .stc-srch,html[data-zscheme="dark"] .stc-tabs,html[data-zscheme="dark"] .stc-ov,html[data-zscheme="dark"] .stc-foot,html[data-zscheme="dark"] .apc,html[data-zscheme="dark"] .stc-hit,html[data-zscheme="dark"] .stc-pane>.card{background:rgba(20,28,44,.92)!important;border-color:#26324a!important;color:#e8edf5!important;box-shadow:0 6px 24px rgba(0,0,0,.35)!important}
+html[data-zscheme="dark"] .card-h,html[data-zscheme="dark"] .modal-f{background:rgba(255,255,255,.04)!important;border-color:#26324a!important}
+html[data-zscheme="dark"] .inp,html[data-zscheme="dark"] select,html[data-zscheme="dark"] textarea,html[data-zscheme="dark"] input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]){background:#0f1726!important;border-color:#2b3548!important;color:#e8edf5!important}
+html[data-zscheme="dark"] .btn-neutral,html[data-zscheme="dark"] .btn-outline{background:#1a2233!important;color:#d5dce8!important;border-color:#2b3548!important}
+html[data-zscheme="dark"] .topbar,html[data-zscheme="dark"] .backup-banner{background:rgba(15,23,38,.88)!important;border-color:#26324a!important}
+html[data-zscheme="dark"] .topbar h1,html[data-zscheme="dark"] .clock,html[data-zscheme="dark"] .user-chip,html[data-zscheme="dark"] .card h2,html[data-zscheme="dark"] .card-h h2,html[data-zscheme="dark"] h1,html[data-zscheme="dark"] h2,html[data-zscheme="dark"] h3,html[data-zscheme="dark"] label{color:#e8edf5!important;text-shadow:none!important}
+html[data-zscheme="dark"] .topbar .sub,html[data-zscheme="dark"] .sub,html[data-zscheme="dark"] .hint,html[data-zscheme="dark"] .clock small,html[data-zscheme="dark"] .user-chip small{color:#8793a8!important;text-shadow:none!important}
+html[data-zscheme="dark"] .tbl td{border-bottom-color:rgba(255,255,255,.07)!important;color:#d5dce8!important;background:transparent}
+html[data-zscheme="dark"] .tbl tbody tr:hover td{background-color:rgba(255,255,255,.05)!important}
+html[data-zscheme="dark"] .stc{color:#e8edf5}html[data-zscheme="dark"] .stc-row,html[data-zscheme="dark"] .stc-tg,html[data-zscheme="dark"] .stc-nr,html[data-zscheme="dark"] .stc-sl{border-color:#26324a;color:#d5dce8}
+html[data-zscheme="dark"] .stc-m:hover{background:#1b2538}html[data-zscheme="dark"] .stc-ttl h1,html[data-zscheme="dark"] .stc-ph h2{color:#e8edf5!important}
+html[data-zscheme="dark"] .stc-tg b,html[data-zscheme="dark"] .stc-m .stc-t b{color:#e8edf5}html[data-zscheme="dark"] .stc-m.on .stc-t b{color:#fff}
+html[data-zscheme="dark"] .stc-tabs button:not(.on){color:#b9c3d3}html[data-zscheme="dark"] .stc-srch input{background:transparent!important}html[data-zscheme="dark"] .ap-th .pv{background:#0f1726}html[data-zscheme="dark"] .ap-pv label input{background:#0f1726}
+html[data-zscheme="dark"] .stc .tbl-wrap{background:#141c2c}
+}
 </style>
 </head>
 <body>
@@ -1905,7 +1996,7 @@ go(zmLanding());
 }
 /* ============ ZAINMED CONFIG (v1.8.0): saari nayi settings app.settings.cfg mein save hoti hain aur yahan se lagti hain ============ */
 const CFG_DEF={website:"",workDays:["Mon","Tue","Wed","Thu","Fri","Sat"],supportPhone:"",supportEmail:"",defaultDoctor:"",
-mode:"dark",bgColor:"",font:"system",fontSize:14,radius:"normal",btn:"rounded",compact:false,
+mode:"dark",bgColor:"",font:"system",fontSize:14,radius:"normal",btn:"rounded",compact:false,scheme:"light",density:"comfortable",reduceMotion:false,playful:true,colorIcons:true,
 nav:{hidden:[],order:[],labels:{},landing:"dashboard"},
 dash:{hidden:[],range:"today",from:"",to:""},
 fmt:{date:"DD/MM/YYYY",time:"12",dec:0},
@@ -1927,12 +2018,15 @@ if(c.font&&c.font!=="system")css+="body,input,select,textarea,button{font-family
 if(Number(c.fontSize)&&Number(c.fontSize)!==14)css+="body{font-size:"+Number(c.fontSize)+"px!important}.main-wrap .inp,.main-wrap .btn,.main-wrap .tbl td,.main-wrap .tbl th{font-size:inherit}";
 if(R!==null)css+=".main-wrap .card,.main-wrap .stat,.main-wrap .inp,.modal,.main-wrap .mini-stat,.main-wrap .sum-box{border-radius:"+R+"px!important}";
 if(B!==null)css+=".btn{border-radius:"+B+"px!important}";
-if(c.compact)css+=".main-wrap .card-b{padding:12px!important}.main-wrap .card-h{padding:10px 14px!important}.tbl td,.tbl th{padding:6px 9px!important}.main-wrap .field{margin-bottom:6px}.kpi-grid,.dash-row,.dash-split{gap:10px!important}";
+const dens=c.density||(c.compact?"compact":"comfortable");if(dens==="cozy")css+=".main-wrap .card-b{padding:22px!important}.main-wrap .card-h{padding:16px 22px!important}.tbl td,.tbl th{padding:13px 12px!important}.main-wrap .field{margin-bottom:14px}";if(dens==="compact")css+=".main-wrap .card-b{padding:12px!important}.main-wrap .card-h{padding:10px 14px!important}.tbl td,.tbl th{padding:6px 9px!important}.main-wrap .field{margin-bottom:6px}.kpi-grid,.dash-row,.dash-split{gap:10px!important}";
 let mode=c.mode;if(mode==="system"){try{mode=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"}catch(e){mode="dark"}}
 const hasPic=!!(app.settings&&app.settings.bgImage);
 if(!hasPic){if(c.bgColor&&/^#[0-9a-f]{6}$/i.test(c.bgColor))css+="html,body{background:"+c.bgColor+"!important;background-image:none!important}";
-else if(mode==="light")css+="html,body{background:linear-gradient(160deg,#eef4ff,#f8fbff 60%,#eefaf5)!important;background-image:linear-gradient(160deg,#eef4ff,#f8fbff 60%,#eefaf5)!important;background-attachment:fixed}"}
+else if(false)css+="html,body{background:linear-gradient(160deg,#eef4ff,#f8fbff 60%,#eefaf5)!important;background-image:linear-gradient(160deg,#eef4ff,#f8fbff 60%,#eefaf5)!important;background-attachment:fixed}"}
 st.textContent=css;document.documentElement.setAttribute("data-zmode",mode);
+let sch=c.scheme||"light";if(sch==="system"){try{sch=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}catch(e){sch="light"}}
+const de=document.documentElement;de.setAttribute("data-zscheme",sch);de.classList.toggle("zm-nomotion",!!c.reduceMotion);de.classList.toggle("zm-calm",c.playful===false);de.classList.toggle("zm-monoicons",c.colorIcons===false);
+if(!window._zmSchL){window._zmSchL=1;try{matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{if(ZC&&ZC.scheme==="system")zmApplyCfg(ZC)})}catch(e){}}
 startIdle()}
 /* ----- formats ----- */
 const _MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -5109,7 +5203,7 @@ ov.querySelector("#vb-printlab").onclick=()=>printLabSlip(v);
    payments store ke naye records: kind = payment | advance | advanceUse | refund | closing
 ============================================================ */
 /*TASK1-PURE-START*/
-const ZM_VERSION="1.8.0";
+const ZM_VERSION="1.9.0";
 const PAY_DIGITAL=/jazz|easypais|bank|card|raast|online/i;
 function payIsDigital(m){return PAY_DIGITAL.test(String(m||""))}
 function payKind(p){return p&&p.kind?p.kind:"payment"}
@@ -7616,8 +7710,8 @@ box.querySelectorAll("button").forEach(b=>{b.classList.toggle("on",arr().indexOf
 root.querySelectorAll("[data-img]").forEach(box=>{const p=box.dataset.img;const draw=()=>{const v=gp(D,p);box.querySelector(".stc-imgp").innerHTML=v?'<img src="'+v+'">':"<span>No image</span>";const rm=box.querySelector("[data-rm]");if(rm)rm.style.display=v?"":"none"};draw();
 box.querySelector("input[type=file]").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{sp(D,p,await shrinkImg(f,420,"image/png",.9));draw();onCfg(p)}catch(x){toast("Could not read the image","error")}e.target.value=""};
 box.querySelector("[data-rm]").onclick=()=>{sp(D,p,"");draw();onCfg(p)}})}
-const LIVE=/^(mode|bgColor|font|fontSize|radius|btn|compact|fmt\.)/;
-function onCfg(p){setDirty(true);if(LIVE.test(p))zmApplyCfg(D)}
+const LIVE=/^(mode|bgColor|font|fontSize|radius|btn|compact|scheme|density|reduceMotion|playful|colorIcons|fmt\.)/;
+function onCfg(p){setDirty(true);if(p==="density")D.compact=(D.density==="compact");if(LIVE.test(p))zmApplyCfg(D)}
 function setDirty(v){_stcDirty=v;const e=document.getElementById("stc-dirty");if(e)e.style.display=v?"":"none"}
 const imgBox=(p,t)=>'<div class="field" data-span="1"><label>'+t+'</label><div class="stc-img" data-img="'+p+'"><div class="stc-imgp"></div><div class="flex g8"><label class="btn btn-outline sm" style="cursor:pointer">⬆ Upload<input type="file" accept="image/*" hidden></label><button type="button" class="btn btn-neutral sm" data-rm>Remove</button></div></div></div>';
 /* ---- activity logs (asli audit data) ---- */
@@ -7658,6 +7752,42 @@ host.querySelectorAll("[data-w]").forEach(c=>c.onchange=()=>{const hs=(D.dash.hi
 function modEditor(){const wrap=sCard("Modules","Turn a module OFF to remove it from the menu and block it. Its records stay safe and come back when you turn it ON again.",'<div id="me-list"></div>');
 const host=wrap.querySelector("#me-list");host.innerHTML=ZM_MODS.map(m=>'<label class="stc-tg"><span><b>'+m[1]+'</b></span><input type="checkbox" data-m="'+m[0]+'" '+((D.sys.disabled||[]).indexOf(m[0])<0?"checked":"")+'><i></i></label>').join("");
 host.querySelectorAll("[data-m]").forEach(c=>c.onchange=()=>{const ds=(D.sys.disabled||[]).filter(x=>x!==c.dataset.m);if(!c.checked)ds.push(c.dataset.m);D.sys.disabled=ds;onCfg("sys.disabled")});return wrap}
+/* ---- v1.9.0: Appearance page (reference style, all controls live) ---- */
+let _apChk=[true,true,true,false,false],_apAcc=null;
+function appearancePage(){
+const host=document.createElement("div");host.className="ap-grid";
+if(!_apAcc)_apAcc=Object.assign({id:"blue"},(app.settings&&app.settings.theme)||{});
+const accId=()=>_apAcc.custom?"custom":(_apAcc.id||"blue");
+const seg=(p,opts)=>'<div class="ap-seg" data-seg="'+p+'">'+opts.map(o=>'<button type="button" data-v="'+o[0]+'"'+(String(gp(D,p))===String(o[0])?' class="on"':'')+'>'+o[1]+'</button>').join("")+'</div>';
+const tog=(p,t,d)=>'<label class="ap-tg"><span><b>'+t+'</b><small>'+d+'</small></span><input type="checkbox" data-cfg="'+p+'"'+(gp(D,p)?" checked":"")+'><i></i></label>';
+const mk1=k=>'<div class="ap-mk '+k+'"><div class="sb"></div><div class="ct"><span></span><span></span><span class="a"></span></div></div>';
+const themes=[["light","Light",mk1("light")],["dark","Dark",mk1("dark")],["system","System",mk1("light")+mk1("dark half")]];
+const items=["Register a patient","Print the slip","Collect payment","Check lab reports","Take a backup"];
+const render=()=>{
+const fs=Number(D.fontSize)||14,done=_apChk.filter(Boolean).length;
+host.innerHTML=
+'<div class="ap-col">'+
+'<div class="apc"><h3>Theme</h3><div class="d">Pick your vibe.</div><div class="ap-themes">'+themes.map(t=>'<button type="button" class="ap-th'+(D.scheme===t[0]?' on':'')+'" data-scheme="'+t[0]+'"><div class="pv">'+t[2]+'<span class="ck">✓</span></div><div class="lb">'+t[1]+'</div></button>').join("")+'</div></div>'+
+'<div class="apc"><h3>Accent Color</h3><div class="d">Tints buttons, menu and highlights everywhere.</div><div class="ap-sws">'+ZM_THEMES.map(t=>'<button type="button" class="ap-sw'+(accId()===t.id?' on':'')+'" data-acc="'+t.id+'" style="background:'+t.c+'" title="'+esc(t.n)+'"></button>').join("")+'<label class="ap-sw custom'+(accId()==="custom"?' on':'')+'" title="Your own colour"><input type="color" id="ap-cust" value="'+(/^#[0-9a-f]{6}$/i.test(_apAcc.color||"")?_apAcc.color:"#1d4ed8")+'"></label></div></div>'+
+'<div class="apc"><h3>Display Density</h3><div class="d">How much fits on screen.</div>'+seg("density",[["cozy","Cozy"],["comfortable","Comfortable"],["compact","Compact"]])+'</div>'+
+'</div><div class="ap-col">'+
+'<div class="apc"><h3>Live preview</h3><div class="d">See how your software looks right now.</div><div class="ap-pv"><div class="hd"><span>'+esc((app.settings&&app.settings.clinicName)||"ZainMed")+'</span><span class="live">Live</span></div>'+items.map((t,i)=>'<label><input type="checkbox" data-pv="'+i+'"'+(_apChk[i]?" checked":"")+'><span>'+t+'</span></label>').join("")+'<div class="ap-pvf"><span>'+done+' of 5 done today</span><b>'+(done*20)+'%</b></div><div class="ap-bar"><i style="width:'+(done*20)+'%"></i></div></div></div>'+
+'<div class="apc"><h3>Shape</h3><div class="d">Corners and buttons.</div><div class="ap-lab">Corner radius</div>'+seg("radius",[["sharp","Sharp"],["normal","Normal"],["round","Round"]])+'<div class="ap-lab">Button style</div>'+seg("btn",[["square","Square"],["rounded","Rounded"],["pill","Pill"]])+'</div>'+
+'<div class="apc"><h3>Page Background</h3><div class="d">Light mode colour, used when no background picture is set.</div>'+cFld("bgColor","Colour","color")+'</div>'+
+'</div><div class="ap-col">'+
+'<div class="apc"><h3>Font Size <span class="ap-fv" id="ap-fv">'+fs+'px</span></h3><div class="d">Easy on the eyes.</div><input type="range" class="ap-rng" min="12" max="20" step="1" data-num="1" data-cfg="fontSize" value="'+fs+'"><div class="ap-fs"><span style="font-size:12px">Aa</span><span style="font-size:22px;font-weight:700">Aa</span></div><div class="ap-sample" id="ap-sample" style="font-size:'+fs+'px">The quick brown fox jumps over the lazy dog</div></div>'+
+'<div class="apc"><h3>Font Style</h3><div class="d">Applies to the whole software.</div>'+cFld("font","Font family","sel",{opts:[["system","System Default"],["arial","Arial"],["segoe","Segoe UI"],["georgia","Georgia (serif)"],["mono","Monospace"]]})+'</div>'+
+'<div class="apc"><h3>Preferences</h3>'+tog("reduceMotion","Reduce motion","Fewer wiggles, same vibes.")+tog("playful","Playful animations","Rainbow glows and hover lifts.")+tog("colorIcons","Colorful sidebar icons","Show icons in living colour.")+'</div>'+
+'</div>';
+host.querySelectorAll("[data-scheme]").forEach(b=>b.onclick=()=>{D.scheme=b.dataset.scheme;onCfg("scheme");render()});
+host.querySelectorAll("[data-seg]").forEach(g=>g.querySelectorAll("button").forEach(b=>b.onclick=()=>{const p=g.dataset.seg;sp(D,p,b.dataset.v);onCfg(p);render()}));
+host.querySelectorAll("[data-acc]").forEach(b=>b.onclick=()=>{const t=ZM_THEMES.find(x=>x.id===b.dataset.acc);const lb=document.querySelector('#stc-legacy [data-th="'+t.id+'"]');if(lb)lb.click();else zmApplyTheme({id:t.id,color:t.c});_apAcc={id:t.id,color:t.c};setDirty(true);render()});
+const ci=host.querySelector("#ap-cust");
+ci.oninput=()=>{const l=document.querySelector("#stc-legacy #th-custom");if(l){l.value=ci.value;l.dispatchEvent(new Event("input",{bubbles:true}))}else zmApplyTheme({id:"custom",color:ci.value,custom:true});_apAcc={id:"custom",color:ci.value,custom:true};setDirty(true);host.querySelectorAll(".ap-sw").forEach(x=>x.classList.remove("on"));ci.parentElement.classList.add("on")};
+host.querySelectorAll("[data-pv]").forEach(c=>{c.addEventListener("input",e=>e.stopPropagation());c.onchange=e=>{e.stopPropagation();_apChk[+c.dataset.pv]=c.checked;render()}});
+const rg=host.querySelector(".ap-rng");rg.addEventListener("input",()=>{host.querySelector("#ap-fv").textContent=rg.value+"px";host.querySelector("#ap-sample").style.fontSize=rg.value+"px"});
+bindCfg(host)};
+render();return host}
 /* ---- tree ---- */
 function stcTree(){
 const s=app.settings,u=app.user||{},pl=app.plan,canU=can("users"),canB=can("backup");
@@ -7673,9 +7803,8 @@ return [
  {k:"defaults",t:"Defaults & Tokens",kw:"default doctor consultation fee mr prefix token shifts payment methods expense categories",b:()=>[sCardNodes("Defaults","Pre-filled when you register a visit",[mk(cFld("defaultDoctor","Default OPD Doctor","sel",{opts:[["","— None —"]].concat(docs.map(d=>[d.id,d.name]))})),lf("#st-opd"),lf("#st-prefix")]),lcard("#st-tokmode"),lcard("#st-shifts")]}]},
 {k:"users",ic:"👥",col:"#7c3aed",bg:"#ede9fe",t:"Users & Permissions",d:"Roles, users, access control",hide:!canU,subs:[
  {k:"users",t:"Users & Roles",kw:"users roles permissions access",b:()=>[sCard("Users & Permissions","Create users, choose their role and switch each module ON / OFF for them.",stcRow("Total users",(app.users||[]).length)+Object.keys(roles).map(r=>stcRow(esc(r.charAt(0).toUpperCase()+r.slice(1)),roles[r])).join("")+'<button class="btn btn-primary mt" data-golink="users" type="button">Open Users & Permissions</button>')]}]},
-{k:"appearance",ic:"🎨",col:"#db2777",bg:"#fce7f3",t:"Appearance & Branding",d:"Theme, colors, logo, background",reset:{legacy:["theme","bgImage","bgDim","sbImage","sbDim"],cfg:["mode","bgColor","font","fontSize","radius","btn","compact"],theme:1},subs:[
- {k:"theme",t:"Theme & Colors",kw:"theme color light dark mode background color",b:()=>[sCardNodes("Display Mode","Light, Dark or follow your device",[mk(cFld("mode","Mode","sel",{opts:[["dark","🌙 Dark Mode"],["light","☀️ Light Mode"],["system","🖥 System Default"]]})),mk(cFld("bgColor","Page Background Color","color",{hint:"Used only when no background picture is set."}))]),lcard("#th-box")]},
- {k:"type",t:"Typography & Layout",kw:"font size radius button compact comfortable layout",b:()=>[sCardNodes("Typography & Layout","Applies to the whole software",[mk(cFld("font","Font Family","sel",{opts:[["system","System Default"],["arial","Arial"],["segoe","Segoe UI"],["georgia","Georgia (serif)"],["mono","Monospace"]]})),mk(cFld("fontSize","Font Size (px)","num",{min:12,max:18,hint:"Standard: 14"})),mk(cFld("radius","Corner Radius","sel",{opts:[["sharp","Sharp"],["normal","Normal"],["round","Round"]]})),mk(cFld("btn","Button Style","sel",{opts:[["rounded","Rounded"],["pill","Pill"],["square","Square"]]})),mk(cFld("compact","Compact layout","tog",{d:"Tighter spacing so more fits on screen"}))])]},
+{k:"appearance",ic:"🎨",col:"#db2777",bg:"#fce7f3",t:"Appearance & Branding",d:"Theme, colors, logo, background",reset:{legacy:["theme","bgImage","bgDim","sbImage","sbDim"],cfg:["mode","bgColor","font","fontSize","radius","btn","compact","scheme","density","reduceMotion","playful","colorIcons"],theme:1},subs:[
+ {k:"look",t:"Theme & Display",wide:true,kw:"theme color light dark mode accent font size density radius button animation motion icons background",b:()=>[appearancePage()]},
  {k:"logo",t:"Logo & Branding",kw:"logo upload brand",b:()=>{const lb=document.querySelector("#st-logobox"),row=lb?lb.parentElement:null;const c=sCard("Clinic Logo","Used on screens and printouts (max 600 KB)","");if(row){mvk(row);row.style.marginBottom="12px";c.querySelector(".card-b").appendChild(row)}const ls=lf("#st-logosize");if(ls)c.querySelector(".card-b").appendChild(ls);return[c]}},
  {k:"bg",t:"Background & Menu Picture",kw:"background picture image sidebar menu picture opacity dim",b:()=>[lcard("#bg-rm")||lcard("#bg-file")]}]},
 {k:"sidebar",ic:"🧭",col:"#0891b2",bg:"#cffafe",t:"Sidebar & Navigation",d:"Menu items, order, landing page",reset:{cfg:["nav"]},subs:[
@@ -7714,7 +7843,7 @@ return [
 function zmSettingsShell(){
 const pg=document.getElementById("page");if(!pg||!pg.querySelector("#st-save"))return;
 const saveBtn=pg.querySelector("#st-save");
-D=cfgGet();_stcSet=pg.querySelector("#st-save");
+D=cfgGet();_apAcc=null;_stcSet=pg.querySelector("#st-save");
 const legacy=document.createElement("div");legacy.id="stc-legacy";legacy.style.display="none";
 while(pg.firstChild)legacy.appendChild(pg.firstChild);
 const tree=stcTree(),s=app.settings,pl=app.plan;
@@ -7723,18 +7852,19 @@ if(_stcCat!=="overview"&&!cat(_stcCat))_stcCat="overview";
 if(_stcCat!=="overview"&&!cat(_stcCat).subs.some(x=>x.k===_stcSub))_stcSub=cat(_stcCat).subs[0].k;
 const logoBox=s.logoDataUrl?'<img src="'+s.logoDataUrl+'">':'<span>🏥</span>';
 const wrap=document.createElement("div");wrap.className="stc";
-wrap.innerHTML='<div class="stc-head"><div class="stc-ttl"><h1>⚙️ Settings</h1><div class="stc-bc" id="stc-bc"></div></div><div class="stc-srch"><span>🔍</span><input id="stc-q" type="search" placeholder="Search settings…" autocomplete="off"></div><div class="stc-act"><span class="stc-dirty" id="stc-dirty" style="display:none">● Unsaved changes</span><button class="btn btn-outline" id="stc-reset" type="button">↺ Reset to Default</button><button class="btn btn-neutral" id="stc-cancel" type="button">Cancel</button><button class="btn btn-primary" id="stc-save" type="button">💾 Save Changes</button></div></div>'+
-'<div class="stc-body"><nav class="stc-menu" id="stc-menu"></nav><div class="stc-right"><div class="stc-banner"><div class="stc-bl">'+logoBox+'</div><div class="stc-bt"><b>'+esc(s.clinicName||"ZainMed")+'</b><small>'+esc(s.tagline||"")+'</small></div><div class="stc-bs"><span class="stc-act-pill">● '+(API_OK?"System Active":"Offline")+'</span><small>Version: '+esc(ZM_VERSION)+'</small></div></div><div id="stc-tabs"></div><div class="stc-work" id="stc-work"></div></div></div>';
+wrap.innerHTML='<div class="stc-head"><div class="stc-ttl"><h1>⚙️ Settings</h1><div class="stc-bc" id="stc-bc"></div></div><div class="stc-srch"><span>🔍</span><input id="stc-q" type="search" placeholder="Search settings…" autocomplete="off"></div></div>'+
+'<div class="stc-body"><nav class="stc-menu" id="stc-menu"></nav><div class="stc-right"><div class="stc-banner" id="stc-banner" style="display:none"><div class="stc-bl">'+logoBox+'</div><div class="stc-bt"><b>'+esc(s.clinicName||"ZainMed")+'</b><small>'+esc(s.tagline||"")+'</small></div><div class="stc-bs"><span class="stc-act-pill">● '+(API_OK?"System Active":"Offline")+'</span><small>Version: '+esc(ZM_VERSION)+'</small></div></div><div id="stc-ph" class="stc-ph"></div><div id="stc-tabs"></div><div class="stc-work" id="stc-work"></div></div></div>'+
+'<div class="stc-foot"><button class="btn btn-outline" id="stc-reset" type="button">↺ Reset to defaults</button><button class="btn btn-neutral" id="stc-cancel" type="button">Cancel</button><span class="sp"></span><span class="stc-dirty" id="stc-dirty" style="display:none">You have unsaved changes</span><button class="btn btn-primary" id="stc-save" type="button">Save changes</button></div>';
 pg.appendChild(wrap);pg.appendChild(legacy);
 const menu=wrap.querySelector("#stc-menu"),work=wrap.querySelector("#stc-work"),tabs=wrap.querySelector("#stc-tabs");
 menu.innerHTML='<div class="stc-mh" data-c="overview"><b>⚙️ Settings</b><small>All settings at a glance</small></div>'+tree.map(c=>'<button type="button" class="stc-m" data-c="'+c.k+'"><span class="stc-i" style="background:'+c.bg+';color:'+c.col+'">'+c.ic+'</span><span class="stc-t"><b>'+esc(c.t)+'</b><small>'+esc(c.d)+'</small></span><i>›</i></button>').join("");
 const OV=(n,c,body,btn)=>'<div class="stc-ov"><div class="stc-ovh"><span class="stc-ovi" style="background:'+c.bg+';color:'+c.col+'">'+c.ic+'</span><h3>'+n+'. '+esc(c.t.replace(" Settings","").replace(" & Branding","").replace(" Customization",""))+'</h3></div><div class="stc-ovb">'+body+'</div><button type="button" class="stc-ovgo" data-go="'+c.k+'">Manage →</button></div>';
 const th=ZM_THEMES.find(x=>x.id===((s.theme||{}).id||"blue"))||ZM_THEMES[0];
-const modeN={dark:"Dark",light:"Light",system:"System"}[D.mode]||"Dark";
+const modeN={dark:"Dark",light:"Light",system:"System"}[D.scheme]||"Light";
 const SUM={
 general:stcRow("Clinic",'<span class="stc-v">'+esc(s.clinicName||"-")+'</span>')+stcRow("Phone",'<span class="stc-v">'+esc(s.phone||"—")+'</span>')+stcRow("Timing",'<span class="stc-v">'+esc(s.timing||"—")+'</span>')+stcRow("Working days",esc((D.workDays||[]).join(", ")||"—")),
 users:stcRow("Total users",(app.users||[]).length)+Object.keys(roles0()).slice(0,3).map(r=>stcRow(esc(r.charAt(0).toUpperCase()+r.slice(1)),roles0()[r])).join(""),
-appearance:stcRow("Mode",modeN)+stcRow("Theme",'<span class="stc-sw" style="background:'+esc((s.theme&&s.theme.custom&&s.theme.color)||th.c)+'"></span> '+esc(th.n))+stcRow("Font",esc(D.font))+stcRow("Layout",D.compact?"Compact":"Comfortable"),
+appearance:stcRow("Mode",modeN)+stcRow("Theme",'<span class="stc-sw" style="background:'+esc((s.theme&&s.theme.custom&&s.theme.color)||th.c)+'"></span> '+esc(th.n))+stcRow("Font",esc(D.font))+stcRow("Density",esc((D.density||"comfortable").replace(/^./,x=>x.toUpperCase()))),
 sidebar:stcRow("Hidden items",(D.nav.hidden||[]).length)+stcRow("Renamed items",Object.keys(D.nav.labels||{}).length)+stcRow("Landing page",esc((NAV.find(n=>n.key===D.nav.landing)||{label:"Dashboard"}).label)),
 dashboard:stcRow("Hidden widgets",(D.dash.hidden||[]).length)+stcRow("Default range",esc(D.dash.range)),
 printing:stcRow("Receipt size",esc(s.printSize||"80")+" mm")+stcRow("Report paper",esc(usThermalSize())+" mm")+stcRow("Signature",D.prn.sig?"Set":"Not set")+stcRow("Stamp",D.prn.stamp?"Set":"Not set"),
@@ -7751,15 +7881,15 @@ function draw(){
 wrap.querySelector("#stc-q").value="";
 menu.querySelectorAll(".stc-m,.stc-mh").forEach(b=>b.classList.toggle("on",b.dataset.c===_stcCat));
 _moved.forEach(n=>{if(work.contains(n))legacy.appendChild(n)});work.innerHTML="";tabs.innerHTML="";
-const bc=wrap.querySelector("#stc-bc"),rb=wrap.querySelector("#stc-reset");
+const bc=wrap.querySelector("#stc-bc"),rb=wrap.querySelector("#stc-reset"),phE=wrap.querySelector("#stc-ph");phE.innerHTML="";wrap.querySelector("#stc-banner").style.display=_stcCat==="overview"?"flex":"none";
 if(_stcCat==="overview"){bc.textContent="Manage your clinic / hospital system settings and preferences";rb.style.display="none";
 const g=document.createElement("div");g.className="stc-ovgrid";g.innerHTML=tree.map((c,i)=>OV(i+1,c,SUM[c.k]||"")).join("")+'<div class="stc-ov stc-short"><div class="stc-ovh"><span class="stc-ovi" style="background:#dbeafe;color:#2563eb">ℹ️</span><h3>Settings Control — In Short</h3></div><div class="stc-ovb"><div class="stc-sl">✔ Every category has its own sub-pages</div><div class="stc-sl">✔ Changes apply after <b>Save Changes</b></div><div class="stc-sl">✔ Reset works per category — clinic data stays safe</div><div class="stc-sl">✔ Menu, dashboard, formats, alerts and security are live</div></div></div>';work.appendChild(g);
 g.addEventListener("click",e=>{const b=e.target.closest("[data-go]");if(b)nav(b.dataset.go)});return}
-const c=cat(_stcCat),sub=c.subs.find(x=>x.k===_stcSub);
+const c=cat(_stcCat),sub=c.subs.find(x=>x.k===_stcSub);phE.innerHTML="<h2>"+c.ic+" "+esc(c.subs.length>1?c.t:sub.t)+"</h2><p>"+esc(c.d)+"</p>";
 bc.innerHTML='Settings › <a href="#" data-bc="1">'+esc(c.t)+'</a> › <b>'+esc(sub.t)+'</b>';
 rb.style.display=c.reset?"":"none";
 if(c.subs.length>1){tabs.className="stc-tabs";tabs.innerHTML=c.subs.map(x=>'<button type="button" class="'+(x.k===_stcSub?"on":"")+'" data-sub="'+x.k+'">'+esc(x.t)+'</button>').join("");tabs.onclick=e=>{const b=e.target.closest("[data-sub]");if(b)nav(_stcCat,b.dataset.sub)}}else{tabs.className="";tabs.onclick=null}
-const pane=document.createElement("div");pane.className="stc-pane";
+const pane=document.createElement("div");pane.className="stc-pane"+(sub.wide?" wide":"");
 const nodes=(sub.b()||[]).filter(Boolean);nodes.forEach(n=>{n.style.gridColumn="auto";n.style.marginTop="0";pane.appendChild(n)});
 work.appendChild(pane);bindCfg(pane);
 pane.querySelectorAll("[data-golink]").forEach(b=>b.onclick=()=>go(b.dataset.golink));
@@ -7770,7 +7900,7 @@ wrap.querySelector("#stc-bc").addEventListener("click",e=>{if(e.target.closest("
 wrap.querySelector("#stc-q").oninput=e=>{const v=e.target.value.trim().toLowerCase();if(!v){draw();return}
 const hits=[];tree.forEach(c=>c.subs.forEach(x=>{if((c.t+" "+x.t+" "+(x.kw||"")+" "+c.d).toLowerCase().indexOf(v)>=0)hits.push([c,x])}));
 _moved.forEach(n=>{if(work.contains(n))legacy.appendChild(n)});menu.querySelectorAll(".stc-m,.stc-mh").forEach(b=>b.classList.remove("on"));tabs.innerHTML="";tabs.className="";
-wrap.querySelector("#stc-bc").innerHTML='Search results for <b>'+esc(e.target.value)+'</b>';wrap.querySelector("#stc-reset").style.display="none";
+wrap.querySelector("#stc-bc").innerHTML='Search results for <b>'+esc(e.target.value)+'</b>';wrap.querySelector("#stc-reset").style.display="none";wrap.querySelector("#stc-ph").innerHTML="";wrap.querySelector("#stc-banner").style.display="none";
 work.innerHTML=hits.length?'<div class="stc-hits">'+hits.map(h=>'<button type="button" class="stc-hit" data-hc="'+h[0].k+'" data-hs="'+h[1].k+'"><span class="stc-i" style="background:'+h[0].bg+';color:'+h[0].col+'">'+h[0].ic+'</span><span><b>'+esc(h[1].t)+'</b><small>'+esc(h[0].t)+'</small></span><i>›</i></button>').join("")+'</div>':'<div class="stc-empty">No setting matches your search.</div>';
 work.querySelectorAll("[data-hc]").forEach(b=>b.onclick=()=>nav(b.dataset.hc,b.dataset.hs))};
 /* save / cancel / reset */
