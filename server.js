@@ -292,7 +292,11 @@ app.get(["/zain", "/developer"], (req, res) => sendPublic("developer.html", req,
 app.get("/shots/:f", (req, res, next) => {
   if (!/^[A-Za-z0-9._-]+\.(jpg|jpeg|png|webp)$/.test(req.params.f)) return next();
   res.set("Cache-Control", "public, max-age=86400");
-  res.sendFile(path.join(__dirname, "shots", req.params.f), err => { if (err && !res.headersSent) next(); });
+  /* pehle shots/ folder, warna root (GitHub par photos kabhi folder ke bina flat upload ho jati hain) */
+  res.sendFile(path.join(__dirname, "shots", req.params.f), err => {
+    if (!err || res.headersSent) return;
+    res.sendFile(path.join(__dirname, req.params.f), err2 => { if (err2 && !res.headersSent) next(); });
+  });
 });
 app.get("/:f", (req, res, next) => PUBLIC_FILES.has(req.params.f) ? sendPublic(req.params.f, req, res) : next());
 
