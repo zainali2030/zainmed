@@ -31,6 +31,7 @@ header .w{display:flex;align-items:center;gap:22px;height:60px}
 header .logo{font-family:var(--serif);font-weight:700;font-size:21px;text-decoration:none;margin-right:auto;letter-spacing:.2px}
 header nav{display:flex;gap:20px;font-size:14px}header nav a{text-decoration:none;opacity:.85}header nav a:hover{opacity:1;text-decoration:underline}
 header .btn{padding:8px 16px;font-size:14px}
+.menu{display:none;background:transparent;border:2px solid rgba(255,255,255,.5);color:#fff;border-radius:10px;width:42px;height:38px;font-size:22px;line-height:1;cursor:pointer;font-family:inherit}
 /* hero */
 .hero{background:var(--deep);color:#fff;padding:56px 0 110px;position:relative;overflow:hidden}
 .hero .w{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:48px;align-items:center}
@@ -45,7 +46,7 @@ header .btn{padding:8px 16px;font-size:14px}
 .me{position:absolute;left:-26px;bottom:-54px;display:flex;align-items:center;gap:12px;background:#fff;color:var(--ink);padding:10px 18px 10px 10px;border-radius:99px;box-shadow:0 14px 34px rgba(0,0,0,.35)}
 .hshot{position:relative}
 .ph{width:54px;height:54px;border-radius:50%;background:var(--teal);color:#fff;display:grid;place-items:center;font-weight:800;font-size:18px;position:relative;overflow:hidden;flex:none}
-.ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 25%}
 .me b{display:block;font-size:15px;line-height:1.2}.me span{font-size:12.5px;color:var(--mut)}
 /* sections */
 section{padding:80px 0}
@@ -65,7 +66,10 @@ dialog img{max-width:96vw;max-height:88vh;border-radius:10px;margin:auto}dialog 
 /* about */
 .about .w{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:48px;align-items:start}
 .portrait{aspect-ratio:4/5;border-radius:18px;background:var(--teal);position:relative;overflow:hidden;display:grid;place-items:center;color:#fff;font-family:var(--serif);font-size:80px;font-weight:700}
-.portrait img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.portrait img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 20%}
+.photo{border-radius:14px;overflow:hidden;box-shadow:0 30px 70px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.2)}.photo img{width:100%;height:auto}
+.g2{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:20px}
+.g2 button{border:0;padding:0;background:none;cursor:zoom-in;text-align:left;color:inherit;font:inherit}.g2 .shot{border-radius:12px;overflow:hidden;border:1px solid rgba(255,255,255,.18);background:#fff}.g2 img{width:100%;height:auto}.g2 .cap{font-size:13.5px;color:#a9c6c9;margin-top:8px}
 .about p{margin-bottom:14px;max-width:38em}
 .facts{display:flex;gap:28px;flex-wrap:wrap;margin-top:22px;padding-top:18px;border-top:1px solid var(--line);font-size:14px;color:var(--mut)}.facts b{display:block;color:var(--ink);font-size:16px}
 /* pricing */
@@ -82,11 +86,11 @@ details{border-bottom:1px solid var(--line);padding:16px 0}summary{font-weight:7
 .ct ul{list-style:none;display:grid;gap:12px}.ct li a{display:flex;gap:14px;align-items:center;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:14px;padding:14px 18px;text-decoration:none}.ct li a:hover{background:rgba(255,255,255,.16)}
 .ct li small{display:block;color:#9fd3cb;font-size:12.5px}.ct li b{font-size:19px}
 footer{background:#041f25;color:#9fc3c8;font-size:14px;padding:26px 0;text-align:center}footer a{color:#fff}
-@media(max-width:860px){.hero .w,.about .w,.ct .w{grid-template-columns:minmax(0,1fr)}.hero{padding:36px 0 100px}.me{left:10px}header nav{display:none}.spec{grid-template-columns:1fr}.spec dt{padding-bottom:0;border:0}.spec dd{padding-top:4px}.g button:nth-child(n){grid-column:span 6}section{padding:56px 0}.portrait{max-width:260px}}
+@media(max-width:860px){.menu{display:block}header .w{gap:10px;position:relative}header nav{display:none;position:absolute;top:60px;left:0;right:0;flex-direction:column;gap:0;background:#063c44;border-top:1px solid rgba(255,255,255,.15);box-shadow:0 18px 30px rgba(0,0,0,.35);padding:6px 20px 12px}header.open nav{display:flex}header nav a{padding:14px 0;font-size:16px;opacity:1;border-bottom:1px solid rgba(255,255,255,.12)}.g2{grid-template-columns:1fr}.hero .w,.about .w,.ct .w{grid-template-columns:minmax(0,1fr)}.hero{padding:36px 0 100px}.me{left:10px}.spec{grid-template-columns:1fr}.spec dt{padding-bottom:0;border:0}.spec dd{padding-top:4px}.g button:nth-child(n){grid-column:span 6}section{padding:56px 0}.portrait{max-width:260px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 </style></head>
 <body>
-<header><div class="w"><a class="logo" href="#top">ZainMed</a><nav><a href="#features">Features</a><a href="#screens">Screenshots</a><a href="#about">About</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></nav><a class="btn wa" href="https://wa.me/923702906075?text=Assalam%20o%20Alaikum%20Zain%2C%20I%20saw%20ZainMed%20and%20want%20a%20demo." target="_blank" rel="noopener">WhatsApp</a></div></header>
+<header><div class="w"><a class="logo" href="#top">ZainMed</a><nav id="nv"><a href="#features">Features</a><a href="#screens">Screenshots</a><a href="#about">About</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></nav><a class="btn wa" href="https://wa.me/923702906075?text=Assalam%20o%20Alaikum%20Zain%2C%20I%20saw%20ZainMed%20and%20want%20a%20demo." target="_blank" rel="noopener">WhatsApp</a><button class="menu" id="mn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="nv">&#9776;</button></div></header>
 <main id="top">
 <div class="hero"><div class="w">
  <div><h1>Clinic software that one person built and one person answers for.</h1>
@@ -94,8 +98,8 @@ footer{background:#041f25;color:#9fc3c8;font-size:14px;padding:26px 0;text-align
  <p class="ur">Aap ke clinic ka poora hisaab, ek software mein.</p>
  <div class="acts"><a class="btn wa" href="https://wa.me/923702906075?text=Assalam%20o%20Alaikum%20Zain%2C%20I%20want%20a%20free%20trial%20of%20ZainMed." target="_blank" rel="noopener">Start 30-day free trial</a><a class="btn ln" href="tel:+923702906075">Call 0370 2906075</a></div>
  <p class="trial">No card needed. Works on phone, tablet and computer.</p></div>
- <div class="hshot"><div class="frame"><div class="bar"><i></i><i></i><i></i></div><img src="shots/settings-appearance.jpg" width="1800" height="1125" alt="ZainMed clinic software settings screen with theme, accent colour and live preview"></div>
- <div class="me"><div class="ph">ZA<img src="shots/profile.jpg" alt="Zain Ali, developer of ZainMed" onerror="this.remove()"></div><div><b>Zain Ali</b><span>Developer, Karachi</span></div></div></div>
+ <div class="hshot"><div class="photo"><img src="shots/zainmed-hero.jpg" width="1400" height="788" alt="Zain Ali showing the ZainMed clinic software dashboard on a computer screen"></div>
+ <div class="me"><div class="ph">ZA<img src="shots/zain-avatar.jpg" alt="Zain Ali, developer of ZainMed" onerror="this.remove()"></div><div><b>Zain Ali</b><span>Developer, Karachi</span></div></div></div>
 </div></div>
 
 <section id="features"><div class="w"><h2>Everything a clinic and its store need</h2><p class="sub">Built around how clinics in Pakistan actually work: a busy front desk, a lab, a cashier and a medicine counter.</p>
@@ -115,6 +119,11 @@ footer{background:#041f25;color:#9fc3c8;font-size:14px;padding:26px 0;text-align
 <button data-src="shots/settings-dark.jpg" data-alt="ZainMed in dark mode"><div class="shot"><img loading="lazy" src="shots/settings-dark.jpg" width="1800" height="1125" alt="ZainMed in dark mode"></div><div class="cap">Dark mode for night shifts</div></button>
 <button data-src="shots/owner-dashboard.jpg" data-alt="ZainMed owner dashboard"><div class="shot"><img loading="lazy" src="shots/owner-dashboard.jpg" width="1800" height="1125" alt="ZainMed owner dashboard"></div><div class="cap">Owner dashboard: accounts, renewals and income</div></button>
 <button data-src="shots/owner-messages.jpg" data-alt="ZainMed update messages"><div class="shot"><img loading="lazy" src="shots/owner-messages.jpg" width="1800" height="1125" alt="ZainMed update messages"></div><div class="cap">Update messages that reach every clinic admin</div></button>
+</div>
+<div class="g2">
+<button data-src="shots/zain-dashboard.jpg" data-alt="Zain Ali presenting the ZainMed dashboard in a clinic"><div class="shot"><img loading="lazy" src="shots/zain-dashboard.jpg" width="1200" height="675" alt="Zain Ali presenting the ZainMed dashboard in a clinic"></div><div class="cap">The dashboard, shown live in a clinic</div></button>
+<button data-src="shots/zain-office.jpg" data-alt="Zain Ali at his desk with the ZainMed software"><div class="shot"><img loading="lazy" src="shots/zain-office.jpg" width="1200" height="675" alt="Zain Ali at his desk with the ZainMed software"></div><div class="cap">Built and supported by one developer</div></button>
+<button data-src="shots/zain-thumbsup.jpg" data-alt="Zain Ali, developer of ZainMed"><div class="shot"><img loading="lazy" src="shots/zain-thumbsup.jpg" width="1200" height="675" alt="Zain Ali, developer of ZainMed"></div><div class="cap">Message me and I will set it up for you</div></button>
 </div></div></section>
 
 <section id="about" class="about"><div class="w"><div class="portrait">ZA<img src="shots/profile.jpg" alt="Zain Ali" onerror="this.remove()"></div>
@@ -142,7 +151,11 @@ footer{background:#041f25;color:#9fc3c8;font-size:14px;padding:26px 0;text-align
 <dialog id="lb"><img id="lb-i" alt=""><form method="dialog"><button>Close</button></form></dialog>
 <script>
 var lb=document.getElementById("lb"),li=document.getElementById("lb-i");
-document.querySelectorAll(".g button").forEach(function(b){b.onclick=function(){li.src=b.dataset.src;li.alt=b.dataset.alt;lb.showModal()}});
+document.querySelectorAll(".g button,.g2 button").forEach(function(b){b.onclick=function(){li.src=b.dataset.src;li.alt=b.dataset.alt;lb.showModal()}});
+var hd=document.querySelector("header"),mn=document.getElementById("mn");
+function tg(o){hd.classList.toggle("open",o);mn.setAttribute("aria-expanded",o);mn.innerHTML=o?"&#10005;":"&#9776;"}
+mn.onclick=function(){tg(!hd.classList.contains("open"))};
+document.querySelectorAll("#nv a").forEach(function(a){a.onclick=function(){tg(false)}});
 lb.addEventListener("click",function(e){if(e.target===lb)lb.close()});
 </script>
 </body></html>
