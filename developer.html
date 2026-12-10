@@ -169,7 +169,7 @@ document.querySelectorAll("#nv a").forEach(function(a){a.onclick=function(){tg(f
 lb.addEventListener("click",function(e){if(e.target===lb)lb.close()});
 /* ---- demo: screens scroll by themselves ---- */
 (function(){
-var D=[["Dashboard","shots/demo-dashboard.webp","Live income, queue, stock alerts and the AI assistant on one screen."],["Patients","shots/demo-patients.webp","Registration, patient history (EMR) and prescriptions."],["Billing","shots/demo-billing.webp","Invoices, cashier, discounts and part payments."],["Lab","shots/demo-lab.webp","Lab orders and printable reports with normal ranges."],["Medical store","shots/demo-store.webp","Stock, expiry alerts, sales and distributor orders."]];
+var D=[["Dashboard","/demo-dashboard.jpg","Live income, queue, stock alerts and the AI assistant on one screen."],["Patients","/demo-patients.jpg","Registration, patient history (EMR) and prescriptions."],["Billing","/demo-billing.jpg","Invoices, cashier, discounts and part payments."],["Lab","/demo-lab.jpg","Lab orders and printable reports with normal ranges."],["Medical store","/demo-store.jpg","Stock, expiry alerts, sales and distributor orders."]];
 var root=document.getElementById("demo");if(!root)return;
 var tabs=root.querySelector(".dtabs"),vp=root.querySelector(".vp"),im=root.querySelector(".scr"),cap=root.querySelector(".dcap"),cur=0,anim=null,timer=0,held=false,vis=true;
 var reduce=window.matchMedia&&matchMedia("(prefers-reduced-motion:reduce)").matches;

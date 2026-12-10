@@ -269,7 +269,7 @@ app.use((req, res, next) => {
 app.use((req, res, next) => { res.setHeader("Permissions-Policy", "camera=(self), microphone=()"); next(); });
 app.use(express.json({ limit: "25mb" }));
 /* SECURITY: sirf ye files browser ko milengi (config.json, server.js waghera kabhi nahi) */
-const PUBLIC_FILES = new Set(["index.html","booking.html","master.html","developer.html","robots.txt","sitemap.xml","login-bg.jpg","manifest.json","sw.js","distributor.js","icon-192.png","icon-512.png"]);
+const PUBLIC_FILES = new Set(["index.html","booking.html","master.html","developer.html","robots.txt","sitemap.xml","login-bg.jpg","manifest.json","sw.js","distributor.js","icon-192.png","icon-512.png","demo-dashboard.jpg","demo-patients.jpg","demo-billing.jpg","demo-lab.jpg","demo-store.jpg"]);
 /* HTML / JS / JSON files gzip ho kar jati hain (index.html ~600KB se ~120KB) */
 const gzCache = new Map();
 function sendPublic(name, req, res) {
