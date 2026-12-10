@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /master.html
+
+Sitemap: https://YOUR-DOMAIN.com/sitemap.xml

@@ -49,6 +49,27 @@ label{display:block;font-size:12px;font-weight:700;color:#475569;margin-bottom:4
 .mbox{background:rgba(255,255,255,.92);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);border:1px solid rgba(255,255,255,.85);border-radius:22px;padding:22px;max-width:560px;width:100%;box-shadow:0 24px 70px rgba(0,0,0,.45)}
 .foot{text-align:center;color:#9fd0ee;font-size:12px;line-height:1.6;padding-bottom:20px}
 @media(max-width:600px){.top{margin:8px 8px 0;padding:10px 12px}.wrap{padding:10px}}
+
+.card,.stat{background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none;border:1px solid #e7ecf3;box-shadow:0 4px 18px rgba(3,20,40,.16)}
+.shell{display:grid;grid-template-columns:230px minmax(0,1fr);gap:16px;max-width:1240px;margin:0 auto;padding:16px}
+.nav{background:#fff;border-radius:20px;padding:10px;display:flex;flex-direction:column;gap:3px;height:fit-content;position:sticky;top:92px;box-shadow:0 4px 18px rgba(3,20,40,.16)}
+.nav button{display:flex;align-items:center;gap:10px;border:0;background:transparent;padding:11px 12px;border-radius:12px;font-weight:600;font-size:14px;color:#334155;text-align:left;width:100%}
+.nav button:hover{background:#f1f5f9}.nav button.on{background:#1d4ed8;color:#fff}
+.nav .bd{margin-left:auto;background:#e11d48;color:#fff;border-radius:99px;font-size:11px;padding:1px 7px;font-weight:800}
+.vh{background:#fff;border-radius:20px;padding:16px 22px 8px;margin-bottom:14px;box-shadow:0 4px 18px rgba(3,20,40,.16)}.vh h2{font-size:26px;font-weight:800;letter-spacing:-.4px;margin:0}.vh p{color:#64748b;margin:2px 0 10px}
+.stat{cursor:pointer}.stat small{display:block;font-size:12px;color:#94a3b8;font-weight:600;margin-top:2px}
+.stat.warn b{color:#d97706}.stat.bad b{color:#e11d48}.stat.good b{color:#059669}
+.bars{display:flex;align-items:flex-end;gap:10px;height:150px;padding-top:6px}.bars div.c{flex:1;max-width:90px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;font-size:11px;color:#64748b;text-align:center}
+.bars i{display:block;width:100%;background:linear-gradient(180deg,#3b82f6,#1d4ed8);border-radius:8px 8px 0 0;min-height:3px}.bars b{font-size:11px;color:#0f172a;margin-bottom:3px}
+.row{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;padding:11px 0;border-bottom:1px solid #eef2f7}.row:last-child{border:0}
+.tb{width:100%;border-collapse:collapse;font-size:13px}.tb th{text-align:left;font-size:11px;color:#64748b;text-transform:uppercase;padding:8px 6px;border-bottom:1px solid #e2e8f0}.tb td{padding:9px 6px;border-bottom:1px solid #f1f5f9;vertical-align:top}
+.tbw{overflow-x:auto}
+.fl{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.fl .inp{flex:1;min-width:140px}
+.lv{display:inline-block;padding:2px 9px;border-radius:99px;font-size:11px;font-weight:800}.lv-info{background:#e0f2fe;color:#075985}.lv-update{background:#dcfce7;color:#166534}.lv-warning{background:#fef3c7;color:#92400e}
+.chk{display:flex;flex-wrap:wrap;gap:6px;max-height:150px;overflow:auto;padding:8px;border:1px solid #e2e8f0;border-radius:12px;margin-top:6px}.chk label{display:flex;gap:6px;align-items:center;margin:0;font-weight:600;padding:4px 8px;background:#f1f5f9;border-radius:99px;font-size:12px}
+.prog{height:7px;background:#e2e8f0;border-radius:9px;overflow:hidden;margin-top:6px}.prog i{display:block;height:100%;background:#10b981}
+details.card summary{cursor:pointer;font-weight:800;color:#0c4a6e;font-size:16px;list-style:none}details.card summary::-webkit-details-marker{display:none}
+@media(max-width:860px){.shell{grid-template-columns:minmax(0,1fr);padding:10px}.nav{flex-direction:row;overflow-x:auto;position:static;padding:6px}.nav button{white-space:nowrap;width:auto;padding:9px 12px}.vh h2{font-size:21px}}
 </style></head>
 <body>
 <div id="app"></div>
@@ -60,8 +81,8 @@ function plans(){return (PL&&PL.plans)||PLD}
 function pname(k){var p=plans()[k];return p?p.name:k}
 function planOpts(sel){return PLO.map(function(k){return '<option value="'+k+'" '+(k===sel?"selected":"")+'>'+esc(pname(k))+' — '+(k==="lifetime"?"one-time Rs "+plans()[k].price:plans()[k].price?"Rs "+plans()[k].price+"/mahina":"Muft")+'</option>'}).join("")}
 var PR=[];
-async function loadPlans(){try{PL=await api("GET","/api/master/plans")}catch(e){}try{PR=await api("GET","/api/master/payreqs")}catch(e){PR=[]}}
-function prBadge(){var n=$("#pr-n");if(n)n.innerHTML=PR.length?' <b style="background:#e11d48;color:#fff;border-radius:99px;padding:1px 7px;font-size:11px">'+PR.length+'</b>':""}
+async function loadPlans(){try{PL=await api("GET","/api/master/plans")}catch(e){}try{PR=await api("GET","/api/master/payreqs")}catch(e){PR=[]}try{PREFS=await api("GET","/api/master/prefs")}catch(e){PREFS={}}}
+
 function planBadge(c){var k=c.plan||"pro",t=esc(pname(k));
   if(k==="lifetime")return '<span class="badge b-life">♾ '+t+'</span>';
   var d=c.daysLeft;return '<span class="badge b-plan">'+t+'</span>'+(d==null?"":(d<0?' <span class="badge b-exp">Read-only</span>':' <span class="badge b-plan">'+d+' days left</span>'))}
@@ -92,47 +113,170 @@ function showLogin(msg){
 }
 function status(c){
   var today=new Date().toISOString().slice(0,10);
-  if(!c.active)return '<span class="badge b-off">BAND</span>';
+  if(!c.active)return '<span class="badge b-off">SUSPENDED</span>';
   if(c.plan!=="lifetime"&&c.expiry&&c.expiry<today)return '<span class="badge b-exp">READ-ONLY (expire)</span>';
   return '<span class="badge b-on">ACTIVE</span>';
 }
+var VIEW="dash",FQ="",FT="",FS="",FP="",PREFS={},HIST=[],DEFTPL="Assalam o Alaikum {name}! Aap ka ZainMed {plan} plan {days} din mein ({expiry}) khatam ho raha hai. Barah-e-meharbani renew kar lein taake software chalta rahe. Shukriya.";
+var NAV=[["dash","📊","Dashboard"],["acc","🏥","Accounts"],["pay","💳","Payments"],["plans","💰","Plans & Prices"],["msg","📢","Messages"],["set","⚙️","Settings"],["log","🧾","Activity Log"]];
+function waPhone(p){var d=String(p||"").replace(/\D/g,"");if(!d)return"";if(d.indexOf("0")===0)d="92"+d.slice(1);return d}
+function waMsg(c){var t=(PREFS&&PREFS.waTemplate)||DEFTPL;return t.replace(/\{name\}/g,c.name||"").replace(/\{days\}/g,c.daysLeft==null?"":c.daysLeft).replace(/\{plan\}/g,pname(c.plan||"pro")).replace(/\{expiry\}/g,c.expiry||"")}
+function waBtn(c){var p=waPhone(c.phone);return p?'<a class="btn g sm" target="_blank" rel="noopener" href="https://wa.me/'+p+'?text='+encodeURIComponent(waMsg(c))+'">💬 WhatsApp</a>':''}
+function stOf(c){if(!c.active)return"suspended";if(c.lifetime)return"active";if(c.expired||(c.daysLeft!=null&&c.daysLeft<0))return"expired";if(c.daysLeft!=null&&c.daysLeft<=7)return"expiring";if(c.plan==="trial")return"trial";return"active"}
+function rs(n){return "Rs "+Number(n||0).toLocaleString("en-US")}
+function head(t,d){return '<div class="vh"><h2>'+t+'</h2><p>'+d+'</p></div>'}
+function offMsg(){return '<div class="card">📴 Offline mode — is page ke liye internet chahiye.</div>'}
 function draw(){
-  var tp=0,tv=0,act=0;CL.forEach(function(c){tp+=c.patients;tv+=c.visits;if(c.active)act++});
-  var h=(OFFLINE?'<div style="margin:10px 16px 0;padding:10px 14px;border-radius:14px;background:rgba(255,247,222,.92);border:1px solid #fbbf24;color:#92400e;font-weight:700;font-size:13px">📴 Offline mode — showing the old saved list. Internet is needed to create / edit a clinic.</div>':'')+'<div class="top"><div class="zm-logo"></div><h1>Owner Panel — '+esc(U)+'</h1><button class="btn g sm" id="pr">💳 Payments<span id="pr-n"></span></button><button class="btn a sm" id="pp">💰 Plans &amp; Prices</button><button class="btn n sm" id="rf">⟳ Refresh</button><button class="btn r sm" id="lo">Logout</button></div><div class="wrap">'+
-  '<div class="stats"><div class="stat"><b>'+CL.length+'</b>Total Clinics</div><div class="stat"><b>'+act+'</b>Active</div><div class="stat"><b>'+tp+'</b>Patients</div><div class="stat"><b>'+tv+'</b>Visits</div></div>'+
-  '<div class="card"><h2>➕ Create New Account (Clinic / Medical Store / Distributor)</h2><div class="grid">'+
-  '<div><label>Account Type</label><select class="inp" id="n-type"><option value="clinic">Clinic</option><option value="medicalstore">Medical Store</option><option value="distributor">Distributor</option></select></div>'+
-  '<div><label>Clinic / Medical Store ID (English)</label><input class="inp" id="n-code"></div>'+
-  '<div><label>Clinic / Medical Store Name</label><input class="inp" id="n-name"></div>'+
-  '<div><label>Address</label><input class="inp" id="n-addr"></div>'+
-  '<div><label>Phone</label><input class="inp" id="n-phone"></div>'+
-  '<div><label>Admin Username</label><input class="inp" id="n-au"></div>'+
-  '<div><label>Admin Password</label><input class="inp" id="n-ap" type="password" autocomplete="new-password"></div>'+
-  '<div><label>Plan</label><select class="inp" id="n-plan">'+planOpts("trial")+'</select></div>'+
-  '<div><label>License Expiry (khali = plan ke hisab se khud)</label><input class="inp" type="date" id="n-exp"></div>'+
-  '<div><label>Note</label><input class="inp" id="n-note"></div></div>'+
-  '<button class="btn g" id="n-add" style="margin-top:12px">Account Banayein</button></div>'+
-  '<div class="card"><h2>Clinics, Medical Stores & Distributors ('+CL.length+')</h2>'+
-  (CL.map(function(c){return '<div class="clinic '+(c.active?"":"off")+'"><div class="ch"><div><h3>'+esc(c.name)+' '+status(c)+' '+planBadge(c)+'</h3><div style="font-size:12px;font-weight:800;color:#1e3a8a">'+(c.clinic_type==="distributor"?"🚚 Distributor":c.clinic_type==="medicalstore"?"🏪 Medical Store":"🏥 Clinic")+'</div><div style="color:#64748b;font-size:12px">'+esc(c.address||"")+' '+esc(c.phone||"")+'</div></div>'+
-   '<div class="acts"><button class="btn sm" title="Owner access ke saath clinic kholo" data-open="'+esc(c.code)+'">Open Clinic</button><button class="btn n sm" data-link="'+esc(c.code)+'">🔗 Link</button><button class="btn a sm" data-edit="'+esc(c.code)+'">Edit</button><button class="btn sm '+(c.active?"r":"g")+'" data-tog="'+esc(c.code)+'">'+(c.active?"Band karo":"Activate")+'</button><button class="btn g sm" data-renew="'+esc(c.code)+'">🔄 Renew</button><button class="btn r sm" data-del="'+esc(c.code)+'">🗑 Delete</button></div></div>'+
-   '<div class="kv"><div><span>Clinic ID</span><b>'+esc(c.code)+'</b></div><div><span>Admin Username</span><b>'+esc(c.admin_user)+'</b></div><div><span>Admin Password</span><b>•••••••• (hidden)</b></div><div><span>Patients / Visits</span><b>'+c.patients+' / '+c.visits+'</b></div><div><span>Plan / Expiry</span><b>'+esc(pname(c.plan||"pro"))+" · "+esc(c.plan==="lifetime"?"Lifetime ♾":(c.expiry||"Unlimited"))+'</b></div><div><span>Created</span><b>'+esc(c.created)+'</b></div></div>'+
-   (c.note?'<div style="font-size:12px;color:#64748b">Note: '+esc(c.note)+'</div>':'')+'</div>'}).join("")||'<p>No clinics yet.</p>')+
-  '</div><p class="foot">Software developed by ZainMed<br>03702906075 / 03192061690<br>zainaliofficial343@gmail.com</p></div>';
+  var h=(OFFLINE?'<div style="margin:10px 16px 0;padding:10px 14px;border-radius:14px;background:rgba(255,247,222,.92);border:1px solid #fbbf24;color:#92400e;font-weight:700;font-size:13px">📴 Offline mode — showing the old saved list. Internet is needed to change anything.</div>':'')+
+  '<div class="top"><div class="zm-logo"></div><h1>Owner Panel — '+esc(U)+'</h1><button class="btn n sm" id="rf">⟳ Refresh</button><button class="btn r sm" id="lo">Logout</button></div>'+
+  '<div class="shell"><nav class="nav" id="nav">'+NAV.map(function(n){return '<button data-v="'+n[0]+'">'+n[1]+' '+n[2]+(n[0]==="pay"?'<span id="pr-n"></span>':'')+'</button>'}).join("")+'</nav><div id="view"></div></div>'+
+  '<p class="foot">Software developed by <a href="/zain" target="_blank" rel="noopener" style="color:#fff;font-weight:700">ZainMed</a><br>03702906075 / 03192061690<br>zainaliofficial343@gmail.com</p>';
   $("#app").innerHTML=h;
   $("#rf").onclick=reload;$("#lo").onclick=function(){sessionStorage.removeItem("mo");U=K="";showLogin()};
-  $("#n-add").onclick=async function(){
+  document.querySelectorAll("#nav [data-v]").forEach(function(b){b.onclick=function(){show(b.dataset.v)}});
+  prBadge();show(VIEW);
+}
+function show(v){VIEW=v;document.querySelectorAll("#nav [data-v]").forEach(function(b){b.classList.toggle("on",b.dataset.v===v)});
+  var el=$("#view");el.innerHTML='<div class="card">Loading…</div>';
+  try{({dash:vDash,acc:vAcc,pay:vPay,plans:vPlans,msg:vMsg,set:vSet,log:vLog})[v](el)}catch(e){el.innerHTML='<div class="card">'+esc(e.message)+'</div>'}}
+function prBadge(){var n=$("#pr-n");if(n)n.innerHTML=PR.length?'<span class="bd">'+PR.length+'</span>':""}
+
+/* ---------- 1. Dashboard ---------- */
+async function vDash(el){
+  if(OFFLINE){el.innerHTML=head("📊 Dashboard","Aaj ka hal")+offMsg();return}
+  var d;try{d=await api("GET","/api/master/dashboard")}catch(e){el.innerHTML='<div class="card">'+esc(e.message)+'</div>';return}
+  var rev=d.revenue.slice(0,6).reverse(),mx=Math.max.apply(null,rev.map(function(r){return r.amount}).concat([1]));
+  var MN=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  var tile=function(cls,n,l,go,sub){return '<div class="stat '+cls+'" data-go="'+go+'"><b>'+n+'</b>'+l+(sub?'<small>'+sub+'</small>':'')+'</div>'};
+  el.innerHTML=head("📊 Dashboard","Aaj ka hal, ek nazar mein")+
+  '<div class="stats">'+tile("",d.total,"Total accounts","acc:")+tile("good",d.active,"Active","acc:running")+tile("warn",d.expiring.length,"7 din mein expire","acc:expiring")+tile("bad",d.expired,"Expired (read-only)","acc:expired")+tile("",d.suspended,"Suspended","acc:suspended")+tile("good",rs(d.thisMonth),"Is mahine ki kamai","pay:")+tile(d.pending?"warn":"",d.pending,"Pending payments","pay:")+'</div>'+
+  '<div class="card"><h2>⏳ Jin ka plan jaldi khatam ho raha hai</h2>'+(d.expiring.length?d.expiring.map(function(c){var cc=CL.find(function(x){return x.code===c.code})||c;return '<div class="row"><div><b>'+esc(c.name)+'</b> <span class="badge b-plan">'+esc(pname(c.plan))+'</span><div style="font-size:12px;color:#64748b">'+(c.daysLeft<=0?"Aaj khatam":c.daysLeft+" din baqi")+' · '+esc(c.expiry||"")+'</div></div><div class="acts"><button class="btn g sm" data-rn="'+esc(c.code)+'">🔄 Renew</button>'+waBtn(Object.assign({},cc,c))+'</div></div>'}).join(""):'<p style="color:#64748b">Koi nahi ✔ Sab theek hai.</p>')+'</div>'+
+  '<div class="card"><h2>💰 Kamai (aakhri 6 mahine)</h2>'+(rev.length?'<div class="bars">'+rev.map(function(r){return '<div class="c"><b>'+(r.amount>=1000?Math.round(r.amount/100)/10+"k":r.amount)+'</b><i style="height:'+Math.max(3,Math.round(r.amount/mx*100))+'%"></i>'+MN[+r.ym.slice(5)-1]+'</div>'}).join("")+'</div>':'<p style="color:#64748b">Abhi koi approved payment nahi.</p>')+'<p style="font-size:12px;color:#94a3b8;margin-top:8px">Sirf wo payments jo approve hui hain (clinic ne software se bheji).</p></div>'+
+  '<div class="card"><h2>Accounts ki taqseem</h2><div style="display:flex;gap:18px;flex-wrap:wrap;font-size:14px"><span>🏥 Clinics: <b>'+(d.byType.clinic||0)+'</b></span><span>🏪 Medical Stores: <b>'+(d.byType.medicalstore||0)+'</b></span><span>🚚 Distributors: <b>'+(d.byType.distributor||0)+'</b></span>'+Object.keys(d.byPlan).map(function(k){return '<span>'+esc(pname(k))+': <b>'+d.byPlan[k]+'</b></span>'}).join("")+'</div></div>';
+  el.querySelectorAll("[data-go]").forEach(function(t){t.onclick=function(){var p=t.dataset.go.split(":");if(p[0]==="acc"){FS=p[1]||"";FQ="";FT="";FP=""}show(p[0])}});
+  el.querySelectorAll("[data-rn]").forEach(function(b){b.onclick=function(){renew(CL.find(function(x){return x.code===b.dataset.rn}))}});
+}
+
+/* ---------- 2. Accounts ---------- */
+function accCard(c){var ty=c.clinic_type==="distributor"?"🚚 Distributor":c.clinic_type==="medicalstore"?"🏪 Medical Store":"🏥 Clinic";
+  return '<div class="clinic '+(c.active?"":"off")+'"><div class="ch"><div><h3>'+esc(c.name)+' '+status(c)+' '+planBadge(c)+'</h3><div style="font-size:12px;font-weight:800;color:#1e3a8a">'+ty+'</div><div style="color:#64748b;font-size:12px">'+esc(c.address||"")+' '+esc(c.phone||"")+'</div></div>'+
+  '<div class="acts"><button class="btn sm" data-a="open" data-c="'+esc(c.code)+'">Open Clinic</button><button class="btn n sm" data-a="link" data-c="'+esc(c.code)+'">🔗 Link</button><button class="btn a sm" data-a="edit" data-c="'+esc(c.code)+'">Edit</button><button class="btn sm '+(c.active?"r":"g")+'" data-a="tog" data-c="'+esc(c.code)+'">'+(c.active?"Suspend":"Activate")+'</button><button class="btn g sm" data-a="renew" data-c="'+esc(c.code)+'">🔄 Renew</button>'+waBtn(c)+'<button class="btn r sm" data-a="del" data-c="'+esc(c.code)+'">🗑</button></div></div>'+
+  '<div class="kv"><div><span>Clinic ID</span><b>'+esc(c.code)+'</b></div><div><span>Admin Username</span><b>'+esc(c.admin_user)+'</b></div><div><span>Patients / Visits</span><b>'+c.patients+' / '+c.visits+'</b></div><div><span>Plan / Expiry</span><b>'+esc(pname(c.plan||"pro"))+" · "+esc(c.plan==="lifetime"?"Lifetime ♾":(c.expiry||"Unlimited"))+'</b></div><div><span>Created</span><b>'+esc(c.created)+'</b></div></div>'+(c.note?'<div style="font-size:12px;color:#64748b">Note: '+esc(c.note)+'</div>':'')+'</div>'}
+function accList(){var q=FQ.trim().toLowerCase();
+  return CL.filter(function(c){var st=stOf(c);
+    if(q&&(c.name+" "+c.code+" "+(c.phone||"")+" "+(c.admin_user||"")).toLowerCase().indexOf(q)<0)return false;
+    if(FT&&(c.clinic_type||"clinic")!==FT)return false;if(FP&&(c.plan||"pro")!==FP)return false;
+    if(FS==="running")return st!=="suspended"&&st!=="expired";if(FS)return st===FS;return true})}
+function vAcc(el){
+  el.innerHTML=head("🏥 Accounts","Clinic, Medical Store aur Distributor")+
+  '<details class="card"><summary>➕ Naya account banayein</summary><div class="grid" style="margin-top:12px">'+
+  '<div><label>Account Type</label><select class="inp" id="n-type"><option value="clinic">Clinic</option><option value="medicalstore">Medical Store</option><option value="distributor">Distributor</option></select></div>'+
+  '<div><label>Clinic ID (English)</label><input class="inp" id="n-code"></div><div><label>Name</label><input class="inp" id="n-name"></div><div><label>Address</label><input class="inp" id="n-addr"></div><div><label>Phone</label><input class="inp" id="n-phone"></div>'+
+  '<div><label>Admin Username</label><input class="inp" id="n-au"></div><div><label>Admin Password</label><input class="inp" id="n-ap" type="password" autocomplete="new-password"></div>'+
+  '<div><label>Plan</label><select class="inp" id="n-plan">'+planOpts("trial")+'</select></div><div><label>License Expiry (khali = plan ke hisab se)</label><input class="inp" type="date" id="n-exp"></div><div><label>Note</label><input class="inp" id="n-note"></div></div>'+
+  '<button class="btn g" id="n-add" style="margin-top:12px">Account Banayein</button></details>'+
+  '<div class="card"><div class="fl"><input class="inp" id="f-q" placeholder="🔍 Naam, ID ya phone se dhoondein" value="'+esc(FQ)+'">'+
+  '<select class="inp" id="f-t"><option value="">Sab types</option><option value="clinic">Clinic</option><option value="medicalstore">Medical Store</option><option value="distributor">Distributor</option></select>'+
+  '<select class="inp" id="f-s"><option value="">Sab status</option><option value="running">Chal rahe</option><option value="expiring">7 din mein expire</option><option value="expired">Expired</option><option value="suspended">Suspended</option><option value="trial">Trial</option></select>'+
+  '<select class="inp" id="f-p"><option value="">Sab plans</option>'+PLO.map(function(k){return '<option value="'+k+'">'+esc(pname(k))+'</option>'}).join("")+'</select></div>'+
+  '<h2 id="f-h"></h2><div id="f-list"></div></div>';
+  $("#f-t",el).value=FT;$("#f-s",el).value=FS;$("#f-p",el).value=FP;
+  var paint=function(){var L=accList();$("#f-h",el).textContent="Accounts ("+L.length+" / "+CL.length+")";$("#f-list",el).innerHTML=L.map(accCard).join("")||'<p style="color:#64748b">Koi account nahi mila.</p>'};
+  paint();
+  $("#f-q",el).oninput=function(){FQ=this.value;paint()};$("#f-t",el).onchange=function(){FT=this.value;paint()};$("#f-s",el).onchange=function(){FS=this.value;paint()};$("#f-p",el).onchange=function(){FP=this.value;paint()};
+  $("#n-add",el).onclick=async function(){
     try{await api("POST","/api/master/clinics",{type:$("#n-type").value,code:$("#n-code").value,name:$("#n-name").value,address:$("#n-addr").value,phone:$("#n-phone").value,adminUser:$("#n-au").value,adminPass:$("#n-ap").value,plan:$("#n-plan").value,expiry:$("#n-exp").value||null,note:$("#n-note").value});toast("Account ban gaya ✔");reload()}
     catch(e){toast(e.message)}};
-  document.querySelectorAll("[data-open]").forEach(function(b){b.onclick=function(){try{localStorage.setItem("mcms_owner_handoff",JSON.stringify({u:U,k:K,code:b.dataset.open,t:Date.now()}))}catch(e){}window.open("/","_blank")}});
-  document.querySelectorAll("[data-link]").forEach(function(b){b.onclick=function(){var l=location.origin+"/?c="+b.dataset.link;
-    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(l).then(function(){toast("Link copied: "+l)},function(){prompt("Copy the clinic link:",l)})}else prompt("Copy the clinic link:",l)}});
-  document.querySelectorAll("[data-tog]").forEach(function(b){b.onclick=async function(){var c=CL.find(function(x){return x.code===b.dataset.tog});
-    if(c.active&&!confirm(c.name+" — deactivate it? Its users will not be able to log in."))return;
-    try{await api("PUT","/api/master/clinics/"+c.code,{active:!c.active});toast("Updated");reload()}catch(e){toast(e.message)}}});
-  document.querySelectorAll("[data-del]").forEach(function(b){b.onclick=function(){delClinic(CL.find(function(x){return x.code===b.dataset.del}))}});
-  document.querySelectorAll("[data-edit]").forEach(function(b){b.onclick=function(){edit(CL.find(function(x){return x.code===b.dataset.edit}))}});
-  document.querySelectorAll("[data-renew]").forEach(function(b){b.onclick=function(){renew(CL.find(function(x){return x.code===b.dataset.renew}))}});
-  $("#pp").onclick=pricesModal;$("#pr").onclick=payModal;prBadge();
+  $("#f-list",el).onclick=async function(e){var b=e.target.closest("button[data-a]");if(!b)return;var c=CL.find(function(x){return x.code===b.dataset.c}),a=b.dataset.a;if(!c)return;
+    if(a==="open"){try{localStorage.setItem("mcms_owner_handoff",JSON.stringify({u:U,k:K,code:c.code,t:Date.now()}))}catch(x){}window.open("/","_blank")}
+    else if(a==="link"){var l=location.origin+"/?c="+c.code;if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(l).then(function(){toast("Link copied: "+l)},function(){prompt("Copy the clinic link:",l)})}else prompt("Copy the clinic link:",l)}
+    else if(a==="edit")edit(c);else if(a==="renew")renew(c);else if(a==="del")delClinic(c);
+    else if(a==="tog"){if(c.active&&!confirm(c.name+" — suspend karna hai? Is ke users login nahi kar sakenge (data mehfooz rahega). Baad mein Activate kar sakte hain."))return;
+      try{await api("PUT","/api/master/clinics/"+c.code,{active:!c.active});toast("Updated");reload()}catch(x){toast(x.message)}}};
+}
+
+/* ---------- 3. Payments ---------- */
+function prRows(){return PR.length?PR.map(function(r){var per=r.period==="lifetime"?"Lifetime":r.period==="year"?"1 Saal":"1 Month";
+  return '<div class="clinic"><b>'+esc(r.clinic_name||r.clinic)+'</b> <span class="badge b-plan">'+esc(pname(r.plan))+' · '+per+'</span><div style="font-size:13px;margin:6px 0">Rs <b>'+r.amount+'</b> · Trx ID: <b>'+esc(r.trx)+'</b>'+(r.sender?' · Sender: '+esc(r.sender):'')+'<br><span style="color:#64748b">'+esc(String(r.created).replace("T"," ").slice(0,16))+'</span></div>'+
+  (r.shot?'<a href="'+r.shot+'" target="_blank"><img src="'+r.shot+'" style="max-width:100%;max-height:220px;border-radius:8px;border:1px solid #cbd5e1;margin-bottom:8px"></a>':'<div style="font-size:12px;color:#92400e;margin-bottom:8px">No screenshot attached</div>')+
+  '<div class="acts"><button class="btn g sm" data-ok="'+esc(r.id)+'">✔ Approve (money received)</button><button class="btn r sm" data-no="'+esc(r.id)+'">✘ Reject</button></div></div>'}).join(""):'<p style="color:#64748b">Koi nayi payment request nahi ✔</p>'}
+async function vPay(el){
+  if(OFFLINE){el.innerHTML=head("💳 Payments","Requests aur history")+offMsg();return}
+  try{PR=await api("GET","/api/master/payreqs")}catch(e){}prBadge();
+  try{HIST=await api("GET","/api/master/payments")}catch(e){HIST=[]}
+  var tot=HIST.filter(function(h){return h.status==="approved"}).reduce(function(t,h){return t+Number(h.amount)},0);
+  el.innerHTML=head("💳 Payments","Pehle apne Easypaisa / JazzCash / bank mein paise check karein, phir Approve dabayein")+
+  '<div class="card"><h2>Nayi requests ('+PR.length+')</h2><div id="pr-list">'+prRows()+'</div></div>'+
+  '<div class="card"><h2>History <span style="font-size:12px;color:#64748b;font-weight:600">· Approved kul: '+rs(tot)+'</span></h2><div class="fl"><select class="inp" id="h-s"><option value="">Sab</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select><input class="inp" id="h-q" placeholder="🔍 Clinic ya Trx ID"></div><div class="tbw"><table class="tb"><thead><tr><th>Tareekh</th><th>Account</th><th>Plan</th><th>Rs</th><th>Trx</th><th>Status</th></tr></thead><tbody id="h-body"></tbody></table></div></div>';
+  var paint=function(){var st=$("#h-s",el).value,q=$("#h-q",el).value.trim().toLowerCase();
+    $("#h-body",el).innerHTML=HIST.filter(function(h){return(!st||h.status===st)&&(!q||((h.clinic_name||"")+" "+h.clinic+" "+h.trx).toLowerCase().indexOf(q)>=0)}).map(function(h){
+      return '<tr><td>'+esc((h.decided||h.created||"").slice(0,16))+'</td><td>'+esc(h.clinic_name||h.clinic)+'</td><td>'+esc(pname(h.plan))+' · '+esc(h.period)+'</td><td><b>'+h.amount+'</b></td><td>'+esc(h.trx)+'</td><td><span class="badge '+(h.status==="approved"?"b-on":"b-off")+'">'+esc(h.status)+'</span>'+(h.note?'<div style="font-size:11px;color:#64748b">'+esc(h.note)+'</div>':'')+'</td></tr>'}).join("")||'<tr><td colspan="6" style="color:#64748b">Kuch nahi</td></tr>'};
+  paint();$("#h-s",el).onchange=paint;$("#h-q",el).oninput=paint;
+  el.querySelector("#pr-list").onclick=async function(e){var b=e.target.closest("[data-ok],[data-no]");if(!b)return;var ok=!!b.dataset.ok,id=b.dataset.ok||b.dataset.no;
+    if(ok&&!confirm("Has the money arrived in your account? The plan will be renewed on Approve."))return;
+    var note=ok?"":(prompt("Reject ki wajah (optional):")||"");
+    try{await api("POST","/api/master/payreqs/"+id+"/"+(ok?"approve":"reject"),{note:note});toast(ok?"Approved, plan renewed ✔":"Rejected");await reload()}catch(x){toast(x.message)}};
+}
+
+/* ---------- 4. Plans ---------- */
+function vPlans(el){var P=plans(),lim=function(v){return v==null?"∞":v};
+  el.innerHTML=head("💰 Plans & Prices","Qeemat, limits aur payment ki details")+
+  '<div class="card"><div class="tbw"><table class="tb"><thead><tr><th>Plan</th><th>Qeemat</th><th>Din</th><th>Users</th><th>Naye mareez/mahina</th><th>AI</th><th>Store</th><th>Distributor</th></tr></thead><tbody>'+
+  PLO.map(function(k){var p=P[k];return '<tr><td><b>'+esc(p.name)+'</b></td><td>'+(p.price?rs(p.price)+(k==="lifetime"?" (one-time)":"/mahina"):"Muft")+'</td><td>'+(k==="lifetime"?"♾":p.days)+'</td><td>'+lim(p.users)+'</td><td>'+lim(p.patients)+'</td><td>'+lim(p.ai)+'</td><td>'+(p.store?"✔":"—")+'</td><td>'+(p.distributor?"✔":"—")+'</td></tr>'}).join("")+'</tbody></table></div>'+
+  '<div class="acts" style="margin-top:14px"><button class="btn a" id="pl-edit">✏️ Prices aur payment details badlein</button></div><p style="font-size:12px;color:#64748b;margin-top:8px">Payment details (Easypaisa / JazzCash / Bank) bhi isi se badalti hain, jo clinic ko Plan page par dikhti hain.</p></div>';
+  $("#pl-edit",el).onclick=pricesModal;
+}
+
+/* ---------- 5. Messages ---------- */
+async function vMsg(el){
+  if(OFFLINE){el.innerHTML=head("📢 Messages","Clinics ko update bhejein")+offMsg();return}
+  var L=[];try{L=await api("GET","/api/master/notices")}catch(e){el.innerHTML='<div class="card">'+esc(e.message)+'</div>';return}
+  var LV={info:"ℹ️ Info",update:"🆕 Update",warning:"⚠️ Zaroori"};
+  var tgt=function(t){return t==="all"?"Sab":t.indexOf("type:")===0?({clinic:"Sirf Clinics",medicalstore:"Sirf Medical Stores",distributor:"Sirf Distributors"})[t.slice(5)]:"Chune hue ("+t.slice(6).split(",").length+")"};
+  el.innerHTML=head("📢 Messages","Yahan likhein — clinic ke Admin ko software ki 🔔 bell mein dikhega")+
+  '<div class="card"><h2>✍️ Naya message</h2><div class="grid"><div><label>Qism</label><select class="inp" id="m-lv"><option value="update">🆕 Software update</option><option value="info">ℹ️ Aam khabar</option><option value="warning">⚠️ Zaroori ittila</option></select></div>'+
+  '<div><label>Kis ko bhejna hai</label><select class="inp" id="m-to"><option value="all">Sab accounts</option><option value="type:clinic">Sirf Clinics</option><option value="type:medicalstore">Sirf Medical Stores</option><option value="type:distributor">Sirf Distributors</option><option value="codes">Chune hue accounts…</option></select></div>'+
+  '<div><label>Kab tak dikhana hai (optional)</label><input class="inp" type="date" id="m-ex"></div></div>'+
+  '<div id="m-pick" class="chk" style="display:none">'+CL.map(function(c){return '<label><input type="checkbox" value="'+esc(c.code)+'"> '+esc(c.name)+'</label>'}).join("")+'</div>'+
+  '<label style="margin-top:10px">Title</label><input class="inp" id="m-t" maxlength="120" placeholder="Misal: Naya update aa gaya — Lab report printing behtar">'+
+  '<label style="margin-top:10px">Message</label><textarea class="inp" id="m-b" rows="5" maxlength="3000" placeholder="Is update mein kya naya hai, aur admin ko kya karna hai (page refresh wagaira)…"></textarea>'+
+  '<button class="btn g" id="m-send" style="margin-top:12px">📤 Bhejein</button></div>'+
+  '<div class="card"><h2>Bheje hue messages ('+L.length+')</h2>'+(L.map(function(n){var pc=n.total?Math.round(n.seen/n.total*100):0;
+    return '<div class="clinic '+(n.active?"":"off")+'"><div class="ch"><div><span class="lv lv-'+esc(n.level)+'">'+esc(LV[n.level]||n.level)+'</span> <b>'+esc(n.title)+'</b><div style="font-size:12px;color:#64748b">'+esc(n.created)+' · '+esc(tgt(n.target))+(n.expires?' · '+esc(n.expires)+' tak':'')+(n.active?'':' · <b>Chhupa hua</b>')+'</div></div>'+
+    '<div class="acts"><button class="btn n sm" data-nt="tog" data-id="'+esc(n.id)+'" data-on="'+(n.active?1:0)+'">'+(n.active?"👁 Chhupayein":"👁 Dobara dikhayein")+'</button><button class="btn r sm" data-nt="del" data-id="'+esc(n.id)+'">🗑</button></div></div>'+
+    '<div style="font-size:13px;margin:8px 0;white-space:pre-wrap">'+esc(n.body)+'</div><div style="font-size:12px;font-weight:700">Dekha: '+n.seen+' / '+n.total+'</div><div class="prog"><i style="width:'+pc+'%"></i></div>'+
+    (n.notSeen&&n.notSeen.length?'<div style="font-size:12px;color:#64748b;margin-top:6px">Abhi nahi dekha: '+n.notSeen.map(esc).join(", ")+'</div>':'')+'</div>'}).join("")||'<p style="color:#64748b">Abhi koi message nahi bheja.</p>')+'</div>';
+  $("#m-to",el).onchange=function(){$("#m-pick",el).style.display=this.value==="codes"?"flex":"none"};
+  $("#m-send",el).onclick=async function(){
+    var to=$("#m-to",el).value;if(to==="codes"){var cs=[].slice.call(el.querySelectorAll("#m-pick input:checked")).map(function(x){return x.value});if(!cs.length){toast("Kam az kam ek account chunein");return}to="codes:"+cs.join(",")}
+    if(!confirm("Yeh message "+(to==="all"?"sab accounts":"chune hue accounts")+" ko bhej dein?"))return;
+    try{await api("POST","/api/master/notices",{title:$("#m-t",el).value,body:$("#m-b",el).value,level:$("#m-lv",el).value,target:to,expires:$("#m-ex",el).value||null});toast("Message bhej diya ✔");show("msg")}catch(e){toast(e.message)}};
+  el.onclick=async function(e){var b=e.target.closest("[data-nt]");if(!b)return;
+    try{if(b.dataset.nt==="del"){if(!confirm("Yeh message hamesha ke liye delete karein?"))return;await api("DELETE","/api/master/notices/"+b.dataset.id)}
+      else await api("PUT","/api/master/notices/"+b.dataset.id,{active:b.dataset.on!=="1"});show("msg")}catch(x){toast(x.message)}};
+}
+
+/* ---------- 6. Settings ---------- */
+function vSet(el){
+  el.innerHTML=head("⚙️ Settings","Owner ki apni settings")+
+  '<div class="card"><h2>💬 WhatsApp reminder ka message</h2><p style="font-size:13px;color:#64748b;margin-bottom:8px">Jab plan khatam hone wala ho to WhatsApp button yeh message bhejta hai. Yeh lafz khud badal jate hain: <b>{name} {plan} {days} {expiry}</b></p><textarea class="inp" id="s-wa" rows="4">'+esc((PREFS&&PREFS.waTemplate)||DEFTPL)+'</textarea><div class="acts" style="margin-top:10px"><button class="btn g" id="s-wa-save">Save</button><button class="btn n" id="s-wa-def">Default message</button></div></div>'+
+  '<div class="card"><h2>💳 Payment ki details</h2><p style="font-size:13px;color:#64748b;margin-bottom:8px">Easypaisa / JazzCash / Bank account jo clinics ko Plan page par dikhta hai.</p><button class="btn a" id="s-pay">✏️ Badlein</button></div>'+
+  '<div class="card"><h2>💾 Backup</h2><p style="font-size:13px;color:#64748b;margin-bottom:8px">Saare accounts, plans, payments aur messages ki file download hoti hai. Mareezon ka data is mein nahi hota — uske liye server par <b>mysqldump</b> chalayein. File mein password hashes hote hain, ise mehfooz rakhein.</p><button class="btn" id="s-bk">⬇️ Accounts backup download karein</button></div>'+
+  '<div class="card"><h2>🔑 Owner ka naam aur password</h2><p style="font-size:13px;color:#475569;line-height:1.7">Yeh server ki <b>config.json</b> mein hota hai (<code>masterUser</code>, <code>masterKey</code>). Badalne ke liye server par <code>npm run security:secrets</code> chalayein ya config.json mein khud badal kar server restart karein. Password kam az kam 8 haroof ka rakhein.</p></div>';
+  $("#s-wa-def",el).onclick=function(){$("#s-wa",el).value=DEFTPL};
+  $("#s-wa-save",el).onclick=async function(){try{PREFS=await api("PUT","/api/master/prefs",{waTemplate:$("#s-wa",el).value});toast("Save ho gaya ✔")}catch(e){toast(e.message)}};
+  $("#s-pay",el).onclick=pricesModal;
+  $("#s-bk",el).onclick=async function(){if(OFFLINE){toast("Internet chahiye");return}try{var d=await api("GET","/api/master/backup");var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,1)],{type:"application/json"}));a.download="zainmed-accounts-backup-"+new Date().toISOString().slice(0,10)+".json";document.body.appendChild(a);a.click();a.remove();toast("Backup download ho gaya ✔")}catch(e){toast(e.message)}};
+}
+
+/* ---------- 7. Activity log ---------- */
+async function vLog(el){
+  if(OFFLINE){el.innerHTML=head("🧾 Activity Log","Kis ne kab kya kiya")+offMsg();return}
+  var act=el.dataset.act||"",L=[];try{L=await api("GET","/api/master/log"+(act?"?action="+act:""))}catch(e){el.innerHTML='<div class="card">'+esc(e.message)+'</div>';return}
+  var IC={create:"➕ Banaya",edit:"✏️ Edit",suspend:"⏸ Suspend",activate:"▶️ Activate",renew:"🔄 Renew",delete:"🗑 Delete",approve:"✅ Approve",reject:"❌ Reject",plans:"💰 Plans",message:"📢 Message",backup:"💾 Backup",prefs:"⚙️ Settings"};
+  el.innerHTML=head("🧾 Activity Log","Owner panel mein kya kya hua (aakhri 300)")+'<div class="card"><div class="fl"><select class="inp" id="l-a"><option value="">Sab kaam</option>'+Object.keys(IC).map(function(k){return '<option value="'+k+'">'+IC[k]+'</option>'}).join("")+'</select></div><div class="tbw"><table class="tb"><thead><tr><th>Waqt</th><th>Kaam</th><th>Account</th><th>Tafseel</th></tr></thead><tbody>'+
+  (L.map(function(r){return '<tr><td style="white-space:nowrap">'+esc(r.ts)+'</td><td>'+esc(IC[r.action]||r.action)+'</td><td>'+esc(r.target)+'</td><td>'+esc(r.detail)+'</td></tr>'}).join("")||'<tr><td colspan="4" style="color:#64748b">Abhi kuch nahi</td></tr>')+'</tbody></table></div></div>';
+  $("#l-a",el).value=act;$("#l-a",el).onchange=function(){el.dataset.act=this.value;vLog(el)};
 }
 function renew(c){
   if(!c)return;var P=plans();
@@ -154,22 +298,6 @@ function renew(c){
   $("#r-m",m).onclick=function(){go("month")};$("#r-y",m).onclick=function(){go("year")};
   $("#r-l",m).onclick=function(){if(confirm(c.name+" ko Lifetime (forever unlimited) de dein?"))go("lifetime")};
   $("#r-c",m).onclick=function(){m.remove()};
-}
-function payModal(){
-  var m=document.createElement("div");m.className="modal";
-  function rows(){return PR.length?PR.map(function(r){var per=r.period==="lifetime"?"Lifetime":r.period==="year"?"1 Saal":"1 Month";
-    return '<div class="clinic" style="margin-bottom:10px"><b>'+esc(r.clinic_name||r.clinic)+'</b> <span class="badge b-plan">'+esc(pname(r.plan))+' · '+per+'</span>'+
-    '<div style="font-size:13px;margin:6px 0">Rs <b>'+r.amount+'</b> · Trx ID: <b>'+esc(r.trx)+'</b>'+(r.sender?' · Sender: '+esc(r.sender):'')+'<br><span style="color:#64748b">'+esc(String(r.created).replace("T"," ").slice(0,16))+'</span></div>'+
-    (r.shot?'<a href="'+r.shot+'" target="_blank"><img src="'+r.shot+'" style="max-width:100%;max-height:220px;border-radius:8px;border:1px solid #cbd5e1;margin-bottom:8px"></a>':'<div style="font-size:12px;color:#92400e;margin-bottom:8px">No screenshot attached</div>')+
-    '<div class="acts"><button class="btn g sm" data-ok="'+esc(r.id)+'">✔ Approve (money received)</button><button class="btn r sm" data-no="'+esc(r.id)+'">✘ Reject</button></div></div>'}).join(""):'<p style="color:#64748b">No new payment requests.</p>'}
-  m.innerHTML='<div class="mbox" style="max-height:90vh;overflow:auto"><h2 style="margin-bottom:6px;color:#166534">💳 Payment Requests</h2><p style="font-size:13px;color:#475569;margin-bottom:10px">First check the money in your Easypaisa / JazzCash / bank, then press Approve. The plan is renewed automatically on Approve.</p><div id="pr-list">'+rows()+'</div><div class="acts"><button class="btn n" id="pr-c">Close</button></div></div>';
-  document.body.appendChild(m);
-  $("#pr-c",m).onclick=function(){m.remove()};
-  function wire(){m.querySelectorAll("[data-ok],[data-no]").forEach(function(b){b.onclick=async function(){var ok=!!b.dataset.ok,id=b.dataset.ok||b.dataset.no;
-    if(ok&&!confirm("Has the money arrived in your account? The plan will be renewed on Approve."))return;
-    var note=ok?"":(prompt("Reject ki wajah (optional):")||"");
-    try{await api("POST","/api/master/payreqs/"+id+"/"+(ok?"approve":"reject"),{note:note});PR=PR.filter(function(x){return x.id!==id});$("#pr-list",m).innerHTML=rows();wire();prBadge();toast(ok?"Approved, plan renewed ✔":"Rejected");reload()}catch(e){toast(e.message)}}})}
-  wire();
 }
 function pricesModal(){
   var P=plans(),m=document.createElement("div");m.className="modal";

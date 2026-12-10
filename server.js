@@ -148,6 +148,9 @@ async function initDB() {
   await pool.query("CREATE TABLE IF NOT EXISTS platform_config (k VARCHAR(40) NOT NULL PRIMARY KEY, v MEDIUMTEXT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
   await pool.query("CREATE TABLE IF NOT EXISTS pay_requests (id VARCHAR(40) NOT NULL PRIMARY KEY, clinic VARCHAR(40) NOT NULL, plan VARCHAR(20) NOT NULL, period VARCHAR(10) NOT NULL, amount INT NOT NULL, trx VARCHAR(80) NOT NULL, sender VARCHAR(40) NOT NULL DEFAULT '', shot MEDIUMTEXT NULL, status VARCHAR(12) NOT NULL DEFAULT 'pending', note VARCHAR(200) NOT NULL DEFAULT '', created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, decided TIMESTAMP NULL, INDEX (clinic), INDEX (status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
   await pool.query("CREATE TABLE IF NOT EXISTS ai_usage (clinic VARCHAR(40) NOT NULL, ym CHAR(7) NOT NULL, n INT NOT NULL DEFAULT 0, PRIMARY KEY (clinic, ym)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+  await pool.query("CREATE TABLE IF NOT EXISTS owner_log (id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, actor VARCHAR(40) NOT NULL DEFAULT '', action VARCHAR(30) NOT NULL, target VARCHAR(60) NOT NULL DEFAULT '', detail VARCHAR(300) NOT NULL DEFAULT '', INDEX (action)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+  await pool.query("CREATE TABLE IF NOT EXISTS notices (id VARCHAR(40) NOT NULL PRIMARY KEY, title VARCHAR(120) NOT NULL, body TEXT NOT NULL, level VARCHAR(10) NOT NULL DEFAULT 'info', target VARCHAR(600) NOT NULL DEFAULT 'all', active TINYINT NOT NULL DEFAULT 1, expires DATE NULL, created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+  await pool.query("CREATE TABLE IF NOT EXISTS notice_reads (notice_id VARCHAR(40) NOT NULL, clinic VARCHAR(40) NOT NULL, ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (notice_id, clinic)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
   /* Naye server par koi default clinic (known password ke saath) nahi banti. Sirf config.json mein "seedDefaultClinic": true likhne par. */
   if (pick("SEED_DEFAULT_CLINIC", "seedDefaultClinic", false))
@@ -266,7 +269,7 @@ app.use((req, res, next) => {
 app.use((req, res, next) => { res.setHeader("Permissions-Policy", "camera=(self), microphone=()"); next(); });
 app.use(express.json({ limit: "25mb" }));
 /* SECURITY: sirf ye files browser ko milengi (config.json, server.js waghera kabhi nahi) */
-const PUBLIC_FILES = new Set(["index.html","booking.html","master.html","login-bg.jpg","manifest.json","sw.js","distributor.js","icon-192.png","icon-512.png"]);
+const PUBLIC_FILES = new Set(["index.html","booking.html","master.html","developer.html","robots.txt","sitemap.xml","login-bg.jpg","manifest.json","sw.js","distributor.js","icon-192.png","icon-512.png"]);
 /* HTML / JS / JSON files gzip ho kar jati hain (index.html ~600KB se ~120KB) */
 const gzCache = new Map();
 function sendPublic(name, req, res) {
@@ -284,6 +287,13 @@ function sendPublic(name, req, res) {
 app.get("/", (req, res) => sendPublic("index.html", req, res));
 /* Patients ka public appointment booking page: /book  ya  /book/<clinic-code>  (login ki zaroorat nahi) */
 app.get(["/book", "/book/:code"], (req, res) => sendPublic("booking.html", req, res));
+/* Developer ka public page (Google ko dikhne ke liye): /zain ya /developer.html, aur uske screenshots /shots/... */
+app.get(["/zain", "/developer"], (req, res) => sendPublic("developer.html", req, res));
+app.get("/shots/:f", (req, res, next) => {
+  if (!/^[A-Za-z0-9._-]+\.(jpg|jpeg|png|webp)$/.test(req.params.f)) return next();
+  res.set("Cache-Control", "public, max-age=86400");
+  res.sendFile(path.join(__dirname, "shots", req.params.f), err => { if (err && !res.headersSent) next(); });
+});
 app.get("/:f", (req, res, next) => PUBLIC_FILES.has(req.params.f) ? sendPublic(req.params.f, req, res) : next());
 
 /* ---------- PUBLIC routes (clinic ID ki zaroorat nahi) ---------- */
@@ -464,6 +474,7 @@ app.post("/api/master/clinics", masterAuth, async (req, res) => {
        String(b.adminUser).trim(), await SEC.hashPassword(String(b.adminPass).trim()), planKey === "lifetime" ? null : expiryN, String(b.note || "").trim(), clinicType, planKey]);
     clinicCache.delete(code);
     await syncAdmin(await getClinic(code).then(c => ({ code: c.code, admin_user: c.admin_user, admin_pass: c.admin_pass })));
+    await ownerLog("create", code, String(b.name).trim() + " (" + clinicType + ", " + planKey + ")");
     res.json({ ok: true, code });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
@@ -494,6 +505,7 @@ app.put("/api/master/clinics/:code", masterAuth, async (req, res) => {
         [name, address, phone, adminUser, adminPass, active, note, clinicType, planKey, code]);
     clinicCache.delete(code);
     await syncAdmin({ code, admin_user: adminUser, admin_pass: adminPass });
+    await ownerLog(active !== c.active ? (active ? "activate" : "suspend") : "edit", code, name + (b.plan ? " · plan " + planKey : ""));
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
@@ -507,6 +519,7 @@ app.put("/api/master/plans", masterAuth, async (req, res) => {
     const cfg = PLANS.normalizePlans(req.body);
     await pool.query("INSERT INTO platform_config (k,v) VALUES ('plans',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", [JSON.stringify(cfg)]);
     plansCache = null;
+    await ownerLog("plans", "-", "Plans / prices / payment details updated");
     res.json(cfg);
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
@@ -524,6 +537,7 @@ async function applyRenew(code, period, wantPlan) {
   }
   await pool.query("UPDATE clinics SET plan=?, expiry=?, active=1 WHERE code=?", [plan, expiry, code]);
   clinicCache.delete(code);
+  await ownerLog("renew", code, plan + " → " + (expiry || "lifetime") + " (" + period + ")");
   return { plan, expiry };
 }
 app.post("/api/master/clinics/:code/renew", masterAuth, async (req, res) => {
@@ -551,8 +565,133 @@ app.post("/api/master/payreqs/:id/:act", masterAuth, async (req, res) => {
     let out = {};
     if (act === "approve") out = await applyRenew(r[0].clinic, r[0].period, r[0].plan);
     await pool.query("UPDATE pay_requests SET status=?, note=?, decided=NOW() WHERE id=?", [act === "approve" ? "approved" : "rejected", String((req.body || {}).note || "").slice(0, 200), r[0].id]);
+    await ownerLog(act, r[0].clinic, "Payment Rs " + r[0].amount + " · Trx " + r[0].trx);
     res.json(Object.assign({ ok: true }, out));
   } catch (e) { res.status(e.status || 500).json({ error: errMsg(e) }); }
+});
+
+/* ===== v1.9 OWNER PANEL: dashboard, payments history, activity log, messages, prefs, backup ===== */
+async function ownerLog(action, target, detail) {
+  try { await pool.query("INSERT INTO owner_log (actor,action,target,detail) VALUES (?,?,?,?)", [String(MASTER_USER).slice(0, 40), String(action).slice(0, 30), String(target || "").slice(0, 60), String(detail || "").slice(0, 300)]); } catch (e) { /* log fail hone se kaam na ruke */ }
+}
+function noticeMatch(c, t) {
+  t = String(t || "all");
+  if (t === "all") return true;
+  if (t.indexOf("type:") === 0) return (c.clinic_type || "clinic") === t.slice(5);
+  if (t.indexOf("codes:") === 0) return t.slice(6).split(",").indexOf(c.code) >= 0;
+  return false;
+}
+app.get("/api/master/dashboard", masterAuth, async (req, res) => {
+  try {
+    const cfg = await getPlansCfg(), tdy = todayStr();
+    const [rows] = await pool.query("SELECT code,name,phone,clinic_type,plan,active,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry FROM clinics");
+    const out = { total: rows.length, active: 0, suspended: 0, expired: 0, trial: 0, expiring: [], byType: { clinic: 0, medicalstore: 0, distributor: 0 }, byPlan: {} };
+    rows.forEach(r => {
+      const st = PLANS.planStatus(r, cfg, tdy), ty = r.clinic_type || "clinic";
+      out.byType[ty] = (out.byType[ty] || 0) + 1; out.byPlan[r.plan || "pro"] = (out.byPlan[r.plan || "pro"] || 0) + 1;
+      if (!r.active) { out.suspended++; return; }
+      if (st.readOnly || st.expired) { out.expired++; return; }
+      out.active++;
+      if (r.plan === "trial") out.trial++;
+      if (!st.lifetime && st.daysLeft !== null && st.daysLeft <= 7) out.expiring.push({ code: r.code, name: r.name, phone: r.phone, plan: r.plan, expiry: r.expiry, daysLeft: st.daysLeft });
+    });
+    out.expiring.sort((a, b) => a.daysLeft - b.daysLeft);
+    const [rev] = await pool.query("SELECT DATE_FORMAT(COALESCE(decided,created),'%Y-%m') AS ym, SUM(amount) AS amount, COUNT(*) AS n FROM pay_requests WHERE status='approved' GROUP BY ym ORDER BY ym DESC LIMIT 12");
+    out.revenue = rev.map(r => ({ ym: r.ym, amount: Number(r.amount), n: Number(r.n) }));
+    const cur = tdy.slice(0, 7), thisM = out.revenue.find(r => r.ym === cur);
+    out.thisMonth = thisM ? thisM.amount : 0;
+    const [[pn]] = await pool.query("SELECT COUNT(*) AS n FROM pay_requests WHERE status='pending'");
+    out.pending = Number(pn.n);
+    res.json(out);
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.get("/api/master/payments", masterAuth, async (req, res) => {
+  try {
+    const [rows] = await pool.query("SELECT p.id,p.clinic,c.name AS clinic_name,p.plan,p.period,p.amount,p.trx,p.sender,p.status,p.note,DATE_FORMAT(p.created,'%Y-%m-%d %H:%i') AS created,DATE_FORMAT(p.decided,'%Y-%m-%d %H:%i') AS decided FROM pay_requests p LEFT JOIN clinics c ON c.code=p.clinic WHERE p.status<>'pending' ORDER BY p.created DESC LIMIT 300");
+    res.json(rows);
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.get("/api/master/log", masterAuth, async (req, res) => {
+  try {
+    const act = String(req.query.action || "").replace(/[^a-z_]/g, "");
+    const [rows] = await pool.query("SELECT id,DATE_FORMAT(ts,'%Y-%m-%d %H:%i') AS ts,actor,action,target,detail FROM owner_log" + (act ? " WHERE action=?" : "") + " ORDER BY id DESC LIMIT 300", act ? [act] : []);
+    res.json(rows);
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.get("/api/master/prefs", masterAuth, async (req, res) => {
+  try { const [r] = await pool.query("SELECT v FROM platform_config WHERE k='owner_prefs'"); let v = {}; try { v = JSON.parse(r[0].v) || {}; } catch (x) { /* khali */ } res.json(v); }
+  catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.put("/api/master/prefs", masterAuth, async (req, res) => {
+  try {
+    const v = { waTemplate: String((req.body || {}).waTemplate || "").slice(0, 600) };
+    await pool.query("INSERT INTO platform_config (k,v) VALUES ('owner_prefs',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", [JSON.stringify(v)]);
+    await ownerLog("prefs", "-", "WhatsApp reminder template updated");
+    res.json(v);
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.get("/api/master/backup", masterAuth, async (req, res) => {
+  try {
+    const [clinics] = await pool.query("SELECT * FROM clinics");
+    const [cfg] = await pool.query("SELECT k,v FROM platform_config");
+    const [pay] = await pool.query("SELECT id,clinic,plan,period,amount,trx,sender,status,note,created,decided FROM pay_requests");
+    const [nt] = await pool.query("SELECT * FROM notices");
+    await ownerLog("backup", "-", "Accounts backup downloaded");
+    res.set("Content-Disposition", 'attachment; filename="zainmed-accounts-backup-' + todayStr() + '.json"');
+    res.json({ exported: new Date().toISOString(), note: "Accounts + settings only (patient data is not included - use mysqldump for the full database). Contains password hashes: keep private.", clinics, platform_config: cfg, pay_requests: pay, notices: nt });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+/* ---- Messages: owner likhta hai, clinic ke admin ko software mein dikhta hai ---- */
+app.get("/api/master/notices", masterAuth, async (req, res) => {
+  try {
+    const [rows] = await pool.query("SELECT id,title,body,level,target,active,DATE_FORMAT(expires,'%Y-%m-%d') AS expires,DATE_FORMAT(created,'%Y-%m-%d %H:%i') AS created FROM notices ORDER BY created DESC LIMIT 100");
+    const [cl] = await pool.query("SELECT code,name,clinic_type FROM clinics");
+    const [rd] = await pool.query("SELECT notice_id,clinic FROM notice_reads");
+    rows.forEach(n => {
+      const rec = cl.filter(c => noticeMatch(c, n.target));
+      const seen = new Set(rd.filter(r => r.notice_id === n.id).map(r => r.clinic));
+      n.total = rec.length; n.seen = rec.filter(c => seen.has(c.code)).length;
+      n.notSeen = rec.filter(c => !seen.has(c.code)).map(c => c.name);
+    });
+    res.json(rows);
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.post("/api/master/notices", masterAuth, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const title = String(b.title || "").trim().slice(0, 120), body = String(b.body || "").trim().slice(0, 3000);
+    if (!title || !body) return res.status(400).json({ error: "Title aur message dono likhein" });
+    const level = ["info", "update", "warning"].includes(b.level) ? b.level : "info";
+    let target = String(b.target || "all");
+    if (target !== "all") {
+      if (/^type:(clinic|medicalstore|distributor)$/.test(target)) { /* theek */ }
+      else if (target.indexOf("codes:") === 0) {
+        const codes = target.slice(6).split(",").map(cleanCode).filter(Boolean);
+        if (!codes.length) return res.status(400).json({ error: "Kam az kam ek account chunein" });
+        target = "codes:" + codes.join(",");
+      } else return res.status(400).json({ error: "Bhejne ki jagah galat hai" });
+    }
+    const expires = /^\d{4}-\d{2}-\d{2}$/.test(String(b.expires || "")) ? b.expires : null;
+    const id = "nt_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    await pool.query("INSERT INTO notices (id,title,body,level,target,expires) VALUES (?,?,?,?,?,?)", [id, title, body, level, target, expires]);
+    await ownerLog("message", id, title + " → " + target);
+    res.json({ ok: true, id });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.put("/api/master/notices/:id", masterAuth, async (req, res) => {
+  try {
+    await pool.query("UPDATE notices SET active=? WHERE id=?", [(req.body || {}).active ? 1 : 0, String(req.params.id)]);
+    await ownerLog("message", req.params.id, (req.body || {}).active ? "Message shown again" : "Message hidden");
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.delete("/api/master/notices/:id", masterAuth, async (req, res) => {
+  try {
+    await pool.query("DELETE FROM notices WHERE id=?", [String(req.params.id)]);
+    await pool.query("DELETE FROM notice_reads WHERE notice_id=?", [String(req.params.id)]);
+    await ownerLog("message", req.params.id, "Message deleted");
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 
 /* Clinic / Medical Store ko hamesha ke liye delete karna (data samet). Confirm ke liye body mein clinic ka ID likhna zaroori hai */
@@ -567,6 +706,7 @@ app.delete("/api/master/clinics/:code", masterAuth, async (req, res) => {
     await pool.query("DELETE FROM counters WHERE ckey LIKE ?", [code + ":%"]);
     await pool.query("DELETE FROM clinics WHERE code=?", [code]);
     clinicCache.delete(code);
+    await ownerLog("delete", code, "Account and " + (r.affectedRows || 0) + " records deleted");
     res.json({ ok: true, deletedRecords: r.affectedRows || 0 });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
@@ -926,6 +1066,22 @@ app.get("/api/plan", async (req, res) => {
     const st = PLANS.planStatus(c, cfg, todayStr());
     const all = PLANS.PLAN_ORDER.map(k => Object.assign({ key: k }, cfg.plans[k]));
     res.json(Object.assign({}, st, { usage: await usageFor(req.clinic), plans: all, yearMonths: cfg.yearMonths, payInfo: cfg.payInfo || "", contact: DEV_CONTACT }));
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+/* Owner ke messages: sirf clinic ke Admin ko (software ke andar bell mein dikhte hain) */
+app.get("/api/notices", async (req, res) => {
+  try {
+    if (!(req.owner || (req.user && req.user.role === "admin"))) return res.json([]);
+    const c = await getClinic(req.clinic);
+    const [rows] = await pool.query("SELECT n.id,n.title,n.body,n.level,n.target,DATE_FORMAT(n.created,'%Y-%m-%d') AS created,(SELECT 1 FROM notice_reads r WHERE r.notice_id=n.id AND r.clinic=?) AS seen FROM notices n WHERE n.active=1 AND (n.expires IS NULL OR n.expires>=?) ORDER BY n.created DESC LIMIT 30", [req.clinic, todayStr()]);
+    res.json(rows.filter(n => noticeMatch(c, n.target)).map(n => ({ id: n.id, title: n.title, body: n.body, level: n.level, created: n.created, seen: !!n.seen })));
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.post("/api/notices/:id/seen", async (req, res) => {
+  try {
+    if (!req.owner && req.user && req.user.role === "admin")
+      await pool.query("INSERT IGNORE INTO notice_reads (notice_id,clinic) VALUES (?,?)", [String(req.params.id), req.clinic]);
+    res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 app.get("/api/payreq", async (req, res) => {
