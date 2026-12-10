@@ -298,6 +298,71 @@ app.get("/shots/:f", (req, res, next) => {
     res.sendFile(path.join(__dirname, req.params.f), err2 => { if (err2 && !res.headersSent) next(); });
   });
 });
+/* ---------- Developer page ka profile (naam, text, photos): sirf owner login se badalta hai, /zain par sab ko final nazar aata hai ---------- */
+app.get(["/zain-edit", "/developer-edit"], (req, res) => { res.setHeader("X-Robots-Tag", "noindex, nofollow"); sendPublic("developer-edit.html", req, res); });
+const DEV_SLOTS = ["avatar", "portrait", "hero"];
+async function devProfileGet() {
+  await ensureReady();   /* Vercel par DB pehli request par connect hoti hai; yeh routes /api middleware se pehle hain */
+  const [r] = await pool.query("SELECT v FROM platform_config WHERE k='dev_profile'");
+  let v = {}; try { v = JSON.parse(r[0].v) || {}; } catch (x) { /* khali */ }
+  return v;
+}
+app.get("/api/dev-profile", async (req, res) => {
+  try { res.json(await devProfileGet()); } catch (e) { res.json({}); }   /* DB na ho to page apni default likhai dikhata hai */
+});
+app.get("/dev-photo/:slot", async (req, res, next) => {
+  try {
+    if (!DEV_SLOTS.includes(req.params.slot)) return next();
+    await ensureReady();
+    const [r] = await pool.query("SELECT v FROM platform_config WHERE k=?", ["dev_photo_" + req.params.slot]);
+    const m = r[0] && /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(r[0].v);
+    if (!m) return res.status(404).end();
+    res.set("Content-Type", m[1]); res.set("Cache-Control", "public, max-age=31536000, immutable");
+    res.end(Buffer.from(m[2], "base64"));
+  } catch (e) { res.status(404).end(); }
+});
+app.get("/api/master/dev-profile", masterAuth, async (req, res) => {
+  try { res.json(await devProfileGet()); } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.put("/api/master/dev-profile", masterAuth, async (req, res) => {
+  try {
+    const b = req.body || {}, old = await devProfileGet();
+    const t = (k, n) => String(b[k] == null ? (old[k] || "") : b[k]).replace(/[<>]/g, "").trim().slice(0, n);
+    const v = Object.assign({}, old, { name: t("name", 60), role: t("role", 80), bio1: t("bio1", 600), bio2: t("bio2", 600) });
+    if (b.hidePhotos !== undefined) v.hidePhotos = !!b.hidePhotos;
+    await pool.query("INSERT INTO platform_config (k,v) VALUES ('dev_profile',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", [JSON.stringify(v)]);
+    await ownerLog("dev-profile", "-", "Developer page profile updated");
+    res.json(v);
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.put("/api/master/dev-photo/:slot", masterAuth, async (req, res) => {
+  try {
+    if (!DEV_SLOTS.includes(req.params.slot)) return res.status(400).json({ error: "Galat photo slot" });
+    const d = String((req.body || {}).data || "");
+    const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(d);
+    if (!m) return res.status(400).json({ error: "Sirf JPG, PNG ya WEBP photo chalti hai" });
+    await ensureReady();
+    const buf = Buffer.from(m[2], "base64");
+    const okMagic = (m[1] === "image/jpeg" && buf[0] === 0xff && buf[1] === 0xd8) || (m[1] === "image/png" && buf[0] === 0x89 && buf[1] === 0x50) || (m[1] === "image/webp" && buf.slice(0, 4).toString() === "RIFF");
+    if (!okMagic) return res.status(400).json({ error: "Yeh asli photo file nahi lagti" });
+    if (buf.length > 3 * 1024 * 1024) return res.status(413).json({ error: "Photo 3 MB se chhoti rakhein" });
+    await pool.query("INSERT INTO platform_config (k,v) VALUES (?,?) ON DUPLICATE KEY UPDATE v=VALUES(v)", ["dev_photo_" + req.params.slot, d]);
+    const v = await devProfileGet(); v.photos = Object.assign({}, v.photos, { [req.params.slot]: Date.now() });
+    await pool.query("INSERT INTO platform_config (k,v) VALUES ('dev_profile',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", [JSON.stringify(v)]);
+    await ownerLog("dev-photo", req.params.slot, "Developer page photo changed");
+    res.json(v);
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.delete("/api/master/dev-photo/:slot", masterAuth, async (req, res) => {
+  try {
+    if (!DEV_SLOTS.includes(req.params.slot)) return res.status(400).json({ error: "Galat photo slot" });
+    await ensureReady();
+    await pool.query("DELETE FROM platform_config WHERE k=?", ["dev_photo_" + req.params.slot]);
+    const v = await devProfileGet(); if (v.photos) delete v.photos[req.params.slot];
+    await pool.query("INSERT INTO platform_config (k,v) VALUES ('dev_profile',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", [JSON.stringify(v)]);
+    res.json(v);
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
 app.get("/:f", (req, res, next) => PUBLIC_FILES.has(req.params.f) ? sendPublic(req.params.f, req, res) : next());
 
 /* ---------- PUBLIC routes (clinic ID ki zaroorat nahi) ---------- */

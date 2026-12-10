@@ -1,0 +1,58 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>Edit my profile</title>
+<style>
+:root{--ink:#0a2a33;--deep:#063c44;--teal:#0e8c84;--line:#cfe0dc;--mut:#4b6670}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:#f4f8f7;color:var(--ink);line-height:1.5}
+header{background:var(--deep);color:#fff;padding:16px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px}header b{font-size:18px}header a{color:#bfe3de;font-size:14px}
+main{max-width:720px;margin:0 auto;padding:22px 16px 60px;display:grid;gap:18px}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px}.card h2{margin:0 0 4px;font-size:18px}.card p.h{margin:0 0 14px;color:var(--mut);font-size:14px}
+label{display:block;font-weight:700;font-size:14px;margin:12px 0 5px}input[type=text],input[type=password],textarea{width:100%;padding:12px;border:1px solid #b9cfca;border-radius:10px;font:inherit;background:#fff}
+textarea{min-height:96px;resize:vertical}
+button,.fb{background:var(--teal);color:#fff;border:0;border-radius:10px;padding:12px 20px;font:700 15px inherit;font-family:inherit;cursor:pointer;display:inline-block}
+button.o,.fb.o{background:#fff;color:var(--ink);border:1px solid #b9cfca}button:disabled{opacity:.55}
+.ph{display:grid;grid-template-columns:96px 1fr;gap:16px;align-items:center;padding:14px 0;border-top:1px solid #e3eeeb}.ph:first-of-type{border-top:0}
+.ph .pv{width:96px;height:96px;border-radius:14px;background:#dcefeb;overflow:hidden;display:grid;place-items:center;color:var(--mut);font-size:12px;text-align:center}.ph .pv img{width:100%;height:100%;object-fit:cover}
+.ph b{display:block}.ph small{display:block;color:var(--mut);margin-bottom:8px}
+.msg{padding:11px 14px;border-radius:10px;font-size:14px;display:none}.msg.ok{display:block;background:#dcfce7;color:#14532d}.msg.er{display:block;background:#ffe4e6;color:#9f1239}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+#app{display:none}
+</style></head><body>
+<header><b>My profile (private)</b><a href="/zain" target="_blank" rel="noopener">See public page</a></header>
+<main>
+<div class="card" id="lg"><h2>Owner login</h2><p class="h">Same name and password you use for the owner panel (master.html). Only you can change the page.</p>
+<label for="u">Owner name</label><input id="u" type="text" autocomplete="username" autocapitalize="none">
+<label for="k">Password</label><input id="k" type="password" autocomplete="current-password">
+<div class="row"><button id="go" type="button">Open</button></div><div id="lm" class="msg" role="status"></div></div>
+
+<div id="app">
+<div id="gm" class="msg" role="status"></div>
+<div class="card"><h2>Text on your page</h2><p class="h">Leave a box empty to keep the original text of the page.</p>
+<label for="name">Name</label><input id="name" type="text" maxlength="60">
+<label for="role">Line under your name</label><input id="role" type="text" maxlength="80" placeholder="Developer, Karachi">
+<label for="bio1">About me, first paragraph</label><textarea id="bio1" maxlength="600"></textarea>
+<label for="bio2">About me, second paragraph</label><textarea id="bio2" maxlength="600"></textarea>
+<div class="row"><button id="sv" type="button">Save text</button></div></div>
+
+<div class="card"><h2>Photos</h2><p class="h">Pick a picture from your phone or computer. It is made smaller automatically. “Use original” goes back to the photo that is in the website files.</p>
+<div id="phs"></div></div>
+</div></main>
+<script>
+var U="",K="",SL=[["avatar","Small round photo","Next to your name at the top"],["hero","Big photo at the top","The wide picture on the right of the first screen"],["portrait","About me photo","Tall photo in the About section"]];
+var $=function(i){return document.getElementById(i)};
+function msg(el,t,ok){el.className="msg "+(ok?"ok":"er");el.textContent=t}
+function api(m,p,b){return fetch(p,{method:m,headers:{"Content-Type":"application/json","x-master-user":U,"x-master-key":K},body:b?JSON.stringify(b):undefined}).then(function(r){return r.json().catch(function(){return {}}).then(function(j){if(!r.ok)throw new Error(j.error||"Something went wrong");return j})})}
+function fill(p){["name","role","bio1","bio2"].forEach(function(k){$(k).value=p[k]||""});draw(p)}
+function draw(p){var h="";SL.forEach(function(s){var t=p.photos&&p.photos[s[0]];
+ h+='<div class="ph"><div class="pv">'+(t?'<img src="/dev-photo/'+s[0]+'?v='+t+'" alt="">':'Original photo')+'</div><div><b>'+s[1]+'</b><small>'+s[2]+'</small><label class="fb">Choose photo<input type="file" accept="image/*" hidden data-s="'+s[0]+'"></label> '+(t?'<button class="o" data-r="'+s[0]+'" type="button">Use original</button>':'')+'</div></div>'});
+ $("phs").innerHTML=h}
+function shrink(file,max){return new Promise(function(ok,no){var im=new Image(),u=URL.createObjectURL(file);im.onload=function(){var r=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*r);c.height=Math.round(im.height*r);c.getContext("2d").drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL("image/jpeg",.85))};im.onerror=function(){no(new Error("This file is not a picture"))};im.src=u})}
+$("go").onclick=function(){U=$("u").value.trim();K=$("k").value;if(!U||!K)return msg($("lm"),"Enter your name and password",0);
+ $("go").disabled=true;
+ /* password pehle server se check hota hai */
+ api("GET","/api/master/dev-profile").then(function(p){$("lg").style.display="none";$("app").style.display="block";fill(p||{})}).catch(function(e){msg($("lm"),e.message,0)}).then(function(){$("go").disabled=false})};
+$("k").onkeydown=function(e){if(e.key==="Enter")$("go").click()};
+$("sv").onclick=function(){$("sv").disabled=true;api("PUT","/api/master/dev-profile",{name:$("name").value,role:$("role").value,bio1:$("bio1").value,bio2:$("bio2").value}).then(function(){msg($("gm"),"Saved. Open the public page to see it.",1)}).catch(function(e){msg($("gm"),e.message,0)}).then(function(){$("sv").disabled=false})};
+$("phs").onchange=function(e){var f=e.target.files&&e.target.files[0],s=e.target.dataset.s;if(!f||!s)return;
+ msg($("gm"),"Uploading…",1);shrink(f,s==="hero"?1600:1200).then(function(d){return api("PUT","/api/master/dev-photo/"+s,{data:d})}).then(function(p){draw(p);msg($("gm"),"Photo saved.",1)}).catch(function(e){msg($("gm"),e.message,0)})};
+$("phs").onclick=function(e){var s=e.target.dataset&&e.target.dataset.r;if(!s)return;api("DELETE","/api/master/dev-photo/"+s).then(function(p){draw(p);msg($("gm"),"Original photo restored.",1)}).catch(function(e){msg($("gm"),e.message,0)})};
+</script></body></html>

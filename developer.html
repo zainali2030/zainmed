@@ -61,6 +61,20 @@ h2{font-family:var(--serif);font-size:clamp(28px,3.6vw,40px);line-height:1.15;le
 .g .shot{border-radius:12px;overflow:hidden;border:1px solid rgba(255,255,255,.18);background:#fff}.g img{width:100%;height:auto;transition:transform .3s}.g button:hover img{transform:scale(1.02)}
 .g button:nth-child(1){grid-column:span 4}.g button:nth-child(2){grid-column:span 2}.g button:nth-child(3),.g button:nth-child(4){grid-column:span 3}
 .g figcaption,.g .cap{font-size:13.5px;color:#a9c6c9;margin-top:8px}
+/* demo */
+.demo{max-width:980px;margin:34px auto 0}
+.dtabs{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:18px}
+.dtabs button{background:rgba(255,255,255,.08);color:#d8ecea;border:1px solid rgba(255,255,255,.2);border-radius:99px;padding:8px 18px;font:600 14px/1 inherit;font-family:inherit;cursor:pointer;position:relative;overflow:hidden}
+.dtabs button[aria-selected=true]{background:#fff;color:var(--ink);border-color:#fff}
+.lap{background:#e8eef0;border-radius:16px 16px 6px 6px;box-shadow:0 34px 80px rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.25);overflow:hidden}
+.lbar{height:30px;display:flex;align-items:center;gap:6px;padding:0 14px;background:#dfe7ea}.lbar i{width:10px;height:10px;border-radius:50%;background:#bcc9ce}.lbar span{margin-left:12px;font-size:12px;color:#5d737b;background:#fff;border-radius:99px;padding:2px 16px}
+.vp{display:block;width:100%;aspect-ratio:16/10;overflow:hidden;position:relative;border:0;padding:0;background:#eef2f9;cursor:zoom-in}
+.vp img.scr{position:absolute;left:0;top:0;width:100%;height:auto;will-change:transform}
+.dcap{text-align:center;color:#a9c6c9;font-size:14px;margin-top:14px;min-height:1.6em}
+#lb2 img{width:max(96vw,1000px);max-width:none;height:auto;max-height:none;border-radius:10px;margin:0}
+#lb2 .x{position:sticky;top:0;left:0;z-index:2;text-align:right;margin:0;padding:8px;height:0}#lb2 .x button{position:relative;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+#lb2{max-width:96vw;overflow:auto;border-radius:10px;max-height:86vh}
+@media(max-width:640px){.vp{aspect-ratio:4/5}.dtabs button{padding:8px 14px;font-size:13px}}
 dialog{border:0;background:transparent;max-width:96vw;max-height:94vh;padding:0}dialog::backdrop{background:rgba(2,14,18,.88)}
 dialog img{max-width:96vw;max-height:88vh;border-radius:10px;margin:auto}dialog form{text-align:center;margin-top:10px}dialog button{background:#fff;border:0;border-radius:99px;padding:8px 22px;font-weight:700;cursor:pointer}
 /* about */
@@ -98,8 +112,8 @@ footer{background:#041f25;color:#9fc3c8;font-size:14px;padding:26px 0;text-align
  <p class="ur">Aap ke clinic ka poora hisaab, ek software mein.</p>
  <div class="acts"><a class="btn wa" href="https://wa.me/923702906075?text=Assalam%20o%20Alaikum%20Zain%2C%20I%20want%20a%20free%20trial%20of%20ZainMed." target="_blank" rel="noopener">Start 30-day free trial</a><a class="btn ln" href="tel:+923702906075">Call 0370 2906075</a></div>
  <p class="trial">No card needed. Works on phone, tablet and computer.</p></div>
- <div class="hshot"><div class="photo"><img src="shots/zainmed-hero.jpg" width="1400" height="788" alt="Zain Ali showing the ZainMed clinic software dashboard on a computer screen"></div>
- <div class="me"><div class="ph">ZA<img src="shots/zain-avatar.jpg" alt="Zain Ali, developer of ZainMed" onerror="this.remove()"></div><div><b>Zain Ali</b><span>Developer, Karachi</span></div></div></div>
+ <div class="hshot"><div class="photo"><img data-ph="hero" src="shots/zainmed-hero.jpg" width="1400" height="788" alt="Zain Ali showing the ZainMed clinic software dashboard on a computer screen"></div>
+ <div class="me"><div class="ph">ZA<img data-ph="avatar" src="shots/zain-avatar.jpg" alt="Zain Ali, developer of ZainMed" onerror="this.remove()"></div><div><b data-p="name">Zain Ali</b><span data-p="role">Developer, Karachi</span></div></div></div>
 </div></div>
 
 <section id="features"><div class="w"><h2>Everything a clinic and its store need</h2><p class="sub">Built around how clinics in Pakistan actually work: a busy front desk, a lab, a cashier and a medicine counter.</p>
@@ -113,17 +127,18 @@ footer{background:#041f25;color:#9fc3c8;font-size:14px;padding:26px 0;text-align
 <dt>AI assistant</dt><dd>Ask questions about your own clinic data, such as today's income or pending payments, and get an answer.</dd>
 </dl></div></section>
 
-<section id="screens" class="gal"><div class="w"><h2>See it before you decide</h2><p class="sub">ZainMed in use. Tap any picture to enlarge.</p>
-<div class="g2">
-<button data-src="shots/zain-dashboard.jpg" data-alt="Zain Ali presenting the ZainMed dashboard in a clinic"><div class="shot"><img loading="lazy" src="shots/zain-dashboard.jpg" width="1200" height="675" alt="Zain Ali presenting the ZainMed dashboard in a clinic"></div><div class="cap">The dashboard, shown live in a clinic</div></button>
-<button data-src="shots/zain-office.jpg" data-alt="Zain Ali at his desk with the ZainMed software"><div class="shot"><img loading="lazy" src="shots/zain-office.jpg" width="1200" height="675" alt="Zain Ali at his desk with the ZainMed software"></div><div class="cap">Built and supported by one developer</div></button>
-<button data-src="shots/zain-thumbsup.jpg" data-alt="Zain Ali, developer of ZainMed"><div class="shot"><img loading="lazy" src="shots/zain-thumbsup.jpg" width="1200" height="675" alt="Zain Ali, developer of ZainMed"></div><div class="cap">Message me and I will set it up for you</div></button>
-</div></div></section>
+<section id="screens" class="gal"><div class="w"><h2>See it before you decide</h2><p class="sub">ZainMed running on sample data. It plays by itself. Touch or hover to pause, tap the screen to open it full size.</p>
+<div class="demo" id="demo">
+<div class="dtabs" role="tablist" aria-label="ZainMed screens"></div>
+<div class="lap"><div class="lbar"><i></i><i></i><i></i><span>zainmed · demo clinic</span></div>
+<button class="vp" type="button" aria-label="Open this screen full size"><img class="scr" alt="" decoding="async"></button></div>
+<p class="dcap" aria-live="polite"></p></div>
+</div></section>
 
-<section id="about" class="about"><div class="w"><div class="portrait">ZA<img src="shots/profile.jpg" alt="Zain Ali" onerror="this.remove()"></div>
-<div><h2>Hi, I am Zain Ali</h2>
-<p>I am a software developer in Karachi. I built ZainMed because clinics and medical stores deserve software that is simple to use, quick to learn and fairly priced.</p>
-<p>When you use ZainMed you are not talking to a call centre. You message me, I answer, and if something needs changing for your clinic I can usually do it myself.</p>
+<section id="about" class="about"><div class="w"><div class="portrait">ZA<img data-ph="portrait" src="shots/profile.jpg" alt="Zain Ali" onerror="this.remove()"></div>
+<div><h2>Hi, I am <span data-p="name">Zain Ali</span></h2>
+<p data-p="bio1">I am a software developer in Karachi. I built ZainMed because clinics and medical stores deserve software that is simple to use, quick to learn and fairly priced.</p>
+<p data-p="bio2">When you use ZainMed you are not talking to a call centre. You message me, I answer, and if something needs changing for your clinic I can usually do it myself.</p>
 <div class="facts"><div><b>Karachi, Pakistan</b>Based in</div><div><b>0370 2906075</b>Call or WhatsApp</div><div><b>0319 2061690</b>Second number</div></div></div></div></section>
 
 <section id="pricing" class="pr"><div class="w"><h2>Simple pricing</h2><p class="sub">Start free. Pay only when you are sure it suits you.</p>
@@ -143,6 +158,7 @@ footer{background:#041f25;color:#9fc3c8;font-size:14px;padding:26px 0;text-align
 </main>
 <footer><div class="w">ZainMed by Zain Ali, Karachi. <a href="/">Open the software</a></div></footer>
 <dialog id="lb"><img id="lb-i" alt=""><form method="dialog"><button>Close</button></form></dialog>
+<dialog id="lb2"><form method="dialog" class="x"><button aria-label="Close">Close &#10005;</button></form><img id="lb2-i" alt=""></dialog>
 <script>
 var lb=document.getElementById("lb"),li=document.getElementById("lb-i");
 document.querySelectorAll(".g button,.g2 button").forEach(function(b){b.onclick=function(){li.src=b.dataset.src;li.alt=b.dataset.alt;lb.showModal()}});
@@ -151,5 +167,45 @@ function tg(o){hd.classList.toggle("open",o);mn.setAttribute("aria-expanded",o);
 mn.onclick=function(){tg(!hd.classList.contains("open"))};
 document.querySelectorAll("#nv a").forEach(function(a){a.onclick=function(){tg(false)}});
 lb.addEventListener("click",function(e){if(e.target===lb)lb.close()});
+/* ---- demo: screens scroll by themselves ---- */
+(function(){
+var D=[["Dashboard","shots/demo-dashboard.webp","Live income, queue, stock alerts and the AI assistant on one screen."],["Patients","shots/demo-patients.webp","Registration, patient history (EMR) and prescriptions."],["Billing","shots/demo-billing.webp","Invoices, cashier, discounts and part payments."],["Lab","shots/demo-lab.webp","Lab orders and printable reports with normal ranges."],["Medical store","shots/demo-store.webp","Stock, expiry alerts, sales and distributor orders."]];
+var root=document.getElementById("demo");if(!root)return;
+var tabs=root.querySelector(".dtabs"),vp=root.querySelector(".vp"),im=root.querySelector(".scr"),cap=root.querySelector(".dcap"),cur=0,anim=null,timer=0,held=false,vis=true;
+var reduce=window.matchMedia&&matchMedia("(prefers-reduced-motion:reduce)").matches;
+D.forEach(function(d,i){var b=document.createElement("button");b.type="button";b.setAttribute("role","tab");b.textContent=d[0];b.onclick=function(){show(i)};tabs.appendChild(b)});
+function stop(){if(anim){anim.cancel();anim=null}clearTimeout(timer)}
+function run(){
+  stop();var dist=im.offsetHeight-vp.clientHeight;
+  if(reduce||dist<=4){timer=setTimeout(function(){if(!reduce)show(cur+1)},4000);return}
+  var ms=Math.max(5000,dist/0.045);
+  anim=im.animate([{transform:"translateY(0)",offset:0},{transform:"translateY(0)",offset:.12},{transform:"translateY(-"+dist+"px)",offset:.88},{transform:"translateY(-"+dist+"px)",offset:1}],{duration:ms+1800,easing:"linear",fill:"forwards"});
+  if(held||!vis)anim.pause();
+  anim.onfinish=function(){show(cur+1)};
+}
+function show(i){
+  cur=(i+D.length)%D.length;stop();
+  Array.prototype.forEach.call(tabs.children,function(b,k){b.setAttribute("aria-selected",k==cur)});
+  cap.textContent=D[cur][2];im.alt=D[cur][0]+" screen of ZainMed, shown with sample data";
+  im.onload=run;im.src=D[cur][1];if(im.complete&&im.naturalWidth)run();
+}
+function hold(v){held=v;if(anim)v||!vis?anim.pause():anim.play()}
+vp.addEventListener("mouseenter",function(){hold(true)});vp.addEventListener("mouseleave",function(){hold(false)});
+vp.addEventListener("touchstart",function(){hold(true)},{passive:true});vp.addEventListener("touchend",function(){setTimeout(function(){hold(false)},3500)},{passive:true});
+var l2=document.getElementById("lb2"),l2i=document.getElementById("lb2-i");
+vp.onclick=function(){l2i.src=D[cur][1];l2i.alt=im.alt;l2.showModal();l2.scrollTop=0;hold(true)};
+l2.addEventListener("close",function(){hold(false)});l2.addEventListener("click",function(e){if(e.target===l2)l2.close()});
+if("IntersectionObserver" in window){new IntersectionObserver(function(e){vis=e[0].isIntersecting;if(anim)vis&&!held?anim.play():anim.pause()},{threshold:.25}).observe(vp)}
+window.addEventListener("resize",function(){if(!held)run()});
+show(0);
+})();
+/* ---- profile: the owner can change name, text and photos from /zain-edit ---- */
+(function(){
+fetch("/api/dev-profile").then(function(r){return r.ok?r.json():{}}).then(function(p){
+  if(!p)return;
+  document.querySelectorAll("[data-p]").forEach(function(e){var v=p[e.dataset.p];if(v)e.textContent=v});
+  document.querySelectorAll("img[data-ph]").forEach(function(i){var t=p.photos&&p.photos[i.dataset.ph];if(t){i.src="/dev-photo/"+i.dataset.ph+"?v="+t}});
+}).catch(function(){});
+})();
 </script>
 </body></html>
