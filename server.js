@@ -291,12 +291,16 @@ app.get(["/book", "/book/:code"], (req, res) => sendPublic("booking.html", req, 
 app.get(["/zain", "/developer"], (req, res) => sendPublic("developer.html", req, res));
 app.get("/shots/:f", (req, res, next) => {
   if (!/^[A-Za-z0-9._-]+\.(jpg|jpeg|png|webp)$/.test(req.params.f)) return next();
-  res.set("Cache-Control", "public, max-age=86400");
   /* pehle shots/ folder, warna root (GitHub par photos kabhi folder ke bina flat upload ho jati hain) */
-  res.sendFile(path.join(__dirname, "shots", req.params.f), err => {
-    if (!err || res.headersSent) return;
-    res.sendFile(path.join(__dirname, req.params.f), err2 => { if (err2 && !res.headersSent) next(); });
-  });
+  const f1 = path.join(__dirname, "shots", req.params.f), f2 = path.join(__dirname, req.params.f);
+  const file = fs.existsSync(f1) ? f1 : (fs.existsSync(f2) ? f2 : null);
+  if (!file) return next();
+  /* Content-Type seedha set (nosniff ke saath ghalat type ho to <img> me tasveer nahi dikhti, download ban jati hai) */
+  const types = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
+  res.set("Content-Type", types[req.params.f.split(".").pop().toLowerCase()]);
+  res.set("Content-Disposition", "inline");
+  res.set("Cache-Control", "public, max-age=86400");
+  res.sendFile(file, err => { if (err && !res.headersSent) next(); });
 });
 /* ---------- Developer page ka profile (naam, text, photos): sirf owner login se badalta hai, /zain par sab ko final nazar aata hai ---------- */
 app.get(["/zain-edit", "/developer-edit"], (req, res) => { res.setHeader("X-Robots-Tag", "noindex, nofollow"); sendPublic("developer-edit.html", req, res); });
