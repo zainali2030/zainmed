@@ -269,11 +269,32 @@ app.use((req, res, next) => {
 app.use((req, res, next) => { res.setHeader("Permissions-Policy", "camera=(self), microphone=()"); next(); });
 app.use(express.json({ limit: "25mb" }));
 /* SECURITY: sirf ye files browser ko milengi (config.json, server.js waghera kabhi nahi) */
-const PUBLIC_FILES = new Set(["index.html","booking.html","master.html","developer.html","robots.txt","sitemap.xml","login-bg.jpg","manifest.json","sw.js","distributor.js","icon-192.png","icon-512.png","demo-dashboard.jpg","demo-patients.jpg","demo-billing.jpg","demo-lab.jpg","demo-store.jpg"]);
+const PUBLIC_FILES = new Set(["index.html","booking.html","master.html","developer.html","robots.txt","sitemap.xml","login-bg.jpg","manifest.json","sw.js","distributor.js","icon-192.png","icon-512.png","demo-dashboard.jpg","demo-patients.jpg","demo-billing.jpg","demo-lab.jpg","demo-store.jpg","demo-video.mp4"]);
 /* HTML / JS / JSON files gzip ho kar jati hain (index.html ~600KB se ~120KB) */
 const gzCache = new Map();
+/* Tasveer / video seedha apne headers ke saath (express ke sendFile par bharosa nahi: kuch hosts par type ghalat hone se <img> / <video> nahi chalte) */
+const MEDIA_TYPES = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", mp4: "video/mp4" };
+function sendMedia(file, req, res) {
+  let st; try { st = fs.statSync(file); if (!st.isFile()) return false; } catch (e) { return false; }
+  const buf = fs.readFileSync(file);
+  res.setHeader("Content-Type", MEDIA_TYPES[file.split(".").pop().toLowerCase()] || "application/octet-stream");
+  res.setHeader("Content-Disposition", "inline");
+  res.setHeader("Accept-Ranges", "bytes");
+  res.setHeader("Cache-Control", "public, max-age=3600");
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ""));
+  if (m && (m[1] || m[2])) {
+    const a = m[1] === "" ? st.size - parseInt(m[2], 10) : parseInt(m[1], 10);
+    const b = (m[1] === "" || m[2] === "") ? st.size - 1 : Math.min(parseInt(m[2], 10), st.size - 1);
+    if (!(a >= 0 && a <= b && a < st.size)) { res.statusCode = 416; res.setHeader("Content-Range", "bytes */" + st.size); res.end(); return true; }
+    res.statusCode = 206; res.setHeader("Content-Range", "bytes " + a + "-" + b + "/" + st.size); res.setHeader("Content-Length", b - a + 1);
+    res.end(buf.subarray(a, b + 1)); return true;
+  }
+  res.setHeader("Content-Length", st.size); res.end(buf); return true;
+}
+
 function sendPublic(name, req, res) {
   const file = path.join(__dirname, name);
+  if (/\.(jpe?g|png|webp|gif|mp4)$/i.test(name) && sendMedia(file, req, res)) return;
   if (!/\.(html|js|json)$/.test(name) || !/gzip/.test(String(req.headers["accept-encoding"] || ""))) return res.sendFile(file);
   try {
     const st = fs.statSync(file);
@@ -300,7 +321,7 @@ app.get("/shots/:f", (req, res, next) => {
   res.set("Content-Type", types[req.params.f.split(".").pop().toLowerCase()]);
   res.set("Content-Disposition", "inline");
   res.set("Cache-Control", "public, max-age=86400");
-  res.sendFile(file, err => { if (err && !res.headersSent) next(); });
+  if (!sendMedia(file, req, res)) next();
 });
 /* ---------- Developer page ka profile (naam, text, photos): sirf owner login se badalta hai, /zain par sab ko final nazar aata hai ---------- */
 app.get(["/zain-edit", "/developer-edit"], (req, res) => { res.setHeader("X-Robots-Tag", "noindex, nofollow"); sendPublic("developer-edit.html", req, res); });
