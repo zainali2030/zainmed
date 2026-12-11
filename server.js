@@ -1137,14 +1137,11 @@ app.use("/api", async (req, res, next) => {
       if (!u || u.active === false) return res.status(401).json({ error: "Account is deactivated or does not exist. Please log in again.", code: "AUTH" });
       req.user = u;
     }
-    const gm = req.path.match(/^\/(users|settings)(\/|$)/);
+    /* Users: sirf Owner (plan ki limit owner ke haath mein). Settings: Admin (ya jis user ko "settings" ki ijazat ho) bhi badal sakta hai,
+       yani owner aur admin ek hi settings dekhte aur badalte hain; ijazat ka asal check storeWriteOk() mein hota hai. */
+    const gm = req.path.match(/^\/(users)(\/|$)/);
     if (gm && req.method !== "GET" && !isOwnerReq(req)) {
-      let allow = false;
-      if (gm[1] === "settings" && req.method === "PUT") {            /* sirf pehli dafa default settings banne dein */
-        const [ex] = await pool.query("SELECT 1 FROM records WHERE clinic=? AND store='settings' LIMIT 1", [code]);
-        allow = ex.length === 0;
-      }
-      if (!allow) return res.status(403).json({ error: "Only the Owner can change Users and Settings. Please contact the software provider: " + DEV_CONTACT });
+      return res.status(403).json({ error: "Only the Owner can change Users. Please contact the software provider: " + DEV_CONTACT });
     }
     next();
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }

@@ -1022,7 +1022,46 @@ $("#page").innerHTML='<div class="card"><div class="card-h"><h2>💳 Plan &amp; 
 '<div style="font-size:20px;font-weight:800">'+esc(pl.name)+(pl.lifetime?" ♾":"")+'</div>'+
 '<div style="margin:4px 0 8px;font-size:14px">'+(pl.lifetime?"Forever — no expiry.":pl.expiry?(pl.readOnly?'<b style="color:#be123c">Expired ('+esc(pl.expiry)+') — view only</b>':"Expiry: <b>"+esc(pl.expiry)+"</b> ("+pl.daysLeft+" days left)"):"No expiry.")+'</div>'+
 bar("👥 Users",pl.usage.users,pl.limits.users)+bar("🧑‍⚕️ New patients (this month)",pl.usage.patients,pl.limits.patients)+bar("🤖 AI questions (this month)",pl.usage.ai,pl.limits.ai)+
-'</div></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin-top:14px">'+cards+'</div>'+await payBox(pl);payWire(pl)}
+'</div></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin-top:14px">'+cards+'</div>'+await payBox(pl)+ownerPlanTools();payWire(pl);ownerPlanWire()}
+/* ===== OWNER CONTROLS (sirf owner login par): plans / prices / apne payment accounts / clinics ko message-update ===== */
+function ownerPlanTools(){
+if(!ownerCreds())return"";
+return '<div class="card" style="margin-top:14px;border:2px solid #7c3aed"><div class="card-h"><h2>👑 Owner controls</h2><div class="sub">Only you see this (owner login). Changes apply to all clinics.</div></div><div class="card-b" style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-primary" id="own-plans">💰 Edit plans, prices &amp; my payment accounts</button><button class="btn btn-success" id="own-msg">📢 Send message / update to clinics</button><a class="btn btn-neutral" href="/master.html" target="_blank" rel="noopener">🖥 Open Owner Panel</a></div></div>'}
+function ownerBox(title,body){const m=document.createElement("div");m.style.cssText="position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:99999;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:16px";
+m.innerHTML='<div style="background:#fff;color:#0f172a;border-radius:14px;max-width:560px;width:100%;padding:16px;margin:auto"><h2 style="margin:0 0 10px;color:#1e3a8a">'+title+'</h2>'+body+'</div>';document.body.appendChild(m);return m}
+function ownerPlanWire(){
+const b1=document.getElementById("own-plans"),b2=document.getElementById("own-msg");if(!b1||!b2)return;
+const E=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const IN='style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px;margin:3px 0 8px"';
+b1.onclick=async()=>{let cfg;try{cfg=await api("GET","/api/master/plans")}catch(e){toast(e.message||"Could not load plans","error");return}
+const ORD=["trial","basic","pro","lifetime"],P=cfg.plans||{};
+const rows=ORD.filter(k=>P[k]).map(k=>{const p=P[k];return '<div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-bottom:10px"><b>'+E(p.name)+'</b>'+
+'<label style="display:block;font-size:12px;margin-top:6px">Price (Rs)'+(k==="lifetime"?" — one-time":k==="trial"?"":" / month")+'<input '+IN+' type="number" min="0" data-k="'+k+'" data-f="price" value="'+(p.price||0)+'"></label>'+
+(k==="lifetime"?"":'<label style="display:block;font-size:12px">Days (first time)<input '+IN+' type="number" min="0" data-k="'+k+'" data-f="days" value="'+(p.days||0)+'"></label>')+
+'<label style="display:block;font-size:12px">Max users (empty = unlimited)<input '+IN+' type="number" min="0" data-k="'+k+'" data-f="users" value="'+(p.users==null?"":p.users)+'"></label>'+
+'<label style="display:block;font-size:12px">New patients / month (empty = unlimited)<input '+IN+' type="number" min="0" data-k="'+k+'" data-f="patients" value="'+(p.patients==null?"":p.patients)+'"></label>'+
+'<label style="display:block;font-size:12px">AI questions / month (empty = unlimited)<input '+IN+' type="number" min="0" data-k="'+k+'" data-f="ai" value="'+(p.ai==null?"":p.ai)+'"></label>'+
+'<label style="display:block;font-size:13px"><input type="checkbox" data-k="'+k+'" data-f="store" '+(p.store?"checked":"")+'> 💊 Medical Store</label><label style="display:block;font-size:13px"><input type="checkbox" data-k="'+k+'" data-f="distributor" '+(p.distributor?"checked":"")+'> 🚚 Distributor</label></div>'}).join("");
+const m=ownerBox("💰 Plans, prices &amp; payment accounts",'<p style="font-size:13px;color:#475569;margin:0 0 10px">New prices apply immediately. Existing clinics keep their expiry date.</p>'+rows+
+'<label style="font-size:12px;font-weight:700">💳 My payment accounts (clinics see this on the Plan page)</label><textarea id="own-pi" rows="5" '+IN+'>'+E(cfg.payInfo||"")+'</textarea>'+
+'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"><button type="button" class="btn btn-neutral sm" data-acc="Easypaisa\nAccount Title: \nNumber: 03">+ Easypaisa</button><button type="button" class="btn btn-neutral sm" data-acc="JazzCash\nAccount Title: \nNumber: 03">+ JazzCash</button><button type="button" class="btn btn-neutral sm" data-acc="Bank Transfer\nAccount Title: \nIBAN: PK\nBranch: ">+ Bank account</button></div>'+
+'<label style="font-size:12px">Months charged for a yearly plan (1–12)<input '+IN+' type="number" min="1" max="12" id="own-ym" value="'+(cfg.yearMonths||10)+'"></label>'+
+'<div style="display:flex;gap:8px"><button class="btn btn-success" id="own-ps">💾 Save</button><button class="btn btn-neutral" id="own-pc">Cancel</button></div>');
+m.querySelectorAll("[data-acc]").forEach(x=>x.onclick=()=>{const t=m.querySelector("#own-pi");t.value=(t.value.trim()?t.value.trim()+"\n\n":"")+x.dataset.acc;t.focus()});
+m.querySelector("#own-pc").onclick=()=>m.remove();
+m.querySelector("#own-ps").onclick=async()=>{const out={plans:{},yearMonths:Number(m.querySelector("#own-ym").value)||10,payInfo:m.querySelector("#own-pi").value};
+ORD.filter(k=>P[k]).forEach(k=>{out.plans[k]={name:P[k].name}});
+m.querySelectorAll("[data-k]").forEach(e=>{const f=e.dataset.f,k=e.dataset.k;if(e.type==="checkbox")out.plans[k][f]=e.checked;else if(f==="price"||f==="days")out.plans[k][f]=Number(e.value)||0;else out.plans[k][f]=e.value===""?null:Number(e.value)});
+try{await api("PUT","/api/master/plans",out);m.remove();toast("Plans & payment accounts saved ✔","success");pagePlan()}catch(e){toast(e.message||"Could not save","error")}}};
+b2.onclick=()=>{const m=ownerBox("📢 Message / update to clinics",'<p style="font-size:13px;color:#475569;margin:0 0 10px">It shows in the 🔔 bell of the clinic Admin. To pick specific clinics use the Owner Panel → Messages.</p>'+
+'<label style="font-size:12px">Type<select id="om-lv" '+IN+'><option value="update">🆕 Software update</option><option value="info">ℹ️ General news</option><option value="warning">⚠️ Important</option></select></label>'+
+'<label style="font-size:12px">Send to<select id="om-to" '+IN+'><option value="all">All accounts</option><option value="type:clinic">Clinics only</option><option value="type:medicalstore">Medical stores only</option><option value="type:distributor">Distributors only</option></select></label>'+
+'<label style="font-size:12px">Title<input id="om-t" maxlength="120" '+IN+'></label><label style="font-size:12px">Message<textarea id="om-b" rows="5" maxlength="3000" '+IN+'></textarea></label>'+
+'<div style="display:flex;gap:8px"><button class="btn btn-success" id="om-s">📤 Send</button><button class="btn btn-neutral" id="om-c">Cancel</button></div>');
+m.querySelector("#om-c").onclick=()=>m.remove();
+m.querySelector("#om-s").onclick=async()=>{if(!confirm("Send this message now?"))return;
+try{await api("POST","/api/master/notices",{title:m.querySelector("#om-t").value,body:m.querySelector("#om-b").value,level:m.querySelector("#om-lv").value,target:m.querySelector("#om-to").value,expires:null});m.remove();toast("Message sent ✔","success")}catch(e){toast(e.message||"Could not send","error")}}}
+}
 
 
 /* ===== DOUBLE-CLICK GUARD: Save / Print / Add button 2 dafa daba dein to kaam sirf ek dafa hota hai ===== */
@@ -1447,6 +1486,8 @@ async function metaSet(k,v){try{const d=await idb();if(!d)return;const tx=d.tran
 /* ---- outbox (jo abhi server tak nahi pahunch saka) ---- */
 async function obLoad(){if(OB_FOR===(CLINIC||"")&&OB.length)return;OB_FOR=CLINIC||"";OB=[];
 try{const d=await idb();if(d){OB=await reqP(d.transaction("outbox").objectStore("outbox").getAll())}}catch(e){}
+/* purani "Only the Owner can change" wali atki hui settings/users ki entries saaf (warna server ki naye settings ke upar chadh kar admin ko purani dikhati thin) */
+try{const bad=OB.filter(x=>/Only the Owner can change/i.test(String(x.failed||"")));for(const x of bad)await obRemove(x)}catch(e){}
 OB.sort((a,b)=>a.n-b.n);setNetState()}
 async function obAdd(op){
 if(op.op==="put"){const k=recKey(op.obj);for(let i=OB.length-1;i>=0;i--){const q=OB[i];if(q.store!==op.store)continue;
@@ -1483,6 +1524,7 @@ else if(op.op==="seq")await api("POST","/api/seq/"+encodeURIComponent(op.key),{s
 await obRemove(op);did=true;
 }catch(e){
 if(e.net||e.auth)break;
+if(e.status===403&&/Only the Owner can change/i.test(String(e.message||""))){await obRemove(op);did=true;continue}   /* purani band ho chuki rok: ab is ko queue mein atka na rakho */
 op.failed=e.message;op.tries=(op.tries||0)+1;await obSave(op);
 }}
 NET.retry=false;setNetState();return did})().finally(()=>{NET.flushing=null});
