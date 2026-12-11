@@ -305,6 +305,15 @@ function sendPublic(name, req, res) {
     res.setHeader("Cache-Control", "no-cache"); res.end(hit.buf);
   } catch (e) { res.sendFile(file); }
 }
+/* Jaanch: /zain-check kholo, dekho video/tasveeren server me hain ya nahi */
+app.get("/zain-check", (req, res) => {
+  const out = { dir: null, files: [], media: {} };
+  try { out.files = fs.readdirSync(__dirname).filter(n => !/^(node_modules|\.)/.test(n)).slice(0, 200); } catch (e) { out.err = String(e.message || e); }
+  ["demo-video.mp4","demo-dashboard.jpg","demo-patients.jpg","demo-billing.jpg","demo-lab.jpg","demo-store.jpg","developer.html"].forEach(n => {
+    try { out.media[n] = fs.statSync(path.join(__dirname, n)).size; } catch (e) { out.media[n] = "MISSING"; }
+  });
+  res.setHeader("Cache-Control", "no-store"); res.json(out);
+});
 app.get("/", (req, res) => sendPublic("index.html", req, res));
 /* Patients ka public appointment booking page: /book  ya  /book/<clinic-code>  (login ki zaroorat nahi) */
 app.get(["/book", "/book/:code"], (req, res) => sendPublic("booking.html", req, res));
