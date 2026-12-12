@@ -951,6 +951,7 @@ const NAV=[
 {key:"discharge",label:"Discharge Summary",icon:"📄",perm:"emr"},
 {key:"mar",label:"Medication Chart (MAR)",icon:"💉",perm:"nursing"},
 {key:"rxdispense",label:"Rx Dispensing",icon:"💊",perm:"inventory"},
+{key:"integrations",label:"Integrations (Webhooks)",icon:"🔗",perm:"settings"},
 {key:"dist_dash",label:"Distributor Dashboard",icon:"📊",perm:"distributor",grp:"dist"},
 {key:"dist_order",label:"New Order",icon:"🛒",perm:"distributor",grp:"dist"},
 {key:"distributor",label:"Medical Stores / Orders",icon:"🏪",perm:"distributor",grp:"dist"},
@@ -2273,7 +2274,7 @@ renderShell();
 const t=NAV.find(n=>n.key===route);
 $("#page-title").textContent=t?(t.grp==="ms"?"Medical Store • "+t.label:t.grp==="dist"?"Distributor • "+t.label:t.label):"Dashboard";
 const PAGES={dashboard:pageDashboard,newvisit:pageNewVisit,patients:pagePatients,appointments:pageAppointments,emr:pageEMR,doctors:pageDoctors,
-lab:()=>pageTestModule("lab"),ultrasound:()=>pageTestModule("ultrasound"),injection:()=>pageTestModule("injection"),billing:pageBilling,payments:pageCashier,delivery:pageDelivery,admission:pageAdmission,mlc:pageMLC,radiology:pageRadiology,discharge:pageDischarge,mar:pageMAR,rxdispense:pageRxDispense,distributor:()=>pageDistributor(),dist_order:()=>pageDistributor("book"),dist_dash:()=>dmsPage("dash"),dist_companies:()=>dmsPage("companies"),dist_products:()=>dmsPage("products"),dist_purchase:()=>dmsPage("purchase"),dist_recovery:()=>dmsPage("recovery"),dist_reports:()=>dmsPage("reports"),ms_dashboard:()=>{app.msTab="dashboard";pageMedicalStore()},ms_stock:()=>{app.msTab="stock";pageMedicalStore()},ms_purchase:()=>{app.msTab="purchase";pageMedicalStore()},ms_sale:()=>{app.msTab="sale";pageMedicalStore()},ms_customers:()=>{app.msTab="customers";pageMedicalStore()},ms_reports:()=>{app.msTab="reports";pageMedicalStore()},expenses:pageExpenses,
+lab:()=>pageTestModule("lab"),ultrasound:()=>pageTestModule("ultrasound"),injection:()=>pageTestModule("injection"),billing:pageBilling,payments:pageCashier,delivery:pageDelivery,admission:pageAdmission,mlc:pageMLC,radiology:pageRadiology,discharge:pageDischarge,mar:pageMAR,rxdispense:pageRxDispense,integrations:pageIntegrations,distributor:()=>pageDistributor(),dist_order:()=>pageDistributor("book"),dist_dash:()=>dmsPage("dash"),dist_companies:()=>dmsPage("companies"),dist_products:()=>dmsPage("products"),dist_purchase:()=>dmsPage("purchase"),dist_recovery:()=>dmsPage("recovery"),dist_reports:()=>dmsPage("reports"),ms_dashboard:()=>{app.msTab="dashboard";pageMedicalStore()},ms_stock:()=>{app.msTab="stock";pageMedicalStore()},ms_purchase:()=>{app.msTab="purchase";pageMedicalStore()},ms_sale:()=>{app.msTab="sale";pageMedicalStore()},ms_customers:()=>{app.msTab="customers";pageMedicalStore()},ms_reports:()=>{app.msTab="reports";pageMedicalStore()},expenses:pageExpenses,
 reports:pageReports,agent:pageAgent,staff:pageStaff,users:pageUsers,settings:pageSettings,backup:pageBackup,trash:pageTrash,plan:pagePlan};
 (PAGES[route]||pageDashboard)();
 showBanner();
@@ -3119,6 +3120,30 @@ hmsPrint("Pharmacy Receipt",'<table style="font-size:13px;width:100%">'+hmsRow("
 draw()}catch(e){ev.target.disabled=false;toast("Not completed: "+(e.message||e)+" — check stock before retrying","error")}}};
 draw()}
 const pageRadiology=()=>hmsPage("radiology"),pageDischarge=()=>hmsPage("discharge"),pageMAR=()=>hmsPage("mar"),pageRxDispense=()=>hmsPage("dispense");
+/* ===== Integrations: outbound webhooks (Owner / Settings permission) ===== */
+async function pageIntegrations(){
+$("#page").innerHTML='<div class="card"><div class="card-b">Loading…</div></div>';
+let cfg,log=[];
+try{cfg=await api("GET","/api/webhooks");log=await api("GET","/api/webhooks/log")}catch(e){$("#page").innerHTML='<div class="card"><div class="card-b">Could not load integrations: '+esc(e.message||e)+'</div></div>';return}
+const evLabel={"visit.created":"New visit","payment.recorded":"Payment recorded","admission.created":"Patient admitted","admission.discharged":"Patient discharged","lab.approved":"Lab report approved","radiology.verified":"Radiology report verified","rx.dispensed":"Prescription dispensed"};
+const draw=()=>{
+$("#page").innerHTML='<div class="card mb"><div class="card-h"><div><h2>🔗 Integrations — Webhooks</h2><div class="sub">ZainMed sends a signed HTTPS POST to your URL when something happens. Only IDs, amounts and statuses are sent — never patient names.</div></div><button class="btn btn-success" id="wh-add">＋ Add webhook</button></div><div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>URL</th><th>Events</th><th>Secret</th><th>Status</th><th></th></tr></thead><tbody>'+
+(cfg.hooks.length?cfg.hooks.map(h=>'<tr><td style="font-size:12px;word-break:break-all">'+esc(h.url)+'</td><td style="font-size:12px">'+h.events.map(e=>esc(evLabel[e]||e)).join(", ")+'</td><td>'+esc(h.secretHint)+'</td><td><span class="badge '+(h.active?"green":"slate")+'">'+(h.active?"Active":"Paused")+'</span></td><td><div class="flex g8 fw"><button class="btn btn-outline sm" data-wh-test="'+esc(h.id)+'">Send test</button><button class="btn btn-neutral sm" data-wh-tog="'+esc(h.id)+'">'+(h.active?"Pause":"Resume")+'</button><button class="btn btn-danger sm" data-wh-del="'+esc(h.id)+'">Delete</button></div></td></tr>').join(""):'<tr class="empty-row"><td colspan="5">No webhooks yet</td></tr>')+'</tbody></table></div>'+
+'<details class="mt"><summary style="cursor:pointer;font-weight:700">How to verify a request (for your developer)</summary><pre style="white-space:pre-wrap;font-size:12px;background:#0f172a;color:#e2e8f0;padding:10px;border-radius:8px;margin-top:8px">Headers: X-ZainMed-Event, X-ZainMed-Delivery (unique id — use it to ignore duplicates), X-ZainMed-Timestamp, X-ZainMed-Signature\nsignature = "sha256=" + HMAC_SHA256(secret, timestamp + "." + rawBody)  (hex)\nReject if the timestamp is older than 5 minutes. Reply with any 2xx to confirm.\nFailed deliveries are retried (daily and with the Retry button) up to 5 times.</pre></details></div></div>'+
+'<div class="card"><div class="card-h"><h2>Delivery log</h2></div><div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Time</th><th>Event</th><th>Result</th><th>Tries</th><th>Detail</th><th></th></tr></thead><tbody>'+
+(log.length?log.map(l=>'<tr><td style="font-size:12px;white-space:nowrap">'+esc(String(l.ts).slice(0,19).replace("T"," "))+'</td><td>'+esc(l.event)+'</td><td><span class="badge '+(l.status==="ok"?"green":l.status==="failed"?"amber":"red")+'">'+esc(l.status)+'</span></td><td>'+l.attempts+'</td><td style="font-size:12px">'+esc(l.error||("HTTP "+l.http+" • "+l.ms+" ms"))+'</td><td>'+(l.status!=="ok"?'<button class="btn btn-outline sm" data-wh-retry="'+esc(l.id)+'">Retry</button>':"")+'</td></tr>').join(""):'<tr class="empty-row"><td colspan="6">No deliveries yet</td></tr>')+'</tbody></table></div></div></div>';
+$("#wh-add").onclick=addModal;
+$$("[data-wh-test]").forEach(b=>b.onclick=async()=>{try{const r=await api("POST","/api/webhooks/"+b.dataset.whTest+"/test",{});toast(r.ok?"Test delivered ("+r.ms+" ms)":"Test failed: "+(r.error||r.status),r.ok?"success":"error");reload()}catch(e){toast(e.message||e,"error")}});
+$$("[data-wh-tog]").forEach(b=>b.onclick=async()=>{const h=cfg.hooks.find(x=>x.id===b.dataset.whTog);try{await api("PUT","/api/webhooks/"+h.id,{active:!h.active});reload()}catch(e){toast(e.message||e,"error")}});
+$$("[data-wh-del]").forEach(b=>b.onclick=async()=>{if(!await confirmBox({title:"Delete webhook",message:"Stop sending events to this URL?",danger:true,confirmText:"DELETE"}))return;try{await api("DELETE","/api/webhooks/"+b.dataset.whDel);reload()}catch(e){toast(e.message||e,"error")}});
+$$("[data-wh-retry]").forEach(b=>b.onclick=async()=>{try{const r=await api("POST","/api/webhooks/log/"+encodeURIComponent(b.dataset.whRetry)+"/retry",{});toast(r.ok?"Delivered":"Failed again: "+(r.error||r.status),r.ok?"success":"error");reload()}catch(e){toast(e.message||e,"error")}})};
+const reload=()=>pageIntegrations();
+const addModal=()=>{const ov=openModal("Add webhook",'<div class="field"><label>HTTPS URL *</label><input class="inp" id="wh-url" placeholder="https://example.com/zainmed-hook"></div><div class="field"><label>Events *</label>'+cfg.allEvents.map(e=>'<label style="display:flex;gap:8px;align-items:center;font-weight:600;text-transform:none;margin:4px 0"><input type="checkbox" data-wh-ev="'+e+'" checked> '+esc(evLabel[e]||e)+'</label>').join("")+'</div>','<button class="btn btn-success" id="wh-save">SAVE</button><button class="btn btn-neutral" data-close>Cancel</button>');
+ov.querySelector("[data-close]").onclick=()=>ov.remove();
+ov.querySelector("#wh-save").onclick=async()=>{const events=Array.from(ov.querySelectorAll("[data-wh-ev]")).filter(x=>x.checked).map(x=>x.dataset.whEv);
+try{const r=await api("POST","/api/webhooks",{url:ov.querySelector("#wh-url").value.trim(),events});ov.remove();
+const o2=openModal("Webhook created",'<p>Copy this secret now. It will <b>not</b> be shown again.</p><input class="inp" readonly value="'+esc(r.secret)+'" onclick="this.select()" style="font-family:monospace">','<button class="btn btn-primary" data-close>I have copied it</button>');o2.querySelector("[data-close]").onclick=()=>{o2.remove();reload()}}catch(e){toast("Not saved: "+(e.message||e),"error")}}};
+draw()}
 function pageAdmission(){
 let q="",status="all",ward="all",tab="admissions",nurAdm="";const C=app.settings.currency||"Rs.";
 const draw=()=>{

@@ -11,7 +11,8 @@
           "robots.txt",
           "sitemap.xml",
           "shots/**",
-          "*.jpg", "*.mp4",
+          "*.jpg",
+          "*.mp4",
           "*.webp",
           "config.json",
           "index.html",
@@ -25,6 +26,7 @@
           "icon-192.png",
           "icon-512.png",
           "ops.js",
+          "webhooks.js",
           "security.js",
           "plans.js"
         ]
@@ -41,6 +43,10 @@
     {
       "path": "/api/cron/backup",
       "schedule": "0 21 * * *"
+    },
+    {
+      "path": "/api/cron/webhooks",
+      "schedule": "30 21 * * *"
     }
   ]
 }

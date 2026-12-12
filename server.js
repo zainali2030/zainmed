@@ -16,6 +16,7 @@ const zlib = require("zlib");
 const crypto = require("crypto");
 const SEC = require("./security");
 const OPS = require("./ops");
+const WH = require("./webhooks");
 const { AsyncLocalStorage } = require("async_hooks");
 const reqCtx = new AsyncLocalStorage();
 const PLANS = require("./plans");
@@ -746,6 +747,11 @@ const MIGRATIONS = [
     up: async p => {
       const [c] = await p.query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME='owner_log' AND COLUMN_NAME='ip'", [DB.database]);
       if (!c.length) await p.query("ALTER TABLE owner_log ADD COLUMN ip VARCHAR(64) NOT NULL DEFAULT '', ADD COLUMN ua VARCHAR(160) NOT NULL DEFAULT ''");
+    } },
+  { version: 6, name: "webhooks + webhook_log", down: "DROP TABLE webhook_log, webhooks",
+    up: async p => {
+      await p.query("CREATE TABLE IF NOT EXISTS webhooks (id VARCHAR(40) NOT NULL PRIMARY KEY, clinic VARCHAR(40) NOT NULL, url VARCHAR(500) NOT NULL, secret VARCHAR(80) NOT NULL, events TEXT NOT NULL, active TINYINT(1) NOT NULL DEFAULT 1, created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, KEY idx_clinic (clinic)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+      await p.query("CREATE TABLE IF NOT EXISTS webhook_log (id VARCHAR(90) NOT NULL PRIMARY KEY, ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, clinic VARCHAR(40) NOT NULL, hook_id VARCHAR(40) NOT NULL, event VARCHAR(40) NOT NULL, status VARCHAR(10) NOT NULL, http INT NOT NULL DEFAULT 0, ms INT NOT NULL DEFAULT 0, error VARCHAR(200) NOT NULL DEFAULT '', attempts INT NOT NULL DEFAULT 1, payload MEDIUMTEXT NOT NULL, KEY idx_clinic_ts (clinic, ts), KEY idx_status (status, ts)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     } }
 ];
 const BACKUP_FULL_TABLES = ["clinics", "records", "counters", "platform_config", "pay_requests", "ai_usage", "owner_log", "notices", "notice_reads"];
@@ -869,6 +875,49 @@ app.post("/api/master/backups/:id/restore", masterAuth, async (req, res) => {
   } catch (e) { await ownerLog("restore-failed", String((req.body || {}).clinic || ""), errMsg(e)); res.status(e.status || 500).json({ error: errMsg(e) }); }
 });
 /* Automatic daily / weekly / monthly backup: Vercel Cron (CRON_SECRET zaroori) ya server khud har ghante check karta hai */
+
+/* ===== Outbound webhooks: events -> signed POST to the clinic's own URLs (retry + log). Vercel mein background worker nahi hota, isliye
+   pehli koshish request ke andar (max ~3 sec), phir fail hone par daily cron / "Retry" button. ===== */
+const whCache = new Map();
+async function whHooks(clinic) {
+  const c = whCache.get(clinic); if (c && Date.now() - c.t < 30000) return c.hooks;
+  const [rows] = await pool.query("SELECT id,url,secret,events FROM webhooks WHERE clinic=? AND active=1", [clinic]);
+  whCache.set(clinic, { t: Date.now(), hooks: rows }); return rows;
+}
+async function whRecord(h, evt, r, attempt, logId) {
+  const status = r.ok ? "ok" : (attempt >= WH.MAX_ATTEMPTS ? "dead" : "failed");
+  try {
+    if (logId) await pool.query("UPDATE webhook_log SET status=?, http=?, ms=?, error=?, attempts=? WHERE id=?", [status, r.status, r.ms, String(r.error || "").slice(0, 200), attempt, logId]);
+    else await pool.query("INSERT INTO webhook_log (id,clinic,hook_id,event,status,http,ms,error,attempts,payload) VALUES (?,?,?,?,?,?,?,?,?,?)", [evt.id + "_" + h.id, evt.clinic, h.id, evt.type, status, r.status, r.ms, String(r.error || "").slice(0, 200), attempt, JSON.stringify(evt)]);
+  } catch (e) { console.error("webhook log:", errMsg(e)); }
+}
+async function whSend(h, evt, attempt, logId) { const r = await WH.deliver(h, evt); await whRecord(h, evt, r, attempt, logId); return r; }
+const WH_STORES = new Set(["visits", "payments", "leads", "labreports", "hms"]);
+async function whDispatch(clinic, store, rec, old) {
+  try {
+    const evs = WH.eventsFor(store, rec, old); if (!evs.length) return;
+    const hooks = await whHooks(clinic); if (!hooks.length) return;
+    const jobs = [];
+    for (const e of evs) for (const h of hooks) {
+      let subs = []; try { subs = JSON.parse(h.events || "[]"); } catch (_) {}
+      if (subs.indexOf(e.type) >= 0) jobs.push(whSend(h, WH.mkEvent(clinic, e.type, e.data), 1));
+    }
+    if (jobs.length) await Promise.race([Promise.all(jobs), new Promise(r => setTimeout(r, 3500))]);
+  } catch (e) { console.error("webhook dispatch:", errMsg(e)); }
+}
+async function whRetryDue(clinic) {
+  const [rows] = await pool.query("SELECT l.id,l.attempts,l.payload,l.hook_id,h.url,h.secret,h.active FROM webhook_log l JOIN webhooks h ON h.id=l.hook_id WHERE l.status='failed' AND l.attempts<? AND l.ts>DATE_SUB(NOW(), INTERVAL 3 DAY)" + (clinic ? " AND l.clinic=?" : "") + " ORDER BY l.ts LIMIT 50", clinic ? [WH.MAX_ATTEMPTS, clinic] : [WH.MAX_ATTEMPTS]);
+  let done = 0;
+  for (const r of rows) { if (!r.active) continue; let evt; try { evt = JSON.parse(r.payload); } catch (_) { continue; } await whSend({ id: r.hook_id, url: r.url, secret: r.secret }, evt, r.attempts + 1, r.id); done++; }
+  return done;
+}
+app.get("/api/cron/webhooks", async (req, res) => {
+  try {
+    if (!CRON_SECRET) return res.status(503).json({ error: "CRON_SECRET is not configured" });
+    if (!safeEq(String(req.get("authorization") || ""), "Bearer " + CRON_SECRET)) return res.status(401).json({ error: "Unauthorized" });
+    res.json({ ok: true, retried: await whRetryDue(null) });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
 app.get("/api/cron/backup", async (req, res) => {
   try {
     if (!CRON_SECRET) return res.status(503).json({ error: "CRON_SECRET is not configured" });
@@ -1766,6 +1815,75 @@ const trashReadOk = (req, res) => { if (req.params.store !== "trash" || req.owne
 const patdocReadOk = (req, res) => { if ((req.params.store !== "patdocs" && req.params.store !== "patdocdata") || req.owner || SEC.canAny(req.user, ["patients", "emr"], req.clinicType)) return true; res.status(403).json({ error: "You do not have permission to view patient documents." }); return false; };
 /* ===== LIVE SYNC PULSE: dusre device par kya badla? (sirf store + id wapas, data nahi; data normal route se ijazat ke saath aata hai) ===== */
 const PULSE_STORES = ["patients","visits","payments","doctors","tests","expenses","appointments","leads","staff","attendance","usreports","labreports","inventory","distorders","distledger","distmaster","diststores","patdocs","trash","settings","nursing","hms"];
+
+/* ---- Integrations (webhooks) management: Owner ya "settings" permission wala user ---- */
+const whAuth = (req, res) => { if (req.owner || SEC.canUser(req.user, "settings", req.clinicType)) return true; res.status(403).json({ error: "You do not have permission to manage integrations." }); return false; };
+const whEvents = a => (Array.isArray(a) ? a : []).filter(e => WH.EVENTS.indexOf(e) >= 0);
+app.get("/api/webhooks", async (req, res) => {
+  if (!whAuth(req, res)) return;
+  try {
+    const [rows] = await pool.query("SELECT id,url,secret,events,active,created FROM webhooks WHERE clinic=? ORDER BY created", [req.clinic]);
+    res.json({ allEvents: WH.EVENTS, hooks: rows.map(h => { let ev = []; try { ev = JSON.parse(h.events); } catch (_) {} return { id: h.id, url: h.url, secretHint: "…" + String(h.secret).slice(-4), events: ev, active: !!h.active, created: h.created }; }) });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.get("/api/webhooks/log", async (req, res) => {
+  if (!whAuth(req, res)) return;
+  try { const [rows] = await pool.query("SELECT id,ts,hook_id,event,status,http,ms,error,attempts FROM webhook_log WHERE clinic=? ORDER BY ts DESC LIMIT 100", [req.clinic]); res.json(rows); }
+  catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.post("/api/webhooks/log/:id/retry", async (req, res) => {
+  if (!whAuth(req, res)) return;
+  try {
+    const [rows] = await pool.query("SELECT l.id,l.attempts,l.payload,l.hook_id,h.url,h.secret FROM webhook_log l JOIN webhooks h ON h.id=l.hook_id WHERE l.id=? AND l.clinic=?", [req.params.id, req.clinic]);
+    if (!rows.length) return res.status(404).json({ error: "Not found" });
+    const r = rows[0]; let evt; try { evt = JSON.parse(r.payload); } catch (_) { return res.status(500).json({ error: "Stored payload is damaged" }); }
+    const out = await whSend({ id: r.hook_id, url: r.url, secret: r.secret }, evt, Math.min(r.attempts + 1, WH.MAX_ATTEMPTS), r.id);
+    res.json({ ok: out.ok, status: out.status, error: out.error });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.post("/api/webhooks", async (req, res) => {
+  if (!whAuth(req, res)) return;
+  try {
+    const b = req.body || {}, chk = await WH.checkUrl(b.url), events = whEvents(b.events);
+    if (!chk.ok) return res.status(400).json({ error: chk.reason });
+    if (!events.length) return res.status(400).json({ error: "Select at least one event." });
+    const [[n]] = await pool.query("SELECT COUNT(*) AS n FROM webhooks WHERE clinic=?", [req.clinic]);
+    if (n.n >= 5) return res.status(400).json({ error: "Maximum 5 webhooks per clinic." });
+    const id = "wh_" + require("crypto").randomBytes(6).toString("hex"), secret = WH.newSecret();
+    await pool.query("INSERT INTO webhooks (id,clinic,url,secret,events,active) VALUES (?,?,?,?,?,1)", [id, req.clinic, chk.url, secret, JSON.stringify(events)]);
+    whCache.delete(req.clinic);
+    res.json({ id, url: chk.url, events, secret, note: "Copy the secret now. It is shown only once." });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.put("/api/webhooks/:id", async (req, res) => {
+  if (!whAuth(req, res)) return;
+  try {
+    const b = req.body || {}, sets = [], vals = [];
+    if (b.url !== undefined) { const chk = await WH.checkUrl(b.url); if (!chk.ok) return res.status(400).json({ error: chk.reason }); sets.push("url=?"); vals.push(chk.url); }
+    if (b.events !== undefined) { const ev = whEvents(b.events); if (!ev.length) return res.status(400).json({ error: "Select at least one event." }); sets.push("events=?"); vals.push(JSON.stringify(ev)); }
+    if (b.active !== undefined) { sets.push("active=?"); vals.push(b.active ? 1 : 0); }
+    if (!sets.length) return res.json({ ok: true });
+    const [r] = await pool.query("UPDATE webhooks SET " + sets.join(",") + " WHERE id=? AND clinic=?", vals.concat([req.params.id, req.clinic]));
+    whCache.delete(req.clinic);
+    if (!r.affectedRows) return res.status(404).json({ error: "Not found" });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.delete("/api/webhooks/:id", async (req, res) => {
+  if (!whAuth(req, res)) return;
+  try { await pool.query("DELETE FROM webhooks WHERE id=? AND clinic=?", [req.params.id, req.clinic]); whCache.delete(req.clinic); res.json({ ok: true }); }
+  catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.post("/api/webhooks/:id/test", async (req, res) => {
+  if (!whAuth(req, res)) return;
+  try {
+    const [rows] = await pool.query("SELECT id,url,secret FROM webhooks WHERE id=? AND clinic=?", [req.params.id, req.clinic]);
+    if (!rows.length) return res.status(404).json({ error: "Not found" });
+    const evt = WH.mkEvent(req.clinic, "ping", { message: "Test event from ZainMed" });
+    const out = await whSend(rows[0], evt, 1);
+    res.json({ ok: out.ok, status: out.status, ms: out.ms, error: out.error });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
 app.get("/api/sync/pulse", async (req, res) => {
   try {
     const [[t]] = await pool.query("SELECT UNIX_TIMESTAMP() AS n");
@@ -1889,6 +2007,8 @@ app.put("/api/:store", async (req, res) => {
   if (req.params.store === "counters") return res.status(403).json({ error: "Counters can only be changed through the sequence API." });
   try {
     let body = req.params.store === "users" ? await prepUser(req.clinic, req.body) : req.body;
+    let oldRec = null;
+    if (WH_STORES.has(req.params.store)) { const [orr] = await pool.query("SELECT data FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, req.params.store, id]); if (orr.length) { try { oldRec = JSON.parse(orr[0].data); } catch (_) {} } }
     if (req.params.store === "labreports") { body = await labPrepare(req, res, id, body); if (!body) return; }
     if (req.params.store === "hms") { body = await hmsPrepare(req, res, id, body); if (!body) return; }
     if (req.params.store === "nursing") {
@@ -1906,6 +2026,7 @@ app.put("/api/:store", async (req, res) => {
     await pool.query("INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?)" + (req.params.store === "nursing" ? "" : " ON DUPLICATE KEY UPDATE data=VALUES(data)"),
       [req.clinic, req.params.store, id, JSON.stringify(body)]);
     if (req.params.store === "users") dropUserCache(req.clinic);
+    if (WH_STORES.has(req.params.store)) await whDispatch(req.clinic, req.params.store, body, oldRec);
     res.json(req.params.store === "users" ? SEC.publicUser(body) : body);
   } catch (e) { res.status(e.status || 500).json({ error: errMsg(e) }); }
 });
