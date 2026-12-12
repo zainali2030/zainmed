@@ -92,3 +92,39 @@ test("nursing observations are restricted to nursing or EMR permission", () => {
   assert.equal(S.canReadStore(reception, "nursing"), false);
   assert.equal(S.canWriteStore(reception, "nursing"), false);
 });
+
+/* Phase 1: store permissions (read + write) */
+test("counters: koi user seedha nahi likh sakta (sirf /api/seq se)", () => {
+  assert.equal(S.canWriteStore({ role: "admin" }, "counters", "clinic"), false);
+});
+test("xrayimg: lab / medical store wale nahi likh sakte, ultrasound wale likh sakte hain", () => {
+  assert.equal(S.canWriteStore({ role: "lab" }, "xrayimg", "clinic"), false);
+  assert.equal(S.canWriteStore({ role: "medicalstore" }, "xrayimg", "clinic"), false);
+  assert.equal(S.canWriteStore({ role: "admin" }, "xrayimg", "clinic"), true);
+});
+test("trash: delete ki ijazat ke baghair nahi", () => {
+  assert.equal(S.canWriteStore({ role: "receptionist", custom: true, permissions: ["newvisit"] }, "trash", "clinic"), false);
+  assert.equal(S.canWriteStore({ role: "receptionist", custom: true, permissions: ["delete"] }, "trash", "clinic"), true);
+});
+test("users store sirf owner likh sakta hai", () => {
+  assert.equal(S.canWriteStore({ role: "admin" }, "users", "clinic"), false);
+  assert.equal(S.canWriteStore({ role: "owner" }, "users", "clinic"), true);
+});
+test("read: medical store wala patients nahi parh sakta; bina login kuch nahi", () => {
+  assert.equal(S.canReadStore({ role: "medicalstore" }, "patients", "clinic"), false);
+  assert.equal(S.canReadStore({ role: "medicalstore" }, "inventory", "clinic"), true);
+  assert.equal(S.canReadStore(null, "patients", "clinic"), false);
+});
+test("token: bahut lamba / ghalat shakal wala token reject", () => {
+  assert.equal(S.verifyToken("a.b.c", "x".repeat(40)), null);
+  assert.equal(S.verifyToken("x".repeat(9000), "x".repeat(40)), null);
+  assert.equal(S.verifyToken("", "x".repeat(40)), null);
+});
+
+test("nurse (emr + nursing) doctors ki list parh sakti hai magar likh nahi sakti", () => {
+  const nurse = { role: "nurse", custom: true, permissions: ["dashboard", "emr", "nursing"] };
+  assert.equal(S.canReadStore(nurse, "doctors", "clinic"), true);
+  assert.equal(S.canWriteStore(nurse, "doctors", "clinic"), false);
+  assert.equal(S.canReadStore(nurse, "nursing", "clinic"), true);
+  assert.equal(S.canReadStore(nurse, "payments", "clinic"), false);
+});

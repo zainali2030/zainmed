@@ -72,7 +72,7 @@ const masterLimiter = sharedLim("master", { max: 8,  windowMs: 15 * 60000, lockM
 const aiLimiter     = SEC.makeLimiter({ max: 30, windowMs: 60000,      lockMs: 1000 });         /* AI / scan: 30 requests per minute per user */
 
 const STORES = ["patients","visits","doctors","tests","payments","expenses","users","settings","audit","counters",
-                "appointments","leads","inventory","staff","usreports","labreports","attendance","diststores","distorders","distledger","distmaster","trash","xrayimg","patdocs","patdocdata","nursing"];
+                "appointments","leads","inventory","staff","usreports","labreports","attendance","diststores","distorders","distledger","distmaster","trash","xrayimg","patdocs","patdocdata","nursing","hms"];
 const ALL_PERMS = ["distributor","dashboard","newvisit","patients","emr","doctors","lab","ultrasound","injection","billing","expenses","reports",
                    "appointments","leads","inventory","staff","agent","users","settings","backup","delete","nursing"];
 const DEFAULT_CLINIC = "abraj";
@@ -1765,7 +1765,7 @@ const trashReadOk = (req, res) => { if (req.params.store !== "trash" || req.owne
 /* Patient documents (reports, CNIC, scans): sirf Patients / EMR ki ijazat wale users parh sakte hain */
 const patdocReadOk = (req, res) => { if ((req.params.store !== "patdocs" && req.params.store !== "patdocdata") || req.owner || SEC.canAny(req.user, ["patients", "emr"], req.clinicType)) return true; res.status(403).json({ error: "You do not have permission to view patient documents." }); return false; };
 /* ===== LIVE SYNC PULSE: dusre device par kya badla? (sirf store + id wapas, data nahi; data normal route se ijazat ke saath aata hai) ===== */
-const PULSE_STORES = ["patients","visits","payments","doctors","tests","expenses","appointments","leads","staff","attendance","usreports","labreports","inventory","distorders","distledger","distmaster","diststores","patdocs","trash","settings","nursing"];
+const PULSE_STORES = ["patients","visits","payments","doctors","tests","expenses","appointments","leads","staff","attendance","usreports","labreports","inventory","distorders","distledger","distmaster","diststores","patdocs","trash","settings","nursing","hms"];
 app.get("/api/sync/pulse", async (req, res) => {
   try {
     const [[t]] = await pool.query("SELECT UNIX_TIMESTAMP() AS n");
@@ -1782,7 +1782,9 @@ app.get("/api/:store", async (req, res) => {
   if (!okStore(req, res)) return;
   if (!storeReadOk(req, req.params.store)) return res.json([]);
   if (!trashReadOk(req, res) || !patdocReadOk(req, res)) return;
-  try { const rows = await loadStore(req.clinic, req.params.store); res.json(req.params.store === "users" ? rows.map(SEC.publicUser) : rows); }
+  try { let rows = await loadStore(req.clinic, req.params.store);
+    if (req.params.store === "hms" && !req.owner) rows = rows.filter(r => SEC.hmsKindOk(req.user, r && r.kind, "read", req.clinicType));
+    res.json(req.params.store === "users" ? rows.map(SEC.publicUser) : rows); }
   catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 app.get("/api/:store/:id", async (req, res) => {
@@ -1791,10 +1793,69 @@ app.get("/api/:store/:id", async (req, res) => {
   if (!trashReadOk(req, res) || !patdocReadOk(req, res)) return;
   try {
     const [rows] = await pool.query("SELECT data FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, req.params.store, req.params.id]);
-    const rec = rows.length ? parseRow(rows[0]) : null;
+    let rec = rows.length ? parseRow(rows[0]) : null;
+    if (rec && req.params.store === "hms" && !req.owner && !SEC.hmsKindOk(req.user, rec.kind, "read", req.clinicType)) rec = null;
     res.json(req.params.store === "users" ? SEC.publicUser(rec) : rec);
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
+
+/* ===== Hospital modules (store "hms"): radiology / discharge summary / MAR / dispensing — server-side rules ===== */
+const HMS_APPEND_ONLY = new Set(["mar_dose", "dispense"]);
+const isYMD = x => /^\d{4}-\d{2}-\d{2}$/.test(String(x || ""));
+const HMS_STATUS = { radiology: ["Requested","Scheduled","Done","Reported","Verified","Cancelled"], discharge: ["Draft","Finalized"], mar_order: ["Active","Stopped"], mar_dose: ["Given","Held","Refused"], dispense: ["Dispensed"] };
+async function hmsPrepare(req, res, id, b) {
+  const fail = (m, c) => { res.status(c || 400).json({ error: m }); return null; };
+  if (!b || typeof b !== "object") return fail("Invalid record.");
+  const kind = b.kind;
+  if (!SEC.HMS_KINDS[kind]) return fail("Unknown record type.");
+  if (!req.owner && !SEC.hmsKindOk(req.user, kind, "write", req.clinicType)) return fail("You do not have permission for this record type.", 403);
+  if (HMS_STATUS[kind].indexOf(b.status) < 0) return fail("Invalid status.");
+  if (!b.patientId || !b.patientName) return fail("A patient is required.");
+  const [rows] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='hms' AND id=?", [req.clinic, id]);
+  let old = null; if (rows.length) { try { old = JSON.parse(rows[0].data); } catch (_) {} }
+  if (old) {
+    if (old.kind !== kind) return fail("Record type cannot be changed.", 409);
+    if (HMS_APPEND_ONLY.has(kind)) return fail("This record is final and cannot be edited.", 409);
+    if (old.locked && !req.owner) return fail("This record is verified/finalized and locked. Create a new record or ask the Owner.", 409);
+  }
+  const now = new Date().toISOString();
+  if (kind === "radiology") {
+    if (!String(b.study || "").trim() || !String(b.modality || "").trim()) return fail("Modality and study are required.");
+    if (["Reported", "Verified"].indexOf(b.status) >= 0) {
+      if (!req.owner && !SEC.canUser(req.user, "ultrasound", req.clinicType)) return fail("Only the radiology staff can report or verify.", 403);
+      if (!String(b.findings || "").trim() || !String(b.impression || "").trim()) return fail("Findings and impression are required before reporting.");
+    }
+    if (b.status === "Verified" && (!old || old.status !== "Reported")) return fail("A report must be saved as Reported before it is verified.");
+    if (b.status === "Verified" && old && old.reportedBy === req.user.username && !req.owner) return fail("A report must be verified by a different person than the one who reported it.", 403);
+    if (b.status === "Reported") b.reportedBy = req.user.username, b.reportedAt = now;
+    if (b.status === "Verified") { b.verifiedBy = req.user.username; b.verifiedAt = now; b.reportedBy = old.reportedBy; b.reportedAt = old.reportedAt; }
+    b.locked = b.status === "Verified";
+  } else if (kind === "discharge") {
+    if (b.status === "Finalized" && (!String(b.diagnosis || "").trim() || !String(b.condition || "").trim())) return fail("Final diagnosis and condition at discharge are required to finalize.");
+    b.locked = b.status === "Finalized";
+    if (b.status === "Finalized") { b.finalizedBy = req.user.username; b.finalizedAt = now; }
+  } else if (kind === "mar_order") {
+    if (!String(b.drug || "").trim() || !String(b.dose || "").trim() || !String(b.route || "").trim() || !String(b.frequency || "").trim()) return fail("Drug, dose, route and frequency are required.");
+    if (!b.admissionId) return fail("An admission is required.");
+  } else if (kind === "mar_dose") {
+    if (!b.orderId || !b.admissionId || !isYMD(b.date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(b.time || ""))) return fail("A valid order, date and time are required.");
+    if (b.status !== "Given" && !String(b.reason || "").trim()) return fail("A reason is required when a dose is held or refused.");
+    const [adm] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='leads' AND id=?", [req.clinic, String(b.admissionId)]);
+    let a = null; try { a = adm.length ? JSON.parse(adm[0].data) : null; } catch (_) {}
+    if (!a || a._adm !== 1 || a.status !== "Admitted" || String(a.patientId) !== String(b.patientId)) return fail("Doses can only be recorded for a currently admitted patient.");
+    const [ord] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='hms' AND id=?", [req.clinic, String(b.orderId)]);
+    let o = null; try { o = ord.length ? JSON.parse(ord[0].data) : null; } catch (_) {}
+    if (!o || o.kind !== "mar_order" || o.status !== "Active" || String(o.admissionId) !== String(b.admissionId)) return fail("This medication order is not active for this admission.");
+    b.drug = o.drug; b.dose = o.dose; b.route = o.route; b.locked = true;
+  } else if (kind === "dispense") {
+    if (!Array.isArray(b.items) || !b.items.length) return fail("Nothing to dispense.");
+    for (const it of b.items) if (!it || !it.name || !(Number(it.qty) > 0) || !(Number(it.price) >= 0)) return fail("Each item needs a name, a quantity above zero and a valid price.");
+    b.locked = true;
+  }
+  b.by = (old && old.by) || req.user.username; b.at = (old && old.at) || now; b.updatedBy = req.user.username; b.updatedAt = now;
+  b.id = id;
+  return b;
+}
 app.put("/api/:store", async (req, res) => {
   if (!okStore(req, res) || !storeWriteOk(req, res, req.params.store)) return;
   const id = recId(req.body);
@@ -1808,6 +1869,7 @@ app.put("/api/:store", async (req, res) => {
   if (req.params.store === "counters") return res.status(403).json({ error: "Counters can only be changed through the sequence API." });
   try {
     let body = req.params.store === "users" ? await prepUser(req.clinic, req.body) : req.body;
+    if (req.params.store === "hms") { body = await hmsPrepare(req, res, id, body); if (!body) return; }
     if (req.params.store === "nursing") {
       const n = body || {}, numeric = [["systolic",0,300],["diastolic",0,200],["pulse",0,300],["tempC",25,45],["respRate",0,100],["spo2",0,100],["bloodSugar",0,1000],["painScore",0,10]];
       if (!n.admissionId || !n.patientId || !/^\d{4}-\d{2}-\d{2}$/.test(String(n.date||"")) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(n.time||""))) return res.status(400).json({ error: "A valid admission, patient, date and time are required." });
@@ -1828,6 +1890,7 @@ app.put("/api/:store", async (req, res) => {
 });
 app.post("/api/:store/bulk", async (req, res) => {
   if (!okStore(req, res) || !storeWriteOk(req, res, req.params.store)) return;
+  if (req.params.store === "hms" && !req.owner) return res.status(403).json({ error: "Hospital module records must be saved one at a time." });
   const arr = Array.isArray(req.body) ? req.body : [];
   if (req.params.store === "counters") return res.status(403).json({ error: "Counters can only be changed through the sequence API." });
   if (req.params.store === "nursing" && !req.owner) return res.status(403).json({ error: "Nursing observations must be created one at a time and cannot be bulk edited." });
@@ -1855,6 +1918,7 @@ app.post("/api/:store/bulk", async (req, res) => {
 });
 app.delete("/api/:store/:id", async (req, res) => {
   if (!okStore(req, res) || !storeWriteOk(req, res, req.params.store)) return;
+  if (req.params.store === "hms" && !req.owner) return res.status(403).json({ error: "Hospital records cannot be deleted. Cancel or correct them instead." });
   if (["audit","counters","nursing"].includes(req.params.store)) return res.status(403).json({ error: "This store is append-only or server-managed." });
   if (!req.owner && DELETE_NEEDS_PERM.has(req.params.store) && !SEC.canUser(req.user, "delete", req.clinicType))
     return res.status(403).json({ error: "You do not have permission to delete." });

@@ -123,7 +123,7 @@ const STORE_WRITE = {
   leads: ["emr", "leads", "billing"], inventory: ["inventory"],
   diststores: ["distributor"], distorders: ["distributor"], distledger: ["distributor"], distmaster: ["distributor"],
   patdocs: ["patients", "emr"], patdocdata: ["patients", "emr"], nursing: ["nursing", "emr"],
-  xrayimg: ["ultrasound", "emr"], trash: ["delete"],
+  xrayimg: ["ultrasound", "emr"], trash: ["delete"], hms: ["ultrasound", "emr", "nursing", "inventory"],
   audit: null,                         /* users may append their own activity; API makes entries append-only */
   counters: [],                        /* counters are managed only by /api/seq */
   users: ["users"], settings: ["settings"]
@@ -131,14 +131,27 @@ const STORE_WRITE = {
 /* Read permissions are separate from write permissions. */
 const STORE_READ = {
   patients: ["patients", "newvisit", "emr"], visits: ["newvisit", "patients", "emr", "billing"],
-  doctors: ["doctors", "appointments", "newvisit"], tests: ["lab", "ultrasound", "injection", "newvisit"],
+  doctors: ["doctors", "appointments", "newvisit", "emr"], tests: ["lab", "ultrasound", "injection", "newvisit"],
   payments: ["billing"], expenses: ["expenses"], users: ["users"], settings: ["settings"],
   audit: ["reports"], counters: [], appointments: ["appointments", "newvisit"],
   leads: ["emr", "leads", "billing"], inventory: ["inventory"], staff: ["staff"], attendance: ["staff"],
   usreports: ["ultrasound", "emr"], labreports: ["lab", "emr"],
   diststores: ["distributor"], distorders: ["distributor"], distledger: ["distributor"], distmaster: ["distributor"],
-  trash: ["delete"], xrayimg: ["ultrasound", "emr"], patdocs: ["patients", "emr"], patdocdata: ["patients", "emr"], nursing: ["nursing", "emr"]
+  trash: ["delete"], xrayimg: ["ultrasound", "emr"], patdocs: ["patients", "emr"], patdocdata: ["patients", "emr"], nursing: ["nursing", "emr"], hms: ["ultrasound", "emr", "nursing", "inventory"]
 };
+/* Hospital modules ("hms" store): har record-type (kind) ki apni read / write ijazat. Store-level check sirf pehla darwaza hai. */
+const HMS_KINDS = {
+  radiology:  { read: ["ultrasound", "emr"],  write: ["ultrasound", "emr"] },   /* request: emr/ultrasound; report+verify: sirf ultrasound (server check) */
+  discharge:  { read: ["emr"],                write: ["emr"] },
+  mar_order:  { read: ["emr", "nursing"],     write: ["emr"] },
+  mar_dose:   { read: ["emr", "nursing"],     write: ["nursing"] },
+  dispense:   { read: ["inventory"],          write: ["inventory"] }
+};
+function hmsKindOk(user, kind, mode, clinicType) {
+  const k = HMS_KINDS[kind]; if (!k || !user) return false;
+  if (user.role === "owner") return true;
+  return canAny(user, k[mode === "write" ? "write" : "read"], clinicType);
+}
 function canReadStore(user, store, clinicType) {
   if (!user) return false;
   if (user.role === "owner") return true;
@@ -159,4 +172,4 @@ function publicUser(u) {
   const o = Object.assign({}, u); delete o.password; delete o.pw; delete o.passwordHash; return o;
 }
 
-module.exports = { hashPassword, hashPasswordSync, verifyPassword, isHashed, signToken, verifyToken, makeLimiter, canUser, canAny, canWriteStore, canReadStore, publicUser, STORE_WRITE, STORE_READ };
+module.exports = { hashPassword, hashPasswordSync, verifyPassword, isHashed, signToken, verifyToken, makeLimiter, canUser, canAny, canWriteStore, canReadStore, hmsKindOk, HMS_KINDS, publicUser, STORE_WRITE, STORE_READ };
