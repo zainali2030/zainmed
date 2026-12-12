@@ -2347,6 +2347,7 @@ $$("[data-nav2]").forEach(b=>b.onclick=()=>go(b.dataset.nav2));
 $("#dr-sel").onchange=e=>{app.dashRange=e.target.value;if(app.dashRange==="custom"&&!app.dashCust)app.dashCust={f:ZC.dash.from||today(),t:ZC.dash.to||today()};pageDashboard()};
 const _df=$("#dr-f"),_dt=$("#dr-t");if(_df)_df.onchange=_dt.onchange=()=>{app.dashCust={f:_df.value||today(),t:_dt.value||today()};pageDashboard()};
 try{zmDashApply()}catch(e){}
+try{const hx=document.createElement("div");hx.id="hx-snap";$("#page").appendChild(hx);hxSnapshot(hx,DR.f,DR.t,C).catch(e=>{hx.innerHTML=""})}catch(e){}
 const filt=()=>{
 const q=$("#d-q").value.trim().toLowerCase(),dt=$("#d-date").value,doc=$("#d-doc").value,stt=$("#d-status").value;
 let list=app.visits.filter(v=>(!dt||v.date===dt)&&(!doc||v.doctorId===doc)&&(!stt||v.status===stt));
@@ -6269,10 +6270,37 @@ draw();
 /* ============================================================
 REPORTS
 ============================================================ */
+/* ===== Excel export (HTML table .xls — Excel / Sheets / Numbers sab kholte hain) ===== */
+function downloadXLS(name,title,headers,rows){
+const t=v=>String(v==null?"":v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+const html='<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"><!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Report</x:Name></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]--></head><body><table border="1"><tr><td colspan="'+headers.length+'"><b>'+t(title)+'</b></td></tr><tr>'+headers.map(h=>'<th style="background:#e2e8f0">'+t(h)+'</th>').join("")+'</tr>'+rows.map(r=>'<tr>'+r.map(c=>'<td style="mso-number-format:\\@">'+t(c)+'</td>').join("")+'</tr>').join("")+'</table></body></html>';
+download(name,"﻿"+html,"application/vnd.ms-excel;charset=utf-8;")}
+/* ===== Dashboard: hospital snapshot (sirf wahi cards jin ki user ko ijazat hai) ===== */
+async function hxSnapshot(box,from,to,C){
+const cards=[],td=today(),add=(ic,lb,val,sub,go,warn)=>cards.push('<div class="stat kpi" style="--c:'+(warn?"#ef4444":"#6366f1")+';cursor:'+(go?"pointer":"default")+'" '+(go?'data-hxgo="'+go+'"':"")+'><div class="kpi-top"><div class="ico">'+ic+'</div><div class="lbl">'+lb+'</div></div><div class="val">'+val+'</div><div class="kpi-bot"><div class="sub">'+(sub||"")+'</div></div></div>');
+if(can("emr")){const adm=admAll(),act=adm.filter(a=>a.status==="Admitted"),beds=admBeds(),occ=beds.filter(b=>admBedState(b)==="Occupied").length,free=beds.filter(b=>admBedState(b)==="Available").length,dis=adm.filter(a=>a.status==="Discharged"&&a.dischargeDate&&inRange(a.dischargeDate,from,to)).length;
+add("🛏","Admitted now",act.length,"Admissions in period: "+adm.filter(a=>inRange(a.admitDate||"",from,to)).length,"admission");
+add("🏥","Bed occupancy",(beds.length?Math.round(occ/beds.length*100):0)+"%",free+" available of "+beds.length,"admission");
+add("🚪","Discharged (period)",dis,"","admission");
+const noObs=act.filter(a=>!(app.nursing||[]).some(n=>n.admissionId===a.id&&n.date===td)).length;
+if(can("nursing")||can("emr"))add("🩺","No vitals today",noObs,"Admitted patients","admission",noObs>0)}
+if(can("lab")||can("emr")){const lr=app.labreports||[],aw=lr.filter(r=>r.sampleStatus!=="Rejected"&&r.verificationStatus!=="Verified"&&(r.tests||[]).some(t=>lbFilled(t)>0)).length,ap=lr.filter(r=>r.verificationStatus==="Verified"&&r.doctorApprovalStatus!=="Approved").length,cr=lr.filter(r=>r.sampleStatus!=="Rejected"&&r.verificationStatus!=="Verified"&&lbCritical(r).length).length;
+add("🧪","Lab: to verify",aw,ap+" awaiting doctor approval","lab");if(cr)add("🚨","Lab critical",cr,"Not yet acted on","lab",true)}
+let inv=[],hms=[];
+if(can("inventory")){try{inv=(await qGetAll("inventory"))||[]}catch(e){}}
+if(can("ultrasound")||can("emr")){try{hms=(await qGetAll("hms"))||[]}catch(e){}}
+if(can("inventory")){const prods=inv.filter(x=>x.kind==="product"),sales=inv.filter(x=>x.kind==="sale"&&inRange(x.date||"",from,to)),tot=sales.reduce((a,x)=>a+num(x.total),0),low=prods.filter(p=>num(p.stock)<=num(p.reorderLevel||5)).length,ex=prods.filter(p=>pxExpiredQty(p)>0).length;
+add("💊","Pharmacy sales",C+" "+fmtMoney(tot),sales.length+" bills","ms_dashboard");add("📦","Low stock",low,ex?ex+" with expired stock":"","ms_stock",low>0||ex>0)}
+if(can("ultrasound")||can("emr")){const rd=hms.filter(x=>x.kind==="radiology"),pend=rd.filter(x=>["Requested","Scheduled","Done"].indexOf(x.status)>=0).length,ver=rd.filter(x=>x.status==="Reported").length;
+add("☢️","Radiology pending",pend,ver+" awaiting verification","radiology",pend>5)}
+if(!cards.length){box.innerHTML="";return}
+box.innerHTML='<h3 class="mt mb">🏥 Hospital snapshot <span class="hint" style="font-weight:400">('+fmtDate(from)+' – '+fmtDate(to)+')</span></h3><div class="grid g4 mb">'+cards.join("")+'</div>';
+box.querySelectorAll("[data-hxgo]").forEach(b=>b.onclick=()=>go(b.dataset.hxgo))}
 function pageReports(){
 const s=app.settings,C=s.currency;
-const TYPES=[["daily-patients","Daily Patient Report"],["daily-collection","Daily Collection Report"],["monthly-collection","Monthly Collection Report"],["doctor-patients","Doctor-wise Patients"],["doctor-collection","Doctor-wise Collection & Commission"],["lab","Laboratory Report"],["ultrasound","Ultrasound Report"],["expenses","Expense Report"],["dues","Due / Balance Report"],["patient-history","Patient History Report"],["audit","Audit Log / Activity Report"]];
-let type="daily-patients",from=today(),to=today(),mrq="";
+const TYPES=[["daily-patients","Daily Patient Report"],["daily-collection","Daily Collection Report"],["monthly-collection","Monthly Collection Report"],["doctor-patients","Doctor-wise Patients"],["doctor-collection","Doctor-wise Collection & Commission"],["lab","Laboratory Report"],["ultrasound","Ultrasound Report"],["expenses","Expense Report"],["dues","Due / Balance Report"],["patient-history","Patient History Report"],["audit","Audit Log / Activity Report"]].concat(can("emr")?[["ipd","IPD — Admissions & Billing"],["bed","Bed Occupancy (now)"],["nursegap","Nursing — Days Without Observations"],["discharges","Discharge Summaries"]]:[]).concat(can("inventory")?[["pharm-sales","Pharmacy — Sales & Profit"],["pharm-stock","Pharmacy — Batch-wise Stock & Expiry"],["dispense","Pharmacy — Rx Dispensing"]]:[]).concat(can("ultrasound")||can("emr")?[["radiology","Radiology — X-Ray / CT / MRI"]]:[]);
+let type="daily-patients",from=today(),to=today(),mrq="",ext={inv:[],hms:[]};
+const loadExt=async()=>{try{if(can("inventory"))ext.inv=(await qGetAll("inventory"))||[]}catch(e){}try{if(can("ultrasound")||can("emr"))ext.hms=(await qGetAll("hms"))||[]}catch(e){}};
 const build=()=>{
 const visits=app.visits.filter(v=>v.status!=="Cancelled"&&inRange(v.date,from,to));
 const P=calcPeriod(app.visits,app.expenses,app.payments,from,to);
@@ -6337,6 +6365,26 @@ headers:["Date","Token","Doctor","Charges","Diagnosis","Total","Received","Due"]
 align:["left","center","left","left","left","right","right","right"],
 rows:vs.map(v=>[fmtDate(v.date),v.token,v.doctorName||"-",v.items.map(i=>i.description).join(", "),v.diagnosis||"-",T(v.total),T(v.received),T(v.due)]),
 summary:[["Total Visits",String(vs.length)],["Total Billed",C+" "+T(vs.reduce((a,b)=>a+b.total,0))],["Total Received",C+" "+T(vs.reduce((a,b)=>a+b.received,0))],["Outstanding",C+" "+T(vs.reduce((a,b)=>a+b.due,0))]]}}
+case"ipd":{const list=admAll().filter(a=>inRange(a.admitDate||"",from,to));let b=0,p=0,d=0;
+const rows=list.map(a=>{const k=admCalc(a);b+=k.total;p+=k.paid;d+=Math.max(0,k.bal);return[a.admissionNo,padMr(a.patientId),a.patientName,(a.wardName||"")+" / "+(a.bedNo||""),fmtDate(a.admitDate),a.dischargeDate?fmtDate(a.dischargeDate):"-",k.days,T(k.total),T(k.paid),T(k.bal),a.status]});
+return{title:"IPD — Admissions & Billing",headers:["Adm. No","MR No","Patient","Ward / Bed","Admitted","Discharged","Days","Billed","Paid","Balance","Status"],align:["left","left","left","left","left","left","center","right","right","right","center"],rows,summary:[["Admissions",String(list.length)],["Billed",C+" "+T(b)],["Received",C+" "+T(p)],["Outstanding",C+" "+T(d)]]}}
+case"bed":{const wards=admWards(),beds=admBeds();const rows=wards.map(w=>{const wb=beds.filter(x=>x.wardId===w.id),c=st=>wb.filter(x=>admBedState(x)===st).length,o=c("Occupied");return[w.name,w.type||"-",wb.length,o,c("Available"),c("Cleaning"),c("Reserved"),c("Maintenance"),(wb.length?Math.round(o/wb.length*100):0)+"%"]});
+return{title:"Bed Occupancy (as of now)",headers:["Ward","Type","Beds","Occupied","Available","Cleaning","Reserved","Maintenance","Occupancy"],align:["left","left","center","center","center","center","center","center","center"],rows,summary:[["Total beds",String(beds.length)],["Occupied",String(beds.filter(x=>admBedState(x)==="Occupied").length)],["Available",String(beds.filter(x=>admBedState(x)==="Available").length)]]}}
+case"nursegap":{const rows=[];const end=to>today()?today():to;
+admAll().forEach(a=>{const st=a.admitDate||end,last=a.status==="Admitted"?end:(a.dischargeDate||end);for(let d=new Date((st<from?from:st)+"T00:00:00");;d.setDate(d.getDate()+1)){const ds=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");if(ds>last||ds>end)break;if(!(app.nursing||[]).some(n=>n.admissionId===a.id&&n.date===ds))rows.push([a.admissionNo,a.patientName,(a.wardName||"")+" / "+(a.bedNo||""),fmtDate(ds),"Day "+(Math.round((new Date(ds+"T00:00:00")-new Date(st+"T00:00:00"))/86400000)+1)])}});
+return{title:"Nursing — Days Without Observations",headers:["Adm. No","Patient","Ward / Bed","Date","Day of stay"],align:["left","left","left","left","center"],rows,summary:[["Missed patient-days",String(rows.length)]]}}
+case"discharges":{const list=ext.hms.filter(x=>x.kind==="discharge"&&inRange((x.at||"").slice(0,10),from,to));
+return{title:"Discharge Summaries",headers:["Date","Admission","Patient","Final diagnosis","Condition","Bill approved","Status","By"],align:["left","left","left","left","left","center","center","left"],rows:list.map(x=>[fmtDate((x.at||"").slice(0,10)),x.admissionNo||"",x.patientName,x.diagnosis||"",x.condition||"",x.billApproved?"Yes":"No",x.status,x.finalizedBy||x.by||""]),summary:[["Summaries",String(list.length)],["Finalized",String(list.filter(x=>x.status==="Finalized").length)]]}}
+case"pharm-sales":{const sales=ext.inv.filter(x=>x.kind==="sale"&&inRange(x.date||"",from,to)).sort((a,b)=>String(b.date+b.time).localeCompare(a.date+a.time));let tot=0,paid=0,due=0,profit=0;
+const rows=sales.map(x=>{tot+=num(x.total);paid+=num(x.paid);due+=num(x.due);const pr=num(x.total)-(x.items||[]).reduce((a,i)=>a+num(i.baseQty||i.qty)*num(i.cost),0);profit+=pr;return[fmtDate(x.date),x.billNo,x.customerName||"Walk-in",x.method||"",T(x.total),T(x.paid),T(x.due),T(pr),x.createdBy||""]});
+return{title:"Pharmacy — Sales & Profit",headers:["Date","Bill","Customer","Method","Total","Paid","Due","Profit (est.)","By"],align:["left","left","left","left","right","right","right","right","left"],rows,summary:[["Bills",String(sales.length)],["Sales",C+" "+T(tot)],["Received",C+" "+T(paid)],["Due",C+" "+T(due)],["Estimated profit",C+" "+T(profit)]]}}
+case"pharm-stock":{const d0=today(),d90=new Date(Date.now()+90*86400000).toISOString().slice(0,10),rows=[];let val=0;
+ext.inv.filter(x=>x.kind==="product").sort((a,b)=>String(a.name).localeCompare(b.name)).forEach(p=>{const bs=pxBatches(p);if(!bs.length)rows.push([p.name,p.company||"",p.rack||"","-","-",0,"Out of stock",T(0)]);bs.forEach(b=>{const stt=b.expiry&&b.expiry<d0?"EXPIRED":b.expiry&&b.expiry<=d90?"Expires ≤90 days":"OK",v=num(b.qty)*num(p.purchasePrice);val+=v;rows.push([p.name,p.company||"",p.rack||"",b.batch||"-",b.expiry||"-",num(b.qty),stt,T(v)])})});
+return{title:"Pharmacy — Batch-wise Stock & Expiry",headers:["Medicine","Company","Rack","Batch","Expiry","Qty (units)","Status","Value (cost)"],align:["left","left","left","left","left","right","center","right"],rows,summary:[["Stock value (cost)",C+" "+T(val)],["Expired batches",String(rows.filter(r=>r[6]==="EXPIRED").length)],["Expiring ≤90 days",String(rows.filter(r=>r[6]==="Expires ≤90 days").length)]]}}
+case"dispense":{const list=ext.hms.filter(x=>x.kind==="dispense"&&inRange((x.at||"").slice(0,10),from,to));
+return{title:"Pharmacy — Rx Dispensing",headers:["Date","Patient","Doctor","Items","Total","Paid","By"],align:["left","left","left","left","right","right","left"],rows:list.map(x=>[fmtDate((x.at||"").slice(0,10)),x.patientName,x.doctorName||"",(x.items||[]).map(i=>i.name+" ×"+i.qty).join(", "),T(x.total),T(x.paid),x.by||""]),summary:[["Prescriptions dispensed",String(list.length)],["Total",C+" "+T(list.reduce((a,x)=>a+num(x.total),0))]]}}
+case"radiology":{const list=ext.hms.filter(x=>x.kind==="radiology"&&inRange((x.at||"").slice(0,10),from,to));const by=m=>list.filter(x=>x.modality===m).length;
+return{title:"Radiology — X-Ray / CT / MRI",headers:["Date","Patient","Modality","Study","Priority","Status","Reported by","Verified by"],align:["left","left","left","left","center","center","left","left"],rows:list.map(x=>[fmtDate((x.at||"").slice(0,10)),x.patientName,x.modality,x.study,x.priority,x.status,x.reportedBy||"",x.verifiedBy||""]),summary:[["Requests",String(list.length)],["X-Ray / CT / MRI",by("X-Ray")+" / "+by("CT Scan")+" / "+by("MRI")],["Verified",String(list.filter(x=>x.status==="Verified").length)]]}}
 default:{
 const list=app.audit.filter(a=>inRange(a.ts.slice(0,10),from,to));
 return{title:"Audit Log / Activity Report",headers:["Date / Time","User","Action","Module","Reference","Details"],
@@ -6350,7 +6398,7 @@ const cfg=build();
 const per="Period: "+fmtDate(from)+" to "+fmtDate(to);
 $("#rp-body").innerHTML=
 '<div class="card-h"><div><h2>'+esc(cfg.title)+'</h2><div class="sub">'+esc((cfg.subtitle?cfg.subtitle+" • ":"")+per)+'</div></div>'+
-'<div class="flex g8"><button class="btn btn-outline sm" id="rp-csv">⬇ EXPORT CSV</button><button class="btn btn-dark sm" id="rp-print">🖨 PRINT REPORT</button></div></div>'+
+'<div class="flex g8"><button class="btn btn-outline sm" id="rp-csv">⬇ CSV</button><button class="btn btn-outline sm" id="rp-xls">📗 EXCEL</button><button class="btn btn-dark sm" id="rp-print">🖨 PRINT / PDF</button></div></div>'+
 '<div class="card-b"><div style="max-height:540px;overflow:auto"><div class="tbl-wrap"><table class="tbl"><thead><tr>'+
 cfg.headers.map((h,i)=>'<th style="text-align:'+((cfg.align&&cfg.align[i])||"left")+'">'+esc(h)+"</th>").join("")+"</tr></thead><tbody>"+
 (cfg.rows.length?cfg.rows.slice(0,500).map(r=>"<tr>"+r.map((c,j)=>'<td style="font-size:12px;text-align:'+((cfg.align&&cfg.align[j])||"left")+';'+((cfg.align&&cfg.align[j])==="right"?"font-weight:600":"")+'">'+esc(c)+"</td>").join("")+"</tr>").join(""):
@@ -6358,6 +6406,7 @@ cfg.headers.map((h,i)=>'<th style="text-align:'+((cfg.align&&cfg.align[i])||"lef
 (cfg.rows.length>500?'<p style="font-size:12px;color:var(--slate-500);margin-top:8px">Showing first 500 rows. Export CSV for the full list.</p>':"")+
 (cfg.summary&&cfg.summary.length?'<div class="grid g3 mt">'+cfg.summary.map(x=>'<div class="flex jb aic" style="background:var(--slate-50);border:1px solid var(--slate-200);border-radius:8px;padding:9px 12px"><span style="font-size:12px;font-weight:600;color:var(--slate-600)">'+esc(x[0])+'</span><span style="font-size:13px;font-weight:800">'+esc(x[1])+"</span></div>").join("")+"</div>":"")+"</div>";
 $("#rp-csv").onclick=()=>downloadCSV(type+"_"+from+"_to_"+to+".csv",cfg.headers,cfg.rows);
+$("#rp-xls").onclick=()=>downloadXLS(type+"_"+from+"_to_"+to+".xls",cfg.title+" — "+per,cfg.headers,cfg.rows);
 $("#rp-print").onclick=()=>printReport(Object.assign({},cfg,{subtitle:((cfg.subtitle?cfg.subtitle+" • ":"")+per)}));
 };
 const P0=calcPeriod(app.visits,app.expenses,app.payments,from,to);
@@ -6378,10 +6427,10 @@ const tBtn=$("#rp-today"),mBtn=$("#rp-month");
 if(tBtn)tBtn.onclick=()=>{from=to=today();$("#rp-from").value=from;$("#rp-to").value=to;draw()};
 if(mBtn)mBtn.onclick=()=>{from=monthNow()+"-01";to=today();$("#rp-from").value=from;$("#rp-to").value=to;draw()};
 };
-$("#rp-type").addEventListener("change",e=>{type=e.target.value;updExtra();draw()});
+$("#rp-type").addEventListener("change",async e=>{type=e.target.value;updExtra();await loadExt();draw()});
 $("#rp-from").addEventListener("change",e=>{from=e.target.value;draw()});
 $("#rp-to").addEventListener("change",e=>{to=e.target.value;draw()});
-updExtra();draw();
+updExtra();draw();loadExt().then(()=>draw());
 }
 
 /* ============================================================
