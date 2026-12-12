@@ -119,7 +119,7 @@ function status(c){
   return '<span class="badge b-on">ACTIVE</span>';
 }
 var VIEW="dash",FQ="",FT="",FS="",FP="",PREFS={},HIST=[],DEFTPL="Assalam o Alaikum {name}! Aap ka ZainMed {plan} plan {days} din mein ({expiry}) khatam ho raha hai. Barah-e-meharbani renew kar lein taake software chalta rahe. Shukriya.";
-var NAV=[["dash","📊","Dashboard"],["acc","🏥","Accounts"],["pay","💳","Payments"],["plans","💰","Plans & Prices"],["msg","📢","Messages"],["set","⚙️","Settings"],["log","🧾","Activity Log"]];
+var NAV=[["dash","📊","Dashboard"],["acc","🏥","Accounts"],["pay","💳","Payments"],["plans","💰","Plans & Prices"],["msg","📢","Messages"],["set","⚙️","Settings"],["sec","🛡","Security & Backups"],["log","🧾","Activity Log"]];
 function waPhone(p){var d=String(p||"").replace(/\D/g,"");if(!d)return"";if(d.indexOf("0")===0)d="92"+d.slice(1);return d}
 function waMsg(c){var t=(PREFS&&PREFS.waTemplate)||DEFTPL;return t.replace(/\{name\}/g,c.name||"").replace(/\{days\}/g,c.daysLeft==null?"":c.daysLeft).replace(/\{plan\}/g,pname(c.plan||"pro")).replace(/\{expiry\}/g,c.expiry||"")}
 function waBtn(c){var p=waPhone(c.phone);return p?'<a class="btn g sm" target="_blank" rel="noopener" href="https://wa.me/'+p+'?text='+encodeURIComponent(waMsg(c))+'">💬 WhatsApp</a>':''}
@@ -139,7 +139,7 @@ function draw(){
 }
 function show(v){VIEW=v;document.querySelectorAll("#nav [data-v]").forEach(function(b){b.classList.toggle("on",b.dataset.v===v)});
   var el=$("#view");el.innerHTML='<div class="card">Loading…</div>';
-  try{({dash:vDash,acc:vAcc,pay:vPay,plans:vPlans,msg:vMsg,set:vSet,log:vLog})[v](el)}catch(e){el.innerHTML='<div class="card">'+esc(e.message)+'</div>'}}
+  try{({dash:vDash,acc:vAcc,pay:vPay,plans:vPlans,msg:vMsg,set:vSet,sec:vSec,log:vLog})[v](el)}catch(e){el.innerHTML='<div class="card">'+esc(e.message)+'</div>'}}
 function prBadge(){var n=$("#pr-n");if(n)n.innerHTML=PR.length?'<span class="bd">'+PR.length+'</span>':""}
 
 /* ---------- 1. Dashboard ---------- */
@@ -279,10 +279,43 @@ function vSet(el){
 async function vLog(el){
   if(OFFLINE){el.innerHTML=head("🧾 Activity Log","Kis ne kab kya kiya")+offMsg();return}
   var act=el.dataset.act||"",L=[];try{L=await api("GET","/api/master/log"+(act?"?action="+act:""))}catch(e){el.innerHTML='<div class="card">'+esc(e.message)+'</div>';return}
-  var IC={create:"➕ Banaya",edit:"✏️ Edit",suspend:"⏸ Suspend",activate:"▶️ Activate",renew:"🔄 Renew",delete:"🗑 Delete",approve:"✅ Approve",reject:"❌ Reject",plans:"💰 Plans",message:"📢 Message",backup:"💾 Backup",prefs:"⚙️ Settings"};
+  var IC={create:"➕ Banaya",edit:"✏️ Edit",suspend:"⏸ Suspend",activate:"▶️ Activate",renew:"🔄 Renew",delete:"🗑 Delete",approve:"✅ Approve",reject:"❌ Reject",plans:"💰 Plans",message:"📢 Message",backup:"💾 Backup","backup-failed":"⚠️ Backup failed","backup-download":"⬇️ Backup download",restore:"♻️ Restore","restore-failed":"⚠️ Restore failed",archive:"📦 Archive",prefs:"⚙️ Settings"};
   el.innerHTML=head("🧾 Activity Log","Owner panel mein kya kya hua (aakhri 300)")+'<div class="card"><div class="fl"><select class="inp" id="l-a"><option value="">Sab kaam</option>'+Object.keys(IC).map(function(k){return '<option value="'+k+'">'+IC[k]+'</option>'}).join("")+'</select></div><div class="tbw"><table class="tb"><thead><tr><th>Waqt</th><th>Kaam</th><th>Account</th><th>Tafseel</th></tr></thead><tbody>'+
-  (L.map(function(r){return '<tr><td style="white-space:nowrap">'+esc(r.ts)+'</td><td>'+esc(IC[r.action]||r.action)+'</td><td>'+esc(r.target)+'</td><td>'+esc(r.detail)+'</td></tr>'}).join("")||'<tr><td colspan="4" style="color:#64748b">Abhi kuch nahi</td></tr>')+'</tbody></table></div></div>';
+  (L.map(function(r){return '<tr><td style="white-space:nowrap">'+esc(r.ts)+'</td><td>'+esc(IC[r.action]||r.action)+'</td><td>'+esc(r.target)+'</td><td>'+esc(r.detail)+(r.ip?'<div style="font-size:11px;color:#64748b">IP '+esc(r.ip)+'</div>':'')+'</td></tr>'}).join("")||'<tr><td colspan="4" style="color:#64748b">Abhi kuch nahi</td></tr>')+'</tbody></table></div></div>';
   $("#l-a",el).value=act;$("#l-a",el).onchange=function(){el.dataset.act=this.value;vLog(el)};
+}
+
+/* ---------- Security & Backups (login history, suspicious logins, backups, restore) ---------- */
+function fmtSize(n){n=Number(n)||0;return n>1048576?(n/1048576).toFixed(1)+" MB":n>1024?Math.round(n/1024)+" KB":n+" B"}
+async function vSec(el){
+  if(OFFLINE){el.innerHTML=head("🛡 Security & Backups","Login history aur backups")+offMsg();return}
+  var B={rows:[]},LG={rows:[],suspicious:[]},eb="",el2="";
+  try{B=await api("GET","/api/master/backups")}catch(e){eb=e.message}
+  try{LG=await api("GET","/api/master/login-log?limit=100")}catch(e){el2=e.message}
+  var rows=B.rows||[],failed=rows.filter(function(r){return r.status==="failed"}).length,last=rows.filter(function(r){return r.status==="ok"})[0];
+  var KIND={manual:"Manual",daily:"Daily",weekly:"Weekly",monthly:"Monthly","pre-restore":"Before restore","pre-migration":"Before update"};
+  var RS={"ok":"✅ OK","failed":"❌ Failed"};
+  el.innerHTML=head("🛡 Security & Backups","Backups, restore aur login history")+
+  (failed?'<div class="card" style="border:2px solid #dc2626;background:#fef2f2"><b style="color:#b91c1c">⚠️ '+failed+' backup(s) failed.</b> Neeche list mein laal rows dekhein aur dobara backup banayein.</div>':'')+
+  '<div class="card"><h2>💾 Backups</h2><p style="font-size:13px;color:#475569;line-height:1.7">Encryption: <b>'+(B.encrypted?"ON ✅":"OFF — server par <code>BACKUP_KEY</code> (12+ haroof) set karein")+'</b> · Automatic backup: <b>'+(B.scheduled?"ON ✅":"OFF — Vercel par <code>CRON_SECRET</code> set karein")+'</b> · Aakhri kamyab backup: <b>'+(last?esc(last.created):"abhi tak koi nahi")+'</b></p>'+
+  '<div class="fl"><select class="inp" id="bk-c"><option value="">Saari database (sab clinics)</option>'+CL.map(function(c){return '<option value="'+esc(c.code)+'">'+esc(c.name)+' ('+esc(c.code)+')</option>'}).join("")+'</select><button class="btn g" id="bk-new">💾 Abhi backup banayein</button></div>'+
+  (eb?'<p style="color:#b91c1c;font-size:13px">'+esc(eb)+'</p>':'')+
+  '<div style="overflow:auto"><table><thead><tr><th>Kab</th><th>Qism</th><th>Kis ka</th><th>Size</th><th>Status</th><th></th></tr></thead><tbody>'+
+  (rows.map(function(r){var bad=r.status!=="ok";return '<tr style="'+(bad?"background:#fef2f2":"")+'"><td style="white-space:nowrap">'+esc(r.created)+'</td><td>'+esc(KIND[r.kind]||r.kind)+'</td><td>'+(r.scope==="*"?"Sab":esc(r.scope))+'</td><td>'+fmtSize(r.size)+(r.enc?" 🔒":"")+'</td><td>'+esc(RS[r.status]||r.status)+'<div style="font-size:11px;color:#64748b">'+esc(r.note||"")+'</div></td><td class="acts">'+(bad?"":'<button class="btn n sm" data-bk="verify" data-id="'+esc(r.id)+'">🔍 Check</button><button class="btn n sm" data-bk="dl" data-id="'+esc(r.id)+'">⬇️</button><button class="btn r sm" data-bk="restore" data-id="'+esc(r.id)+'" data-scope="'+esc(r.scope)+'">♻️ Restore</button>')+'</td></tr>'}).join("")||'<tr><td colspan="6" style="color:#64748b">Abhi koi backup nahi</td></tr>')+'</tbody></table></div>'+
+  '<p style="font-size:12px;color:#92400e;margin-top:8px">Restore sirf ek clinic ka data wapis lata hai. Restore se pehle us clinic ka khud-ba-khud "Before restore" backup ban jata hai, aur kuch bhi fail ho to purana data waisa hi rehta hai.</p></div>'+
+  '<div class="card"><h2>🚨 Shak wale login (pichle 24 ghante)</h2>'+(el2?'<p style="color:#b91c1c;font-size:13px">'+esc(el2)+'</p>':'')+
+  ((LG.suspicious||[]).length?'<table><thead><tr><th>IP</th><th>Galat koshishen</th><th>Alag accounts</th><th>Aakhri</th></tr></thead><tbody>'+LG.suspicious.map(function(s){return '<tr><td>'+esc(s.ip)+'</td><td><b style="color:#b91c1c">'+esc(s.n)+'</b></td><td>'+esc(s.accts)+'</td><td>'+esc(s.last)+'</td></tr>'}).join("")+'</tbody></table>':'<p style="color:#16a34a;font-size:14px">Koi shak wali activity nahi ✅</p>')+'</div>'+
+  '<div class="card"><h2>🔑 Login history (aakhri 100)</h2><div style="overflow:auto"><table><thead><tr><th>Kab</th><th>Clinic</th><th>User</th><th>Natija</th><th>IP</th></tr></thead><tbody>'+
+  ((LG.rows||[]).map(function(r){return '<tr><td style="white-space:nowrap">'+esc(r.ts)+'</td><td>'+esc(r.clinic)+'</td><td>'+esc(r.username)+'</td><td>'+(r.ok?'<span style="color:#16a34a">✔ '+esc(r.reason)+'</span>':'<span style="color:#b91c1c">✘ '+esc(r.reason)+'</span>')+'</td><td>'+esc(r.ip)+'</td></tr>'}).join("")||'<tr><td colspan="5" style="color:#64748b">Abhi kuch nahi</td></tr>')+'</tbody></table></div></div>';
+  $("#bk-new",el).onclick=async function(){var b=this;b.disabled=true;try{var r=await api("POST","/api/master/backups",{clinic:$("#bk-c",el).value||undefined});toast("Backup ban gaya ✔ ("+r.records+" records)");vSec(el)}catch(e){toast(e.message);b.disabled=false}};
+  el.onclick=async function(e){var b=e.target.closest("[data-bk]");if(!b)return;var id=b.dataset.id,a=b.dataset.bk;
+    if(a==="verify"){b.disabled=true;try{var v=await api("POST","/api/master/backups/"+id+"/verify");alert((v.ok?"✅ Backup theek hai":"❌ Backup kharab hai")+"\n\nRecords: "+(v.summary&&v.summary.records||0)+"\nClinics: "+((v.summary&&v.summary.clinics)||[]).join(", ")+(v.errors&&v.errors.length?"\n\nErrors:\n"+v.errors.join("\n"):"")+(v.warnings&&v.warnings.length?"\n\nNote:\n"+v.warnings.join("\n"):""))}catch(x){alert("Check fail: "+x.message)}b.disabled=false}
+    else if(a==="dl"){try{var r=await fetch("/api/master/backups/"+id+"/download",{headers:{"x-master-user":U,"x-master-key":K}});if(!r.ok){var j={};try{j=await r.json()}catch(x){}throw new Error(j.error||("Error "+r.status))}var bl=await r.blob(),cd=r.headers.get("content-disposition")||"",fn=(/filename="([^"]+)"/.exec(cd)||[])[1]||"zainmed-backup.bin",l=document.createElement("a");l.href=URL.createObjectURL(bl);l.download=fn;document.body.appendChild(l);l.click();l.remove();setTimeout(function(){URL.revokeObjectURL(l.href)},30000)}catch(x){toast(x.message)}}
+    else if(a==="restore"){var def=b.dataset.scope&&b.dataset.scope!=="*"?b.dataset.scope:"";
+      var code=prompt("Kis clinic ka data wapis lana hai? Clinic ID likhein"+(def?"":" (is backup mein sab clinics hain)")+":",def);if(!code)return;code=code.trim().toLowerCase();
+      var cf=prompt("⚠️ '"+code+"' ka MAUJOODA data is backup se badal diya jayega.\n(Pehle us ka safety backup ban jayega.)\n\nConfirm ke liye Clinic ID dobara likhein:");if(!cf)return;
+      b.disabled=true;try{var r2=await api("POST","/api/master/backups/"+id+"/restore",{clinic:code,confirm:cf.trim().toLowerCase()});alert("✅ Restore mukammal.\nRecords wapis aaye: "+r2.restoredRecords+"\nSafety backup: "+r2.safetyBackup);vSec(el)}catch(x){alert("❌ Restore nahi hua (maujooda data mehfooz hai):\n"+x.message);b.disabled=false}}
+  };
 }
 function renew(c){
   if(!c)return;var P=plans();

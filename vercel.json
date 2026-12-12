@@ -5,11 +5,42 @@
       "src": "server.js",
       "use": "@vercel/node",
       "config": {
-        "includeFiles": ["developer.html", "developer-edit.html", "robots.txt", "sitemap.xml", "shots/**", "*.jpg", "*.webp", "config.json", "index.html", "booking.html", "booking.js", "master.html", "login-bg.jpg", "manifest.json", "sw.js", "distributor.js", "icon-192.png", "icon-512.png"]
+        "includeFiles": [
+          "developer.html",
+          "developer-edit.html",
+          "robots.txt",
+          "sitemap.xml",
+          "shots/**",
+          "*.jpg", "*.mp4",
+          "*.webp",
+          "config.json",
+          "index.html",
+          "booking.html",
+          "booking.js",
+          "master.html",
+          "login-bg.jpg",
+          "manifest.json",
+          "sw.js",
+          "distributor.js",
+          "icon-192.png",
+          "icon-512.png",
+          "ops.js",
+          "security.js",
+          "plans.js"
+        ]
       }
     }
   ],
   "routes": [
-    { "src": "/(.*)", "dest": "server.js" }
+    {
+      "src": "/(.*)",
+      "dest": "server.js"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/backup",
+      "schedule": "0 21 * * *"
+    }
   ]
 }

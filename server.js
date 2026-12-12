@@ -15,6 +15,9 @@ const path = require("path");
 const zlib = require("zlib");
 const crypto = require("crypto");
 const SEC = require("./security");
+const OPS = require("./ops");
+const { AsyncLocalStorage } = require("async_hooks");
+const reqCtx = new AsyncLocalStorage();
 const PLANS = require("./plans");
 
 /* ---------- CONFIG: config.json ya environment variables ---------- */
@@ -51,10 +54,21 @@ const SECRET_OK = SESSION_SECRET_EXPLICIT.length >= 32 || !WEAK_MASTER;     /* s
 const TOKEN_TTL_SEC = Number(pick("TOKEN_TTL_HOURS", "tokenTtlHours", 12)) * 3600;
 const ALLOWED_ORIGINS = String(pick("ALLOWED_ORIGINS", "allowedOrigins", "")).split(",").map(x => x.trim()).filter(Boolean);
 const safeEq = (a, b) => { const x = crypto.createHash("sha256").update(String(a == null ? "" : a)).digest(), y = crypto.createHash("sha256").update(String(b == null ? "" : b)).digest(); return crypto.timingSafeEqual(x, y); };
-const clientIp = req => String(req.socket && req.socket.remoteAddress || "").replace(/^::ffff:/, "");
-const loginLimiter  = SEC.makeLimiter({ max: 8,  windowMs: 15 * 60000, lockMs: 5 * 60000 });    /* ek account par 8 galat => 5 min lock */
-const ipLimiter     = SEC.makeLimiter({ max: 40, windowMs: 15 * 60000, lockMs: 10 * 60000 });   /* ek IP se 40 galat => 10 min lock */
-const masterLimiter = SEC.makeLimiter({ max: 8,  windowMs: 15 * 60000, lockMs: 15 * 60000 });   /* owner panel par guess karne walon ke liye */
+/* Asal client IP: Vercel par us ka apna header (client badal nahi sakta); doosre hosting par sirf tab jab TRUST_PROXY=1 ho */
+const TRUST_PROXY = String(pick("TRUST_PROXY", "trustProxy", "")) === "1";
+const clientIp = req => {
+  const h = n => String(req.get(n) || "").split(",")[0].trim();
+  let v = "";
+  if (IS_VERCEL) v = h("x-vercel-forwarded-for") || h("x-real-ip");
+  else if (TRUST_PROXY) v = h("x-forwarded-for") || h("x-real-ip");
+  if (!v) v = String(req.socket && req.socket.remoteAddress || "");
+  return v.replace(/^::ffff:/, "").slice(0, 64);
+};
+/* Limiters MySQL mein (sab server instances ke liye ek jaisi); DB na chale to in-memory fallback */
+const sharedLim = (name, o) => OPS.makeSharedLimiter(Object.assign({ getPool: () => pool, name, fallback: SEC.makeLimiter(o) }, o));
+const loginLimiter  = sharedLim("login", { max: 8,  windowMs: 15 * 60000, lockMs: 5 * 60000 });    /* ek account par 8 galat => 5 min lock */
+const ipLimiter     = sharedLim("ip", { max: 40, windowMs: 15 * 60000, lockMs: 10 * 60000 });   /* ek IP se 40 galat => 10 min lock */
+const masterLimiter = sharedLim("master", { max: 8,  windowMs: 15 * 60000, lockMs: 15 * 60000 });   /* owner panel par guess karne walon ke liye */
 const aiLimiter     = SEC.makeLimiter({ max: 30, windowMs: 60000,      lockMs: 1000 });         /* AI / scan: 30 requests per minute per user */
 
 const STORES = ["patients","visits","doctors","tests","payments","expenses","users","settings","audit","counters",
@@ -165,6 +179,10 @@ async function initDB() {
       "INSERT IGNORE INTO clinics (code,name,address,phone,admin_user,admin_pass) VALUES (?,?,?,?,?,?)",
       [DEFAULT_CLINIC, "Default Clinic", "", "", "admin", SEC.hashPasswordSync("Change-" + crypto.randomBytes(6).toString("hex"))]);
 
+  await OPS.runMigrations(pool, MIGRATIONS, console.log, async () => {     /* migration se pehle (agar backups table maujood ho) poora backup */
+    const [t] = await pool.query("SHOW TABLES LIKE 'backups'");
+    if (t.length) await createBackup("pre-migration", null);
+  });
   await migratePasswords();
   const [all] = await pool.query("SELECT * FROM clinics");
   for (const c of all) await syncAdmin(c);
@@ -193,9 +211,16 @@ async function syncAdmin(c) {
     fullName: c.admin_user + " (Administrator)", role: "admin",
     permissions: ALL_PERMS.filter(p => p !== "users" && p !== "settings"), active: true, createdAt: "2025-01-01T00:00:00.000Z"
   };
+  /* pehle ka tokenVersion / logout list barkarar rakho (warna har server start par logout wapis "khul" jata); password badla ho to purane sessions band */
+  const [oldRows] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='users' AND id=?", [c.code, ADMIN_ID]);
+  const old = oldRows.length ? parseRow(oldRows[0]) : null;
+  user.tokenVersion = old ? (Number(old.tokenVersion) || 0) : 0;
+  user.rev = old && Array.isArray(old.rev) ? old.rev : [];
+  if (old && old.password && old.password !== user.password) { user.tokenVersion += 1; user.rev = []; }
   await pool.query(
     "INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE data=VALUES(data)",
     [c.code, "users", ADMIN_ID, JSON.stringify(user)]);
+  dropUserCache(c.code);
 }
 
 /* ---------- clinic lookup (10 sec cache) ---------- */
@@ -275,6 +300,7 @@ app.use((req, res, next) => {
   next();
 });
 app.use((req, res, next) => { res.setHeader("Permissions-Policy", "camera=(self), microphone=()"); next(); });
+app.use((req, res, next) => reqCtx.run({ ip: clientIp(req), ua: String(req.get("user-agent") || "").slice(0, 160) }, next));
 app.use(express.json({ limit: "25mb" }));
 /* SECURITY: sirf ye files browser ko milengi (config.json, server.js waghera kabhi nahi) */
 const PUBLIC_FILES = new Set(["index.html","booking.html","master.html","developer.html","robots.txt","sitemap.xml","login-bg.jpg","manifest.json","sw.js","distributor.js","icon-192.png","icon-512.png","demo-dashboard.jpg","demo-patients.jpg","demo-billing.jpg","demo-lab.jpg","demo-store.jpg","demo-video.mp4"]);
@@ -478,9 +504,9 @@ app.get("/api/clinic/:code", async (req, res) => {
 const BOOKING = require("./booking");
 /* Do not trust a client-supplied X-Forwarded-For header. Configure a trusted proxy explicitly before using req.ip. */
 const pubIp = req => clientIp(req);
-const bookWriteLim = SEC.makeLimiter({ max: 15, windowMs: 10 * 60000, lockMs: 1000 });   /* ek IP: 15 booking/cancel/reschedule har 10 min */
-const bookReadLim  = SEC.makeLimiter({ max: 150, windowMs: 60000, lockMs: 1000 });       /* ek IP: 150 dekhne wali requests per minute */
-const bookFindLim  = SEC.makeLimiter({ max: 30, windowMs: 10 * 60000, lockMs: 1000 });   /* status check: ID guess karne walon ke liye sakht */
+const bookWriteLim = sharedLim("bkw", { max: 15, windowMs: 10 * 60000, lockMs: 1000 });   /* ek IP: 15 booking/cancel/reschedule har 10 min */
+const bookReadLim  = sharedLim("bkr", { max: 150, windowMs: 60000, lockMs: 1000 });       /* ek IP: 150 dekhne wali requests per minute */
+const bookFindLim  = sharedLim("bkf", { max: 30, windowMs: 10 * 60000, lockMs: 1000 });   /* status check: ID guess karne walon ke liye sakht */
 const BOOK_READ_STORES = new Set(["doctors", "patients", "appointments"]);
 const bookDb = {
   async getClinic(code) {
@@ -523,7 +549,7 @@ const bookDb = {
 };
 const pubRoute = (lim, fn, fromBody) => async (req, res) => {
   try {
-    if (!lim.hit(pubIp(req))) return res.status(429).json({ ok: false, error: "Too many requests. Please wait a few minutes and try again.", code: "RATE" });
+    if (!(await lim.hit(pubIp(req)))) return res.status(429).json({ ok: false, error: "Too many requests. Please wait a few minutes and try again.", code: "RATE" });
     let code = cleanCode(req.params.code); if (code === "default") code = DEFAULT_CLINIC;      /* /book (bina code) = default clinic */
     if (!validCode(code)) return res.status(404).json({ ok: false, error: "Clinic not found.", code: "NOCLINIC" });
     const out = await fn({ db: bookDb, tz: TZ }, code, fromBody ? (req.body || {}) : (req.query || {}));
@@ -539,17 +565,19 @@ app.post("/api/public/:code/cancel", pubRoute(bookWriteLim, BOOKING.handlers.can
 app.post("/api/public/:code/reschedule", pubRoute(bookWriteLim, BOOKING.handlers.reschedule, true));
 
 /* ---------- MASTER panel API (sirf Zain Ali ke liye) ---------- */
-function masterAuth(req, res, next) {
-  if (WEAK_MASTER) return res.status(503).json({ error: "Owner panel is disabled: set 'masterKey' in config.json (at least 8 characters, not the default). Run 'npm run security:secrets'." });
-  const ik = "m|" + clientIp(req), wait = masterLimiter.blocked(ik);
-  if (wait) return res.status(429).json({ error: "Too many failed attempts. Try again after " + Math.ceil(wait / 60000) + " minute(s)." });
-  const u = String(req.get("x-master-user") || "").trim().toLowerCase();
-  if (u !== String(MASTER_USER).toLowerCase() || !safeEq(req.get("x-master-key"), MASTER_KEY)) {
-    masterLimiter.fail(ik);
-    return res.status(401).json({ error: "Owner name ya password galat hai" });
-  }
-  masterLimiter.ok(ik);
-  next();
+async function masterAuth(req, res, next) {
+  try {
+    if (WEAK_MASTER) return res.status(503).json({ error: "Owner panel is disabled: set 'masterKey' in config.json (at least 8 characters, not the default). Run 'npm run security:secrets'." });
+    const ik = "m|" + clientIp(req), wait = await masterLimiter.blocked(ik);
+    if (wait) return res.status(429).json({ error: "Too many failed attempts. Try again after " + Math.ceil(wait / 60000) + " minute(s)." });
+    const u = String(req.get("x-master-user") || "").trim().toLowerCase();
+    if (u !== String(MASTER_USER).toLowerCase() || !safeEq(req.get("x-master-key"), MASTER_KEY)) {
+      await masterLimiter.fail(ik); await logLogin(req, "_owner", u.slice(0, 60), false, "owner-bad-credentials");
+      return res.status(401).json({ error: "Owner name ya password galat hai" });
+    }
+    await masterLimiter.ok(ik);
+    next();
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 }
 app.get("/api/master/clinics", masterAuth, async (req, res) => {
   try {
@@ -574,6 +602,7 @@ app.post("/api/master/clinics", masterAuth, async (req, res) => {
     if (!validCode(code)) return res.status(400).json({ error: "Clinic ID must be English letters/numbers only (2-30), e.g. cityclinic" });
     if (!String(b.name || "").trim()) return res.status(400).json({ error: "Clinic / Medical Store ka naam likhein" });
     const clinicType = ["medicalstore","distributor"].includes(b.type) ? b.type : "clinic";
+    { const pp = OPS.passwordProblem(String(b.adminPass || "").trim(), b.adminUser); if (String(b.adminPass || "").trim() && pp) return res.status(400).json({ error: pp }); if (!WEAK_MASTER && String(b.adminPass || "").trim() === String(MASTER_KEY)) return res.status(400).json({ error: "Clinic admin password must be different from the Owner password." }); }
     if (!String(b.adminUser || "").trim() || !String(b.adminPass || "").trim())
       return res.status(400).json({ error: "Enter the admin username and password" });
     const [ex] = await pool.query("SELECT code FROM clinics WHERE code=?", [code]);
@@ -602,6 +631,7 @@ app.put("/api/master/clinics/:code", masterAuth, async (req, res) => {
     const address = b.address !== undefined ? String(b.address).trim() : c.address;
     const phone = b.phone !== undefined ? String(b.phone).trim() : c.phone;
     const adminUser = b.adminUser ? String(b.adminUser).trim() : c.admin_user;
+    if (b.adminPass) { const pp = OPS.passwordProblem(String(b.adminPass).trim(), adminUser); if (pp) return res.status(400).json({ error: pp }); if (!WEAK_MASTER && String(b.adminPass).trim() === String(MASTER_KEY)) return res.status(400).json({ error: "Clinic admin password must be different from the Owner password." }); }
     const adminPass = b.adminPass ? await SEC.hashPassword(String(b.adminPass).trim()) : c.admin_pass;
     const active = b.active !== undefined ? (b.active ? 1 : 0) : c.active;
     const note = b.note !== undefined ? String(b.note).trim() : c.note;
@@ -685,8 +715,168 @@ app.post("/api/master/payreqs/:id/:act", masterAuth, async (req, res) => {
 
 /* ===== v1.9 OWNER PANEL: dashboard, payments history, activity log, messages, prefs, backup ===== */
 async function ownerLog(action, target, detail) {
-  try { await pool.query("INSERT INTO owner_log (actor,action,target,detail) VALUES (?,?,?,?)", [String(MASTER_USER).slice(0, 40), String(action).slice(0, 30), String(target || "").slice(0, 60), String(detail || "").slice(0, 300)]); } catch (e) { /* log fail hone se kaam na ruke */ }
+  const cx = reqCtx.getStore() || {};
+  const vals = [String(MASTER_USER).slice(0, 40), String(action).slice(0, 30), String(target || "").slice(0, 60), String(detail || "").slice(0, 300)];
+  try { await pool.query("INSERT INTO owner_log (actor,action,target,detail,ip,ua) VALUES (?,?,?,?,?,?)", vals.concat([String(cx.ip || "").slice(0, 64), String(cx.ua || "").slice(0, 160)])); }
+  catch (e) { try { await pool.query("INSERT INTO owner_log (actor,action,target,detail) VALUES (?,?,?,?)", vals); } catch (x) { /* log fail hone se kaam nahi rukta */ } }
 }
+
+/* ============================================================
+   PHASE 1 — login history, migrations, backups (verify / encrypt / restore / schedule)
+============================================================ */
+async function logLogin(req, clinic, username, ok, reason) {
+  try {
+    if (!pool) return;
+    await pool.query("INSERT INTO login_log (clinic,username,ip,ua,ok,reason) VALUES (?,?,?,?,?,?)",
+      [String(clinic || "").slice(0, 40), String(username || "").slice(0, 60), clientIp(req), String(req.get("user-agent") || "").slice(0, 200), ok ? 1 : 0, String(reason || "").slice(0, 30)]);
+    if (Math.random() < 0.02) await pool.query("DELETE FROM login_log WHERE ts < (NOW() - INTERVAL 180 DAY)");
+  } catch (e) { /* log fail hone se login nahi rukta */ }
+}
+const BACKUP_KEY = String(pick("BACKUP_KEY", "backupKey", "")), BK = BACKUP_KEY.length >= 12 ? BACKUP_KEY : "";
+const CRON_SECRET = String(pick("CRON_SECRET", "cronSecret", ""));
+const MIGRATIONS = [
+  { version: 1, name: "baseline (tables created by initDB)", down: "-", up: async () => {} },
+  { version: 2, name: "rate_limits (shared brute-force counters)", down: "DROP TABLE rate_limits",
+    up: p => p.query("CREATE TABLE IF NOT EXISTS rate_limits (k VARCHAR(160) NOT NULL PRIMARY KEY, n INT NOT NULL DEFAULT 0, reset_at BIGINT NOT NULL, lock_until BIGINT NOT NULL DEFAULT 0, KEY idx_reset (reset_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4") },
+  { version: 3, name: "login_log (login history)", down: "DROP TABLE login_log",
+    up: p => p.query("CREATE TABLE IF NOT EXISTS login_log (id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, clinic VARCHAR(40) NOT NULL DEFAULT '', username VARCHAR(60) NOT NULL DEFAULT '', ip VARCHAR(64) NOT NULL DEFAULT '', ua VARCHAR(200) NOT NULL DEFAULT '', ok TINYINT NOT NULL DEFAULT 0, reason VARCHAR(30) NOT NULL DEFAULT '', KEY idx_ts (ts), KEY idx_ip (ip,ts), KEY idx_clinic (clinic,ts)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4") },
+  { version: 4, name: "backups (history + stored backups)", down: "DROP TABLE backups",
+    up: p => p.query("CREATE TABLE IF NOT EXISTS backups (id VARCHAR(40) NOT NULL PRIMARY KEY, created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, kind VARCHAR(20) NOT NULL, scope VARCHAR(40) NOT NULL DEFAULT '*', size BIGINT NOT NULL DEFAULT 0, sha256 CHAR(64) NOT NULL DEFAULT '', enc TINYINT NOT NULL DEFAULT 0, status VARCHAR(10) NOT NULL DEFAULT 'ok', note VARCHAR(250) NOT NULL DEFAULT '', data LONGBLOB NULL, KEY idx_created (created)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4") },
+  { version: 5, name: "owner_log: ip + device columns", down: "ALTER TABLE owner_log DROP COLUMN ip, DROP COLUMN ua",
+    up: async p => {
+      const [c] = await p.query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME='owner_log' AND COLUMN_NAME='ip'", [DB.database]);
+      if (!c.length) await p.query("ALTER TABLE owner_log ADD COLUMN ip VARCHAR(64) NOT NULL DEFAULT '', ADD COLUMN ua VARCHAR(160) NOT NULL DEFAULT ''");
+    } }
+];
+const BACKUP_FULL_TABLES = ["clinics", "records", "counters", "platform_config", "pay_requests", "ai_usage", "owner_log", "notices", "notice_reads"];
+async function snapshotTables(code) {
+  let conn, inTx = false;
+  try {
+    conn = await pool.getConnection();
+    await conn.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+    await conn.query("START TRANSACTION WITH CONSISTENT SNAPSHOT"); inTx = true;
+    const t = {};
+    if (code) {
+      [t.clinics] = await conn.query("SELECT code,name,address,phone,admin_user,active,expiry,note,clinic_type,plan FROM clinics WHERE code=?", [code]);
+      [t.records] = await conn.query("SELECT clinic,store,id,data FROM records WHERE clinic=?", [code]);
+      [t.counters] = await conn.query("SELECT ckey,cval FROM counters WHERE ckey LIKE ?" + (code === DEFAULT_CLINIC ? " OR ckey NOT LIKE '%:%'" : ""), [code + ":%"]);
+      [t.pay_requests] = await conn.query("SELECT * FROM pay_requests WHERE clinic=?", [code]);
+    } else {
+      for (const name of BACKUP_FULL_TABLES) { const [rows] = await conn.query("SELECT * FROM `" + name + "`"); t[name] = rows; }
+    }
+    await conn.commit(); inTx = false;
+    return t;
+  } catch (e) { if (conn && inTx) { try { await conn.rollback(); } catch (x) { /* ignore */ } } throw e; }
+  finally { if (conn) conn.release(); }
+}
+async function backupRetention() {
+  try {
+    const [list] = await pool.query("SELECT id,kind,status,created FROM backups");
+    const del = OPS.retentionDeletes(list.map(b => ({ id: b.id, kind: b.kind, status: b.status, created: new Date(b.created).toISOString() })));
+    if (del.length) await pool.query("DELETE FROM backups WHERE id IN (?)", [del]);
+  } catch (e) { console.error("backup retention:", errMsg(e)); }
+}
+async function createBackup(kind, code) {
+  const id = "bk_" + Date.now().toString(36) + crypto.randomBytes(3).toString("hex");
+  try {
+    const tables = await snapshotTables(code || null);
+    const obj = code ? OPS.makeClinicBackup(code, tables) : OPS.makeFullBackup(tables);
+    const pk = OPS.packBackup(obj, BK);
+    const chk = OPS.verifyBackupObject(OPS.unpackBackup(pk.buf, BK), {});          /* bana kar foran dobara khol kar jaanch */
+    if (!chk.ok) throw new Error("Verification failed: " + chk.errors.join("; "));
+    await pool.query("INSERT INTO backups (id,kind,scope,size,sha256,enc,status,note,data) VALUES (?,?,?,?,?,?,?,?,?)",
+      [id, kind, code || "*", pk.size, pk.sha256, pk.enc ? 1 : 0, "ok", "records: " + (tables.records || []).length, pk.buf]);
+    await backupRetention();
+    return { id, kind, scope: code || "*", size: pk.size, records: (tables.records || []).length, encrypted: pk.enc };
+  } catch (e) {
+    try { await pool.query("INSERT INTO backups (id,kind,scope,size,sha256,enc,status,note,data) VALUES (?,?,?,?,?,?,?,?,NULL)", [id, kind, code || "*", 0, "", 0, "failed", String(errMsg(e)).slice(0, 240)]); } catch (x) { /* ignore */ }
+    await ownerLog("backup-failed", code || "*", errMsg(e));
+    throw e;
+  }
+}
+async function runScheduledBackups() {
+  const out = [];
+  const none = async (kind, hours) => { const [r] = await pool.query("SELECT 1 FROM backups WHERE kind=? AND status='ok' AND created > (NOW() - INTERVAL ? HOUR) LIMIT 1", [kind, hours]); return !r.length; };
+  if (await none("daily", 20)) out.push(await createBackup("daily", null));
+  if (await none("weekly", 6 * 24)) out.push(await createBackup("weekly", null));
+  if (await none("monthly", 27 * 24)) out.push(await createBackup("monthly", null));
+  return out;
+}
+async function loadBackup(id) {
+  const [r] = await pool.query("SELECT id,kind,scope,status,enc,data FROM backups WHERE id=?", [String(id)]);
+  if (!r.length) throw Object.assign(new Error("Backup not found"), { status: 404 });
+  if (r[0].status !== "ok" || !r[0].data) throw Object.assign(new Error("This backup failed earlier and has no data"), { status: 400 });
+  return r[0];
+}
+app.get("/api/master/login-log", masterAuth, async (req, res) => {
+  try {
+    const limit = Math.min(500, Math.max(10, Number(req.query.limit) || 100));
+    const [rows] = await pool.query("SELECT id,DATE_FORMAT(ts,'%Y-%m-%d %H:%i:%s') AS ts,clinic,username,ip,ua,ok,reason FROM login_log ORDER BY id DESC LIMIT ?", [limit]);
+    const [sus] = await pool.query("SELECT ip,COUNT(*) AS n,COUNT(DISTINCT CONCAT(clinic,'|',username)) AS accts,DATE_FORMAT(MAX(ts),'%Y-%m-%d %H:%i') AS last FROM login_log WHERE ok=0 AND ts > (NOW() - INTERVAL 24 HOUR) GROUP BY ip HAVING COUNT(*) >= 5 ORDER BY n DESC LIMIT 20");
+    res.json({ rows, suspicious: sus });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.get("/api/master/backups", masterAuth, async (req, res) => {
+  try {
+    const [rows] = await pool.query("SELECT id,DATE_FORMAT(created,'%Y-%m-%d %H:%i') AS created,kind,scope,size,sha256,enc,status,note FROM backups ORDER BY created DESC, id DESC LIMIT 100");
+    res.json({ rows, encrypted: !!BK, scheduled: IS_VERCEL ? !!CRON_SECRET : String(pick("AUTO_BACKUP", "autoBackup", "on")) !== "off" });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.post("/api/master/backups", masterAuth, async (req, res) => {
+  try {
+    const code = req.body && req.body.clinic ? cleanCode(req.body.clinic) : null;
+    if (code) { if (!validCode(code)) return res.status(400).json({ error: "Invalid Clinic ID." }); const [ex] = await pool.query("SELECT 1 FROM clinics WHERE code=?", [code]); if (!ex.length) return res.status(404).json({ error: "Clinic not found" }); }
+    const r = await createBackup("manual", code);
+    await ownerLog("backup", code || "*", "Manual backup " + r.id + " (" + r.records + " records)");
+    res.json(r);
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.get("/api/master/backups/:id/download", masterAuth, async (req, res) => {
+  try {
+    const b = await loadBackup(req.params.id);
+    await ownerLog("backup-download", b.scope, b.id);
+    res.set("Cache-Control", "no-store"); res.set("Content-Type", "application/octet-stream");
+    res.set("Content-Disposition", 'attachment; filename="zainmed-' + String(b.scope).replace(/[^a-z0-9_-]/gi, "all") + "-" + String(b.id) + (b.enc ? ".zmbak" : ".json.gz") + '"');
+    res.end(b.data);
+  } catch (e) { res.status(e.status || 500).json({ error: errMsg(e) }); }
+});
+app.post("/api/master/backups/:id/verify", masterAuth, async (req, res) => {
+  try {
+    const b = await loadBackup(req.params.id);
+    const v = OPS.verifyBackupObject(OPS.unpackBackup(b.data, BK), { stores: STORES });
+    res.json(v);
+  } catch (e) { res.status(e.status || 500).json({ ok: false, errors: [errMsg(e)], warnings: [], summary: {} }); }
+});
+/* Restore: sirf ek clinic (records + counters). Pehle verify, phir us clinic ka "pre-restore" backup, phir transaction. */
+app.post("/api/master/backups/:id/restore", masterAuth, async (req, res) => {
+  try {
+    const code = cleanCode((req.body || {}).clinic);
+    if (!validCode(code)) return res.status(400).json({ error: "Choose the clinic to restore." });
+    if (cleanCode((req.body || {}).confirm) !== code) return res.status(400).json({ error: "To confirm the restore, type the Clinic ID exactly." });
+    const [ex] = await pool.query("SELECT 1 FROM clinics WHERE code=?", [code]);
+    if (!ex.length) return res.status(404).json({ error: "Clinic not found. Restore works only for an existing account." });
+    const b = await loadBackup(req.params.id);
+    const obj = OPS.unpackBackup(b.data, BK);
+    const v0 = OPS.verifyBackupObject(obj, { stores: STORES });
+    if (!v0.ok) return res.status(400).json({ error: "Backup rejected: " + v0.errors.join("; ") });
+    const sub = obj.format === OPS.FORMAT_CLINIC ? obj
+      : OPS.makeClinicBackup(code, { records: obj.tables.records.filter(r => r.clinic === code), counters: obj.tables.counters || [] });
+    const pre = await createBackup("pre-restore", code);            /* live data ka bachao: restore fail ho to wapas mil sakta hai */
+    const r = await OPS.restoreClinic(pool, sub, code, { stores: STORES, defaultClinic: DEFAULT_CLINIC });
+    clinicCache.delete(code); dropUserCache(code);
+    await ownerLog("restore", code, "Restored from " + b.id + " (" + r.restoredRecords + " records); safety copy " + pre.id);
+    res.json(Object.assign({ ok: true, safetyBackup: pre.id }, r));
+  } catch (e) { await ownerLog("restore-failed", String((req.body || {}).clinic || ""), errMsg(e)); res.status(e.status || 500).json({ error: errMsg(e) }); }
+});
+/* Automatic daily / weekly / monthly backup: Vercel Cron (CRON_SECRET zaroori) ya server khud har ghante check karta hai */
+app.get("/api/cron/backup", async (req, res) => {
+  try {
+    if (!CRON_SECRET) return res.status(503).json({ error: "CRON_SECRET is not configured" });
+    if (!safeEq(String(req.get("authorization") || ""), "Bearer " + CRON_SECRET)) return res.status(401).json({ error: "Unauthorized" });
+    res.json({ ok: true, made: await runScheduledBackups() });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+
 function noticeMatch(c, t) {
   t = String(t || "all");
   if (t === "all") return true;
@@ -727,8 +917,8 @@ app.get("/api/master/payments", masterAuth, async (req, res) => {
 });
 app.get("/api/master/log", masterAuth, async (req, res) => {
   try {
-    const act = String(req.query.action || "").replace(/[^a-z_]/g, "");
-    const [rows] = await pool.query("SELECT id,DATE_FORMAT(ts,'%Y-%m-%d %H:%i') AS ts,actor,action,target,detail FROM owner_log" + (act ? " WHERE action=?" : "") + " ORDER BY id DESC LIMIT 300", act ? [act] : []);
+    const act = String(req.query.action || "").replace(/[^a-z_-]/g, "");
+    const [rows] = await pool.query("SELECT id,DATE_FORMAT(ts,'%Y-%m-%d %H:%i') AS ts,actor,action,target,detail,ip FROM owner_log" + (act ? " WHERE action=?" : "") + " ORDER BY id DESC LIMIT 300", act ? [act] : []);
     res.json(rows);
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
@@ -1143,24 +1333,25 @@ app.post("/api/login", async (req, res) => {
     const c = await getClinic(code), prob = clinicProblem(c);
     if (prob) return res.status(prob.status).json({ error: prob.msg });
     const ak = "a|" + code + "|" + un.toLowerCase(), ik = "i|" + clientIp(req);
-    const wait = Math.max(loginLimiter.blocked(ak), ipLimiter.blocked(ik));
-    if (wait) return res.status(429).json({ error: "Too many failed attempts. Try again after " + Math.max(1, Math.ceil(wait / 60000)) + " minute(s)." });
+    const wait = Math.max(await loginLimiter.blocked(ak), await ipLimiter.blocked(ik));
+    if (wait) { await logLogin(req, code, un, false, "locked"); return res.status(429).json({ error: "Too many failed attempts. Try again after " + Math.max(1, Math.ceil(wait / 60000)) + " minute(s)." }); }
     const users = await loadStore(code, "users");
     const u = users.find(x => String(x.username || "").toLowerCase() === un.toLowerCase());
     const good = await SEC.verifyPassword(pw, u && u.password ? u.password : DUMMY_HASH);
     if (!u || !u.password || !good) {
-      loginLimiter.fail(ak); ipLimiter.fail(ik);
+      await loginLimiter.fail(ak); await ipLimiter.fail(ik); await logLogin(req, code, un, false, u ? "bad-password" : "unknown-user");
       return res.status(401).json({ error: "Username ya password galat hai" });
     }
-    loginLimiter.ok(ak);
-    if (u.active === false) return res.status(403).json({ error: "This account is disabled" });
-    if (b.role && u.role !== b.role) return res.status(400).json({ error: "You selected the wrong Login As. The account type of this username: " + u.role });
+    await loginLimiter.ok(ak);
+    if (u.active === false) { await logLogin(req, code, un, false, "disabled"); return res.status(403).json({ error: "This account is disabled" }); }
+    if (b.role && u.role !== b.role) { await logLogin(req, code, un, false, "wrong-role"); return res.status(400).json({ error: "You selected the wrong Login As. The account type of this username: " + u.role }); }
     if (!SEC.isHashed(u.password)) {                 /* purana plain-text password pehle login par hi hash ho jata hai */
       u.password = await SEC.hashPassword(pw);
       await pool.query("UPDATE records SET data=? WHERE clinic=? AND store='users' AND id=?", [JSON.stringify(u), code, String(u.id)]);
       dropUserCache(code);
     }
-    const token = SEC.signToken({ c: code, u: String(u.id) }, SESSION_SECRET, TOKEN_TTL_SEC);
+    const token = SEC.signToken({ c: code, u: String(u.id), v: Number(u.tokenVersion) || 0, j: OPS.newTokenId() }, SESSION_SECRET, TOKEN_TTL_SEC);
+    await logLogin(req, code, un, true, "ok");
     res.json({ token, expiresIn: TOKEN_TTL_SEC, user: SEC.publicUser(u),
                clinic: { code: c.code, name: c.name, address: c.address, phone: c.phone, expiry: c.expiry, type: c.clinic_type || "clinic" } });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
@@ -1178,6 +1369,11 @@ app.use("/api", async (req, res, next) => {
     if (p) return res.status(p.status).json({ error: p.msg });
     req.clinic = code;
     req.clinicType = c.clinic_type || "clinic";
+    if (req.get("x-master-key")) {                           /* owner key ke andaze lagana yahan se bhi band: galat key = limiter mein ginti */
+      const mk = "m|" + clientIp(req), mw = await masterLimiter.blocked(mk);
+      if (mw) return res.status(429).json({ error: "Too many failed attempts. Try again after " + Math.ceil(mw / 60000) + " minute(s)." });
+      if (!isOwnerReq(req)) { await masterLimiter.fail(mk); await logLogin(req, "_owner", String(req.get("x-master-user") || "").slice(0, 60), false, "owner-bad-credentials"); }
+    }
     if (isOwnerReq(req)) {                                   /* master panel wala owner (master key ke saath) */
       req.owner = true; req.user = { id: "owner", username: String(req.get("x-master-user") || "owner"), role: "owner" };
     } else if (!(req.method === "GET" && req.path === "/agent/status")) {
@@ -1187,7 +1383,8 @@ app.use("/api", async (req, res, next) => {
       if (!t || t.c !== code) return res.status(401).json({ error: "Login required. Please log in again.", code: "AUTH" });
       const u = await getUserCached(code, t.u);
       if (!u || u.active === false) return res.status(401).json({ error: "Account is deactivated or does not exist. Please log in again.", code: "AUTH" });
-      req.user = u;
+      if (OPS.sessionRevoked(u, t)) return res.status(401).json({ error: "Session ended. Please log in again.", code: "AUTH" });
+      req.user = u; req.tokenPayload = t;
     }
     /* Users: sirf Owner (plan ki limit owner ke haath mein). Settings: Admin (ya jis user ko "settings" ki ijazat ho) bhi badal sakta hai,
        yani owner aur admin ek hi settings dekhte aur badalte hain; ijazat ka asal check storeWriteOk() mein hota hai. */
@@ -1199,6 +1396,18 @@ app.use("/api", async (req, res, next) => {
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 
+
+/* Logout: is token ko server par bhi band kar deta hai (all:true => is user ke tamam devices) */
+app.post("/api/logout", async (req, res) => {
+  try {
+    if (req.owner || !req.user) return res.json({ ok: true });
+    const nu = OPS.withLogout(req.user, req.tokenPayload, !!(req.body && req.body.all));
+    await pool.query("UPDATE records SET data=? WHERE clinic=? AND store='users' AND id=?", [JSON.stringify(nu), req.clinic, String(req.user.id)]);
+    dropUserCache(req.clinic);
+    await logLogin(req, req.clinic, req.user.username, true, req.body && req.body.all ? "logout-all" : "logout");
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
 
 /* ---- PLAN GUARD: expire hone par sirf-dekhna (read-only), plan ke bahar ke modules aur limits ----
    Owner (aap) read-only aur modules par rok se azad hain, lekin users ki limit sab par lagti hai (plan upgrade karna hoga). */
@@ -1535,10 +1744,19 @@ const DELETE_NEEDS_PERM = new Set(["trash","patients","visits","payments","docto
 /* users store: password hamesha hash ho kar jata hai; khali password = purana wala barkarar */
 async function prepUser(code, u) {
   u = Object.assign({}, u); delete u.passwordHash;
-  if (u.password && !SEC.isHashed(u.password)) u.password = await SEC.hashPassword(String(u.password));
-  else if (!u.password) {
-    const [r] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='users' AND id=?", [code, recId(u)]);
-    const old = r.length ? parseRow(r[0]) : null; u.password = old && old.password ? old.password : "";
+  const [r] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='users' AND id=?", [code, recId(u)]);
+  const old = r.length ? parseRow(r[0]) : null;
+  if (u.password && !SEC.isHashed(u.password)) {
+    const bad = OPS.passwordProblem(u.password, u.username);
+    if (bad) throw Object.assign(new Error(bad), { status: 400 });
+    if (!WEAK_MASTER && String(u.password) === String(MASTER_KEY)) throw Object.assign(new Error("Use a password different from the Owner password."), { status: 400 });
+    u.password = await SEC.hashPassword(String(u.password));
+    u.tokenVersion = (old ? (Number(old.tokenVersion) || 0) + 1 : 0);   /* password badla => purane sessions band */
+    u.rev = [];
+  } else {
+    if (!u.password) u.password = old && old.password ? old.password : "";
+    u.tokenVersion = old ? Number(old.tokenVersion) || 0 : 0;           /* browser yeh fields khud nahi badal sakta */
+    u.rev = old && Array.isArray(old.rev) ? old.rev : [];
   }
   return u;
 }
@@ -1606,7 +1824,7 @@ app.put("/api/:store", async (req, res) => {
       [req.clinic, req.params.store, id, JSON.stringify(body)]);
     if (req.params.store === "users") dropUserCache(req.clinic);
     res.json(req.params.store === "users" ? SEC.publicUser(body) : body);
-  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+  } catch (e) { res.status(e.status || 500).json({ error: errMsg(e) }); }
 });
 app.post("/api/:store/bulk", async (req, res) => {
   if (!okStore(req, res) || !storeWriteOk(req, res, req.params.store)) return;
@@ -1633,7 +1851,7 @@ app.post("/api/:store/bulk", async (req, res) => {
     await flush();
     if (req.params.store === "users") dropUserCache(req.clinic);
     res.json({ saved });
-  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+  } catch (e) { res.status(e.status || 500).json({ error: errMsg(e) }); }
 });
 app.delete("/api/:store/:id", async (req, res) => {
   if (!okStore(req, res) || !storeWriteOk(req, res, req.params.store)) return;
@@ -1683,6 +1901,10 @@ if (IS_VERCEL || require.main !== module) {
         process.exit(1);
       }
       await initDB();
+      if (String(pick("AUTO_BACKUP", "autoBackup", "on")) !== "off") {
+        const tick = async () => { try { await runScheduledBackups(); } catch (e) { console.error("auto-backup failed:", errMsg(e)); } };
+        setTimeout(tick, 120000); setInterval(tick, 3600000);
+      }
       app.listen(PORT, () => {
         console.log("==================================================");
         console.log(" ZainMed (Multi-Clinic) server RUNNING");
