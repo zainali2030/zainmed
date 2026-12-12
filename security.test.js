@@ -1,5 +1,5 @@
 const test = require("node:test"), assert = require("node:assert");
-const S = require("../security.js");
+const S = require("./security.js");
 test("hash: sahi/ghalat password", async () => {
   const h = await S.hashPassword("Abc@12345");
   assert.ok(S.isHashed(h)); assert.ok(!h.includes("Abc@12345"));
@@ -18,6 +18,7 @@ test("legacy plain-text bhi verify hota hai (migration ke liye)", async () => {
 test("bigra hua hash reject", async () => {
   assert.equal(await S.verifyPassword("a", "scrypt$bad"), false);
   assert.equal(await S.verifyPassword("a", "scrypt$16384$$"), false);
+  assert.equal(await S.verifyPassword("a", "scrypt$999999999$YWJj$YWJj"), false);
 });
 test("token: sahi, tampered, expired, ghalat secret", () => {
   const t = S.signToken({ c: "abc", u: "u1" }, "sec", 60);
@@ -28,6 +29,7 @@ test("token: sahi, tampered, expired, ghalat secret", () => {
   assert.equal(S.verifyToken(evil + "." + s, "sec"), null);
   assert.equal(S.verifyToken(S.signToken({ c: "a" }, "sec", -5), "sec"), null);
   assert.equal(S.verifyToken("garbage", "sec"), null);
+  assert.equal(S.verifyToken(t + ".extra", "sec"), null);
   assert.equal(S.verifyToken("", "sec"), null);
 });
 test("login limiter: 5 galat ke baad lock, sahi login par khul", () => {
@@ -55,10 +57,16 @@ test("permissions client ke can() jaisi", () => {
   assert.equal(S.canUser({ role: "admin", custom: true, permissions: ["lab"] }, "billing"), false);
 });
 test("store write: reception visit likh sakta hai, doctors/users/inventory nahi", () => {
-  const rec = { role: "reception", permissions: ["newvisit", "patients", "billing", "lab"] };
+  const rec = { role: "reception", permissions: ["newvisit", "patients", "lab"] };
+  const owner = { role: "owner" };
   assert.equal(S.canWriteStore(rec, "visits"), true);
   assert.equal(S.canWriteStore(rec, "patients"), true);
   assert.equal(S.canWriteStore(rec, "audit"), true);
+  assert.equal(S.canWriteStore(rec, "counters"), false);
+  assert.equal(S.canReadStore(rec, "patients"), true);
+  assert.equal(S.canReadStore(rec, "payments"), false);
+  assert.equal(S.canReadStore(rec, "users"), false);
+  assert.equal(S.canReadStore(owner, "users"), true);
   assert.equal(S.canWriteStore(rec, "inventory"), false);
   assert.equal(S.canWriteStore(rec, "doctors"), false);
   assert.equal(S.canWriteStore(rec, "users"), false);
@@ -71,4 +79,16 @@ test("store write: reception visit likh sakta hai, doctors/users/inventory nahi"
 test("publicUser password hata deta hai", () => {
   const u = S.publicUser({ id: 1, username: "a", password: "x", passwordHash: "y", role: "admin" });
   assert.equal(u.password, undefined); assert.equal(u.passwordHash, undefined); assert.equal(u.username, "a");
+});
+
+test("nursing observations are restricted to nursing or EMR permission", () => {
+  const nurse = { role: "custom", permissions: ["nursing"] };
+  const doctor = { role: "custom", permissions: ["emr"] };
+  const reception = { role: "reception", permissions: ["newvisit"] };
+  assert.equal(S.canReadStore(nurse, "nursing"), true);
+  assert.equal(S.canWriteStore(nurse, "nursing"), true);
+  assert.equal(S.canReadStore(doctor, "nursing"), true);
+  assert.equal(S.canWriteStore(doctor, "nursing"), true);
+  assert.equal(S.canReadStore(reception, "nursing"), false);
+  assert.equal(S.canWriteStore(reception, "nursing"), false);
 });

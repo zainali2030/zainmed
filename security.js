@@ -36,7 +36,7 @@ function verifyPassword(plain, stored) {
     const parts = stored.split("$");               /* scrypt$N$salt$hash */
     if (parts.length !== 4) return resolve(false);
     const N = parseInt(parts[1], 10), salt = Buffer.from(parts[2], "base64"), want = Buffer.from(parts[3], "base64");
-    if (!N || !salt.length || !want.length) return resolve(false);
+    if (N !== SCRYPT.N || salt.length !== 16 || want.length !== SCRYPT.keylen) return resolve(false);
     crypto.scrypt(plain, salt, want.length, { N, r: SCRYPT.r, p: SCRYPT.p }, (e, dk) =>
       resolve(!e && dk.length === want.length && crypto.timingSafeEqual(dk, want)));
   });
@@ -52,19 +52,23 @@ function signToken(payload, secret, ttlSec) {
 }
 function verifyToken(token, secret) {
   try {
-    const [body, sig] = String(token || "").split(".");
+    const raw = String(token || "");
+    if (!raw || raw.length > 8192) return null;
+    const parts = raw.split(".");
+    if (parts.length !== 2) return null;
+    const [body, sig] = parts;
     if (!body || !sig) return null;
     const want = crypto.createHmac("sha256", secret).update(body).digest();
     const got = unb64u(sig);
     if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
     const p = JSON.parse(unb64u(body).toString("utf8"));
-    if (!p || !p.exp || p.exp < Math.floor(Date.now() / 1000)) return null;
+    if (!p || !Number.isFinite(Number(p.exp)) || Number(p.exp) <= Math.floor(Date.now() / 1000)) return null;
     return p;
   } catch (e) { return null; }
 }
 
 /* ---------- brute-force lock + rate limit (memory mein; har server instance ka apna) ---------- */
-function makeLimiter({ max, windowMs, lockMs }) {
+function makeLimiter({ max, windowMs, lockMs, maxEntries = 10000 }) {
   const m = new Map();
   const sweep = () => { const t = Date.now(); for (const [k, v] of m) if (v.reset < t && (!v.lockUntil || v.lockUntil < t)) m.delete(k); };
   setInterval(sweep, 60000).unref();
@@ -76,13 +80,16 @@ function makeLimiter({ max, windowMs, lockMs }) {
       if (!v || v.reset < t) v = { n: 0, reset: t + windowMs, lockUntil: 0 };
       v.n++; if (v.n >= max) { v.lockUntil = t + lockMs; v.n = 0; v.reset = t + windowMs; }
       m.set(key, v);
+      if (m.size > maxEntries) m.delete(m.keys().next().value);
     },
     ok(key) { m.delete(key); },
     /* simple counter: allow() true => request chalne do */
     hit(key) {
       const t = Date.now(); let v = m.get(key);
       if (!v || v.reset < t) v = { n: 0, reset: t + windowMs, lockUntil: 0 };
-      v.n++; m.set(key, v); return v.n <= max;
+      v.n++; m.set(key, v);
+      if (m.size > maxEntries) m.delete(m.keys().next().value);
+      return v.n <= max;
     }
   };
 }
@@ -107,29 +114,43 @@ function canUser(user, perm, clinicType) {
 }
 const canAny = (user, perms, clinicType) => perms.some(p => canUser(user, p, clinicType));
 
-/* Har store mein likhne (PUT/bulk) ke liye kaun si permissions mein se KOI EK chahiye.
-   Jaan-bujh kar thori khuli rakhi gayi hai taake purane kaam (offline sync, shared data) na toote;
-   asal fayda: bina login koi kuch nahi likh sakta, aur role ke bahar ka store koi nahi badal sakta. */
-const CLINIC_WRITE = ["newvisit", "patients", "emr", "billing", "lab", "ultrasound", "injection", "doctors", "reports", "expenses", "appointments", "dashboard"];
+/* Store permissions: server-side checks are authoritative; UI hiding is not security. */
 const STORE_WRITE = {
-  patients: CLINIC_WRITE, visits: CLINIC_WRITE, payments: CLINIC_WRITE, appointments: CLINIC_WRITE,
+  patients: ["newvisit", "patients", "emr"], visits: ["newvisit", "emr", "billing"], payments: ["billing"], appointments: ["appointments", "newvisit"],
   doctors: ["doctors"], tests: ["lab", "ultrasound", "injection", "doctors"],
-  usreports: ["ultrasound", "lab", "emr"], labreports: ["lab", "emr"],
+  usreports: ["ultrasound", "emr"], labreports: ["lab", "emr"],
   expenses: ["expenses"], staff: ["staff"], attendance: ["staff"],
-  leads: ["billing", "emr", "leads"],            /* delivery + MLC yahin save hote hain */
-  inventory: ["inventory"],
+  leads: ["emr", "leads", "billing"], inventory: ["inventory"],
   diststores: ["distributor"], distorders: ["distributor"], distledger: ["distributor"], distmaster: ["distributor"],
-  patdocs: ["patients", "emr"], patdocdata: ["patients", "emr"],   /* patient documents (Task 2) */
-  xrayimg: null,                                   /* asal X-Ray photos (har haddi ki) */
-  trash: null,                                     /* delete se pehle record yahan jata hai (Recycle Bin) */
-  audit: null, counters: null,                    /* null = koi bhi logged-in user */
-  users: ["users"], settings: ["settings"]        /* in dono par owner-guard alag se bhi laga hai */
+  patdocs: ["patients", "emr"], patdocdata: ["patients", "emr"], nursing: ["nursing", "emr"],
+  xrayimg: ["ultrasound", "emr"], trash: ["delete"],
+  audit: null,                         /* users may append their own activity; API makes entries append-only */
+  counters: [],                        /* counters are managed only by /api/seq */
+  users: ["users"], settings: ["settings"]
 };
+/* Read permissions are separate from write permissions. */
+const STORE_READ = {
+  patients: ["patients", "newvisit", "emr"], visits: ["newvisit", "patients", "emr", "billing"],
+  doctors: ["doctors", "appointments", "newvisit"], tests: ["lab", "ultrasound", "injection", "newvisit"],
+  payments: ["billing"], expenses: ["expenses"], users: ["users"], settings: ["settings"],
+  audit: ["reports"], counters: [], appointments: ["appointments", "newvisit"],
+  leads: ["emr", "leads", "billing"], inventory: ["inventory"], staff: ["staff"], attendance: ["staff"],
+  usreports: ["ultrasound", "emr"], labreports: ["lab", "emr"],
+  diststores: ["distributor"], distorders: ["distributor"], distledger: ["distributor"], distmaster: ["distributor"],
+  trash: ["delete"], xrayimg: ["ultrasound", "emr"], patdocs: ["patients", "emr"], patdocdata: ["patients", "emr"], nursing: ["nursing", "emr"]
+};
+function canReadStore(user, store, clinicType) {
+  if (!user) return false;
+  if (user.role === "owner") return true;
+  const need = STORE_READ[store];
+  if (!need) return false;
+  return canAny(user, need, clinicType);
+}
 function canWriteStore(user, store, clinicType) {
   if (!user) return false;
   const need = STORE_WRITE[store];
   if (need === null) return true;
-  if (!need) return false;
+  if (!Array.isArray(need)) return false;
   return canAny(user, need, clinicType);
 }
 /* Password / hash browser ko kabhi nahi jata */
@@ -138,4 +159,4 @@ function publicUser(u) {
   const o = Object.assign({}, u); delete o.password; delete o.pw; delete o.passwordHash; return o;
 }
 
-module.exports = { hashPassword, hashPasswordSync, verifyPassword, isHashed, signToken, verifyToken, makeLimiter, canUser, canAny, canWriteStore, publicUser, STORE_WRITE };
+module.exports = { hashPassword, hashPasswordSync, verifyPassword, isHashed, signToken, verifyToken, makeLimiter, canUser, canAny, canWriteStore, canReadStore, publicUser, STORE_WRITE, STORE_READ };

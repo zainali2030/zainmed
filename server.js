@@ -58,9 +58,9 @@ const masterLimiter = SEC.makeLimiter({ max: 8,  windowMs: 15 * 60000, lockMs: 1
 const aiLimiter     = SEC.makeLimiter({ max: 30, windowMs: 60000,      lockMs: 1000 });         /* AI / scan: 30 requests per minute per user */
 
 const STORES = ["patients","visits","doctors","tests","payments","expenses","users","settings","audit","counters",
-                "appointments","leads","inventory","staff","usreports","labreports","attendance","diststores","distorders","distledger","distmaster","trash","xrayimg","patdocs","patdocdata"];
+                "appointments","leads","inventory","staff","usreports","labreports","attendance","diststores","distorders","distledger","distmaster","trash","xrayimg","patdocs","patdocdata","nursing"];
 const ALL_PERMS = ["distributor","dashboard","newvisit","patients","emr","doctors","lab","ultrasound","injection","billing","expenses","reports",
-                   "appointments","leads","inventory","staff","agent","users","settings","backup","delete"];
+                   "appointments","leads","inventory","staff","agent","users","settings","backup","delete","nursing"];
 const DEFAULT_CLINIC = "abraj";
 const ADMIN_ID = "usr_faheem_admin";
 
@@ -1547,7 +1547,7 @@ const trashReadOk = (req, res) => { if (req.params.store !== "trash" || req.owne
 /* Patient documents (reports, CNIC, scans): sirf Patients / EMR ki ijazat wale users parh sakte hain */
 const patdocReadOk = (req, res) => { if ((req.params.store !== "patdocs" && req.params.store !== "patdocdata") || req.owner || SEC.canAny(req.user, ["patients", "emr"], req.clinicType)) return true; res.status(403).json({ error: "You do not have permission to view patient documents." }); return false; };
 /* ===== LIVE SYNC PULSE: dusre device par kya badla? (sirf store + id wapas, data nahi; data normal route se ijazat ke saath aata hai) ===== */
-const PULSE_STORES = ["patients","visits","payments","doctors","tests","expenses","appointments","leads","staff","attendance","usreports","labreports","inventory","distorders","distledger","distmaster","diststores","patdocs","trash","settings"];
+const PULSE_STORES = ["patients","visits","payments","doctors","tests","expenses","appointments","leads","staff","attendance","usreports","labreports","inventory","distorders","distledger","distmaster","diststores","patdocs","trash","settings","nursing"];
 app.get("/api/sync/pulse", async (req, res) => {
   try {
     const [[t]] = await pool.query("SELECT UNIX_TIMESTAMP() AS n");
@@ -1589,8 +1589,20 @@ app.put("/api/:store", async (req, res) => {
   }
   if (req.params.store === "counters") return res.status(403).json({ error: "Counters can only be changed through the sequence API." });
   try {
-    const body = req.params.store === "users" ? await prepUser(req.clinic, req.body) : req.body;
-    await pool.query("INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE data=VALUES(data)",
+    let body = req.params.store === "users" ? await prepUser(req.clinic, req.body) : req.body;
+    if (req.params.store === "nursing") {
+      const n = body || {}, numeric = [["systolic",0,300],["diastolic",0,200],["pulse",0,300],["tempC",25,45],["respRate",0,100],["spo2",0,100],["bloodSugar",0,1000],["painScore",0,10]];
+      if (!n.admissionId || !n.patientId || !/^\d{4}-\d{2}-\d{2}$/.test(String(n.date||"")) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(n.time||""))) return res.status(400).json({ error: "A valid admission, patient, date and time are required." });
+      for (const [k,min,max] of numeric) if (n[k] !== null && n[k] !== undefined && n[k] !== "" && (!Number.isFinite(Number(n[k])) || Number(n[k]) < min || Number(n[k]) > max)) return res.status(400).json({ error: "Invalid nursing observation value: " + k });
+      if ((n.systolic == null || n.systolic === "") !== (n.diastolic == null || n.diastolic === "")) return res.status(400).json({ error: "Both systolic and diastolic blood pressure values are required together." });
+      const [admissions] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='leads' AND id=?", [req.clinic, String(n.admissionId)]);
+      let admission = null; try { admission = admissions.length ? JSON.parse(admissions[0].data) : null; } catch (_) {}
+      if (!admission || admission._adm !== 1 || admission.status !== "Admitted" || String(admission.patientId) !== String(n.patientId)) return res.status(400).json({ error: "Nursing observations must be linked to a currently admitted patient." });
+      const [existing] = await pool.query("SELECT id FROM records WHERE clinic=? AND store='nursing' AND id=?", [req.clinic, id]);
+      if (existing.length) return res.status(409).json({ error: "Nursing observations are append-only; create a new observation instead." });
+      body = Object.assign({}, n, { patientName: admission.patientName, admissionNo: admission.admissionNo, wardName: admission.wardName, bedNo: admission.bedNo, recordedBy: req.user.username, recordedAt: new Date().toISOString() });
+    }
+    await pool.query("INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?)" + (req.params.store === "nursing" ? "" : " ON DUPLICATE KEY UPDATE data=VALUES(data)"),
       [req.clinic, req.params.store, id, JSON.stringify(body)]);
     if (req.params.store === "users") dropUserCache(req.clinic);
     res.json(req.params.store === "users" ? SEC.publicUser(body) : body);
@@ -1600,12 +1612,13 @@ app.post("/api/:store/bulk", async (req, res) => {
   if (!okStore(req, res) || !storeWriteOk(req, res, req.params.store)) return;
   const arr = Array.isArray(req.body) ? req.body : [];
   if (req.params.store === "counters") return res.status(403).json({ error: "Counters can only be changed through the sequence API." });
+  if (req.params.store === "nursing" && !req.owner) return res.status(403).json({ error: "Nursing observations must be created one at a time and cannot be bulk edited." });
   try {
     /* ek ek record ki jagah chhote chhote batch mein (tez + database par kam load) */
     let chunk = [], bytes = 0, saved = 0;
     const flush = async () => {
       if (!chunk.length) return;
-      const sql = "INSERT " + (req.params.store === "audit" ? "IGNORE " : "") + "INTO records (clinic,store,id,data) VALUES " + chunk.map(() => "(?,?,?,?)").join(",") + (req.params.store === "audit" ? "" : " ON DUPLICATE KEY UPDATE data=VALUES(data)");
+      const sql = "INSERT " + (["audit","nursing"].includes(req.params.store) ? "IGNORE " : "") + "INTO records (clinic,store,id,data) VALUES " + chunk.map(() => "(?,?,?,?)").join(",") + (["audit","nursing"].includes(req.params.store) ? "" : " ON DUPLICATE KEY UPDATE data=VALUES(data)");
       await pool.query(sql, chunk.flatMap(r => [req.clinic, req.params.store, r.id, r.data]));
       saved += chunk.length; chunk = []; bytes = 0;
     };
@@ -1624,7 +1637,7 @@ app.post("/api/:store/bulk", async (req, res) => {
 });
 app.delete("/api/:store/:id", async (req, res) => {
   if (!okStore(req, res) || !storeWriteOk(req, res, req.params.store)) return;
-  if (req.params.store === "audit" || req.params.store === "counters") return res.status(403).json({ error: "This store is append-only or server-managed." });
+  if (["audit","counters","nursing"].includes(req.params.store)) return res.status(403).json({ error: "This store is append-only or server-managed." });
   if (!req.owner && DELETE_NEEDS_PERM.has(req.params.store) && !SEC.canUser(req.user, "delete", req.clinicType))
     return res.status(403).json({ error: "You do not have permission to delete." });
   try {
@@ -1636,7 +1649,7 @@ app.delete("/api/:store/:id", async (req, res) => {
 });
 app.delete("/api/:store", async (req, res) => {
   if (!okStore(req, res)) return;
-  if (req.params.store === "audit" || req.params.store === "counters") return res.status(403).json({ error: "This store is append-only or server-managed." });
+  if (["audit","counters","nursing"].includes(req.params.store)) return res.status(403).json({ error: "This store is append-only or server-managed." });
   /* poora store khali karna: sirf owner, ya aisa admin jis ke paas Backup + Delete dono ijazat hon */
   if (!req.owner && !(SEC.canUser(req.user, "backup", req.clinicType) && SEC.canUser(req.user, "delete", req.clinicType)))
     return res.status(403).json({ error: "You do not have permission to erase all data." });
