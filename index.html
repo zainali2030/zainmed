@@ -1179,6 +1179,7 @@ const low=inv.filter(p=>Number(p.stock||0)<=Number(p.reorderLevel||5)).length,ex
 if(low)L.push({k:"low"+low,i:"📦",t:low+" medicines are low / out of stock",go:"ms_dashboard",lv:2});
 if(ex)L.push({k:"ex"+ex,i:"☠️",t:ex+" medicines have expired",go:"ms_dashboard",lv:3});
 if(sn)L.push({k:"sn"+sn,i:"📅",t:sn+" medicines will expire within 90 days",go:"ms_dashboard",lv:1})}}catch(e){}
+try{if(can("lab")||can("emr")){const cr=(app.labreports||[]).filter(r=>r.sampleStatus!=="Rejected"&&r.verificationStatus!=="Verified"&&lbCritical(r).length).length;if(cr)L.push({k:"crit"+cr,i:"🚨",t:cr+" lab report(s) have CRITICAL values — inform the doctor and verify",go:"lab",lv:3})}}catch(e){}
 try{if(can("distributor")||can("distorders")){const o=(await qGetAll("distorders")||[]).filter(x=>x.status==="Pending").length;if(o)L.push({k:"do"+o,i:"🚚",t:o+" orders pending (not delivered)",go:"distributor",lv:2})}}catch(e){}
 try{if(OB&&OB.length)L.push({k:"ob"+OB.length,i:"🔄",t:OB.length+" items are not yet synced to the server",lv:2})}catch(e){}
 const N=ZC.notif;return L.filter(x=>{const k=String(x.k);if(/^(exp|soon|trial|pay)/.test(k))return N.plan;if(/^low/.test(k))return N.low;if(/^(ex|sn)\d/.test(k))return N.expiry;if(/^do\d/.test(k))return N.orders;if(/^ob\d/.test(k))return N.sync;return true}).sort((a,b)=>b.lv-a.lv)}
@@ -5087,6 +5088,14 @@ const lbReportsOf=pid=>(app.labreports||[]).filter(r=>r.patientId===pid).sort((a
 const lbFilled=t=>(t.rows||[]).filter(r=>!r.h&&String(r.v||"").trim()).length;
 function lbRepOf(row){return row.manual?(app.labreports||[]).find(x=>x.id===row.reportId):(app.labreports||[]).find(x=>x.visitId&&x.visitId===row.visitId)}
 function lbNewSampleId(){return "LB-"+today().replace(/-/g,"")+"-"+Math.random().toString(36).slice(2,10).toUpperCase()}
+/* ---- Critical values: lab apni limits Settings mein badal sakti hai (app.settings.labCritical = [{k:["hb"],lo,hi,u}]). Neeche default umooman use hone wali limits hain —
+   apne lab director se confirm karein. ---- */
+const LB_CRIT_DEFAULT=[{k:["hemoglobin","haemoglobin","hb"],lo:7,hi:20,u:"g/dL"},{k:["platelet","plt"],lo:20,hi:1000,u:"x10³/µL",k3:1},{k:["total leucocyte","wbc","tlc","white blood"],lo:2,hi:30,u:"x10³/µL",k3:1},{k:["random blood sugar","blood glucose","glucose","rbs","fasting blood"],lo:40,hi:500,u:"mg/dL"},{k:["potassium"],lo:2.5,hi:6.5,u:"mmol/L"},{k:["sodium"],lo:120,hi:160,u:"mmol/L"},{k:["creatinine"],lo:0,hi:10,u:"mg/dL"}];
+function lbCritical(r){const lim=(app.settings&&Array.isArray(app.settings.labCritical)&&app.settings.labCritical.length)?app.settings.labCritical:LB_CRIT_DEFAULT,out=[];
+(r.tests||[]).forEach(t=>(t.rows||[]).forEach(x=>{if(x.h)return;const raw=String(x.v==null?"":x.v).replace(/,/g,"").trim();if(!/^-?\d+(\.\d+)?$/.test(raw))return;let v=parseFloat(raw);const nm=String(x.n||"").toLowerCase();
+const L=lim.find(l=>(l.k||[]).some(k=>nm.includes(k)));if(!L)return;if(L.k3&&v>=1000)v=v/1000;
+if(v<L.lo&&L.lo>0||v>L.hi)out.push({name:x.n,value:raw,unit:x.u||L.u||"",limit:(v<L.lo?"below "+L.lo:"above "+L.hi)})}));return out}
+const lbOwner=()=>app.user&&app.user.role==="owner";
 function lbWorkflowStatus(r){
 if(!r)return"Pending";
 if(r.sampleStatus==="Rejected")return"Rejected";
@@ -5119,13 +5128,13 @@ function lbWorkflowModal(r,onChange){
 const sid=r.sampleId||"Not assigned",events=(r.sampleEvents||[]).slice().reverse();
 const ov=openModal("Laboratory Workflow — "+r.patientName,
 '<div class="grid g2 mb"><div class="mini-stat"><div class="lbl">Sample ID</div><div class="val" style="font-size:16px">'+esc(sid)+'</div></div><div class="mini-stat"><div class="lbl">Current Status</div><div class="val" style="font-size:16px">'+esc(lbWorkflowStatus(r))+'</div></div></div>'+ 
-'<div class="field"><label>Doctor / Approver Name</label><input class="inp" id="lbw-doctor" value="'+esc(r.approvedBy||r.doctor||((app.user&&app.user.username)||""))+'" placeholder="Enter approving doctor name"></div>'+ 
+(lbCritical(r).length?'<div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:10px;padding:10px;margin-bottom:10px"><b style="color:#b91c1c">🚨 CRITICAL VALUE(S)</b><div style="font-size:13px;margin:4px 0">'+lbCritical(r).map(c=>esc(c.name)+" = <b>"+esc(c.value)+" "+esc(c.unit)+"</b> ("+esc(c.limit)+")").join("<br>")+'</div><div class="field" style="margin:6px 0 0"><label>Reported to (doctor / person informed) *</label><input class="inp" id="lbw-crit" value="'+esc(r.criticalNotifiedTo||"")+'" placeholder="Name of person informed"></div></div>':"")+'<div class="field"><label>Doctor / Approver Name</label><input class="inp" id="lbw-doctor" value="'+esc(r.approvedBy||r.doctor||((app.user&&app.user.username)||""))+'" placeholder="Enter approving doctor name"></div>'+ 
 '<div class="field"><label>Reason / Notes (required for rejection)</label><textarea class="inp" id="lbw-reason" rows="2" placeholder="Enter reason or workflow note">'+esc(r.rejectionReason||"")+'</textarea></div>'+ 
 '<div class="card mt"><div class="card-h"><b>Sample History</b></div><div class="card-b">'+(events.length?events.map(e=>'<div style="padding:6px 0;border-bottom:1px solid var(--slate-200);font-size:12px"><b>'+esc(e.status||"")+'</b> — '+esc(e.sampleId||"")+'<div class="hint">'+esc(e.at||"")+' • '+esc(e.by||"")+(e.reason?' • '+esc(e.reason):"")+'</div></div>').join(""):'<div class="hint">No sample history available.</div>')+'</div></div>',
 '<button class="btn btn-neutral" data-close>Close</button><button class="btn btn-outline" data-wf="process">▶ Start Processing</button><button class="btn btn-success" data-wf="verify">✓ Verify Results</button><button class="btn btn-primary" data-wf="approve">Doctor Approval</button><button class="btn btn-warn" data-wf="reject">Reject Sample</button><button class="btn btn-dark" data-wf="recollect">Collect Again</button>',true);
 const save=async(action)=>{const now=new Date().toISOString(),user=(app.user&&app.user.username)||"",reason=ov.querySelector("#lbw-reason").value.trim(),doctor=ov.querySelector("#lbw-doctor").value.trim();let n=Object.assign({},r,{updatedAt:now});
 if(action==="process"){if(r.sampleStatus==="Rejected"){toast("Rejected sample must be recollected first","error");return}n.sampleStatus="Processing";n.processingAt=now;n.processingBy=user}
-if(action==="verify"){if(r.sampleStatus==="Rejected"){toast("Rejected sample must be recollected before verification","error");return}if(!(r.tests||[]).length||(r.tests||[]).some(t=>lbFilled(t)===0)){toast("Enter at least one result for every test before verification","error");return}n.verificationStatus="Verified";n.verifiedAt=now;n.verifiedBy=user;n.status="Verified"}
+if(action==="verify"){if(r.sampleStatus==="Rejected"){toast("Rejected sample must be recollected before verification","error");return}if(!(r.tests||[]).length||(r.tests||[]).some(t=>lbFilled(t)===0)){toast("Enter at least one result for every test before verification","error");return}const crit=lbCritical(r);if(crit.length){const who=(ov.querySelector("#lbw-crit")||{}).value;if(!who||!who.trim()){toast("Critical value found — enter who was informed before verifying","error");return}n.criticalValues=crit;n.criticalNotifiedTo=who.trim();n.criticalNotifiedAt=now;n.criticalNotifiedBy=user}else{n.criticalValues=[]}n.verificationStatus="Verified";n.verifiedAt=now;n.verifiedBy=user;n.status="Verified"}
 if(action==="approve"){if(r.verificationStatus!=="Verified"){toast("Verify the results before doctor approval","error");return}if(!doctor){toast("Doctor / approver name is required","error");return}n.doctorApprovalStatus="Approved";n.approvedAt=now;n.approvedBy=doctor;n.status="Approved"}
 if(action==="reject"){if(!reason){toast("Rejection reason is required","error");return}n.sampleStatus="Rejected";n.rejectedAt=now;n.rejectedBy=user;n.rejectionReason=reason;n.verificationStatus="Pending";n.verifiedAt="";n.verifiedBy="";n.doctorApprovalStatus="Pending";n.approvedAt="";n.approvedBy="";n.sampleEvents=(r.sampleEvents||[]).concat([{sampleId:r.sampleId||"",status:"Rejected",at:now,by:user,reason}]);n.status="Sample Rejected"}
 if(action==="recollect"){if(r.sampleStatus!=="Rejected"){toast("Only a rejected sample can be recollected","error");return}const oldId=r.sampleId||"",newId=lbNewSampleId();n.rejectedSampleResults=(r.rejectedSampleResults||[]).concat([{sampleId:oldId,rejectedAt:r.rejectedAt||now,reason:r.rejectionReason||reason,tests:r.tests}]);n.tests=(r.tests||[]).map(t=>Object.assign({},t,{rows:(t.rows||[]).map(x=>x.h?Object.assign({},x):Object.assign({},x,{v:""}))}));n.sampleId=newId;n.sampleStatus="Collected";n.collectedAt=now;n.collectedBy=user;n.recollectionCount=(Number(r.recollectionCount)||0)+1;n.rejectionReason="";n.verificationStatus="Pending";n.verifiedAt="";n.verifiedBy="";n.doctorApprovalStatus="Pending";n.approvedAt="";n.approvedBy="";n.status="Sample Recollected";n.sampleEvents=(r.sampleEvents||[]).concat([{sampleId:newId,status:"Recollected",at:now,by:user,reason:"Previous sample: "+oldId}])}
@@ -5188,7 +5197,8 @@ ov.querySelector("#lbv-th").onclick=()=>lbPrint(r,"TH");
 ov.querySelector("#lbv-edit").onclick=()=>{ov.remove();lbEditor({report:r},onChange)}}
 /* ---- editor ---- */
 function lbEditor(opts,onChange){
-const old=opts.report||null;let visit=opts.visit||null,pat=null;
+const old=opts.report||null;
+if(old&&old.doctorApprovalStatus==="Approved"&&!lbOwner()){toast("This report is doctor-approved and locked. Only the Owner can change it.","error");return}let visit=opts.visit||null,pat=null;
 if(old)pat=app.patients.find(p=>p.patientId===old.patientId)||null;
 else if(opts.patient)pat=opts.patient;
 else if(visit)pat=app.patients.find(p=>p.patientId===visit.patientId)||null;
@@ -5277,6 +5287,7 @@ await loadData();toast(old?"Lab report updated":"Lab report saved");ov.remove();
 if(pm)lbPrint(r,pm);if(onChange)onChange(r)}catch(e){btns.forEach(b=>b.disabled=false);toast("Not saved: "+(e.message||e),"error")}};
 $q("#lbr-save").onclick=()=>save("");$q("#lbr-a4").onclick=()=>save("A4");$q("#lbr-th").onclick=()=>save("TH")}
 async function lbDelete(r,onChange){
+if(r.doctorApprovalStatus==="Approved"&&!lbOwner()){toast("An approved report cannot be deleted.","error");return}
 if(!await confirmBox({title:"Delete Lab Report",message:'"'+r.patientName+'" ('+fmtDate(r.date)+") lab report will be deleted permanently.",danger:true,confirmText:"DELETE",requireText:"DELETE"}))return;
 try{await lbRemove(r);await audit(app.user.username,"DELETE","labreports",r.id,"Lab — "+r.patientName);await loadData();toast("Lab report deleted","info");if(onChange)onChange()}catch(e){toast("Could not delete: "+(e.message||e),"error")}}
 const lbCanDel=()=>can("delete")||(app.user&&app.user.role==="lab");

@@ -1856,6 +1856,26 @@ async function hmsPrepare(req, res, id, b) {
   b.id = id;
   return b;
 }
+
+/* Lab reports: approved report lock + verify/approve rules (client ke saath server par bhi) */
+async function labPrepare(req, res, id, b) {
+  const fail = (m, c) => { res.status(c || 400).json({ error: m }); return null; };
+  if (!b || typeof b !== "object") return fail("Invalid report.");
+  const [rows] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='labreports' AND id=?", [req.clinic, id]);
+  let old = null; if (rows.length) { try { old = JSON.parse(rows[0].data); } catch (_) {} }
+  if (old && old.doctorApprovalStatus === "Approved" && !req.owner) return fail("This report is doctor-approved and locked. Only the Owner can change it.", 409);
+  const now = new Date().toISOString();
+  if (b.verificationStatus === "Verified" && (!old || old.verificationStatus !== "Verified")) { b.verifiedBy = req.user.username; b.verifiedAt = now; }
+  if (b.doctorApprovalStatus === "Approved" && (!old || old.doctorApprovalStatus !== "Approved")) {
+    if (b.verificationStatus !== "Verified") return fail("Results must be verified before doctor approval.");
+    if (!String(b.approvedBy || "").trim()) return fail("The approving doctor's name is required.");
+    b.approvedAt = now; b.approvedByUser = req.user.username;
+  }
+  if ((b.verificationStatus === "Verified" || b.doctorApprovalStatus === "Approved") && Array.isArray(b.criticalValues) && b.criticalValues.length && !String(b.criticalNotifiedTo || "").trim())
+    return fail("This report has critical values; record who was informed before verifying or approving.");
+  if (old && old.doctorApprovalStatus !== "Approved" && b.doctorApprovalStatus !== "Approved" && old.criticalNotifiedTo && !b.criticalNotifiedTo && Array.isArray(b.criticalValues) && b.criticalValues.length) b.criticalNotifiedTo = old.criticalNotifiedTo;
+  return b;
+}
 app.put("/api/:store", async (req, res) => {
   if (!okStore(req, res) || !storeWriteOk(req, res, req.params.store)) return;
   const id = recId(req.body);
@@ -1869,6 +1889,7 @@ app.put("/api/:store", async (req, res) => {
   if (req.params.store === "counters") return res.status(403).json({ error: "Counters can only be changed through the sequence API." });
   try {
     let body = req.params.store === "users" ? await prepUser(req.clinic, req.body) : req.body;
+    if (req.params.store === "labreports") { body = await labPrepare(req, res, id, body); if (!body) return; }
     if (req.params.store === "hms") { body = await hmsPrepare(req, res, id, body); if (!body) return; }
     if (req.params.store === "nursing") {
       const n = body || {}, numeric = [["systolic",0,300],["diastolic",0,200],["pulse",0,300],["tempC",25,45],["respRate",0,100],["spo2",0,100],["bloodSugar",0,1000],["painScore",0,10]];
@@ -1891,6 +1912,7 @@ app.put("/api/:store", async (req, res) => {
 app.post("/api/:store/bulk", async (req, res) => {
   if (!okStore(req, res) || !storeWriteOk(req, res, req.params.store)) return;
   if (req.params.store === "hms" && !req.owner) return res.status(403).json({ error: "Hospital module records must be saved one at a time." });
+  if (req.params.store === "labreports" && !req.owner) return res.status(403).json({ error: "Lab reports must be saved one at a time." });
   const arr = Array.isArray(req.body) ? req.body : [];
   if (req.params.store === "counters") return res.status(403).json({ error: "Counters can only be changed through the sequence API." });
   if (req.params.store === "nursing" && !req.owner) return res.status(403).json({ error: "Nursing observations must be created one at a time and cannot be bulk edited." });
@@ -1919,6 +1941,11 @@ app.post("/api/:store/bulk", async (req, res) => {
 app.delete("/api/:store/:id", async (req, res) => {
   if (!okStore(req, res) || !storeWriteOk(req, res, req.params.store)) return;
   if (req.params.store === "hms" && !req.owner) return res.status(403).json({ error: "Hospital records cannot be deleted. Cancel or correct them instead." });
+  if (req.params.store === "labreports" && !req.owner) {
+    const [lr] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='labreports' AND id=?", [req.clinic, req.params.id]);
+    let o = null; try { o = lr.length ? JSON.parse(lr[0].data) : null; } catch (_) {}
+    if (o && o.doctorApprovalStatus === "Approved") return res.status(409).json({ error: "An approved lab report cannot be deleted." });
+  }
   if (["audit","counters","nursing"].includes(req.params.store)) return res.status(403).json({ error: "This store is append-only or server-managed." });
   if (!req.owner && DELETE_NEEDS_PERM.has(req.params.store) && !SEC.canUser(req.user, "delete", req.clinicType))
     return res.status(403).json({ error: "You do not have permission to delete." });

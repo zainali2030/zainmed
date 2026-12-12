@@ -38,3 +38,24 @@ test("discharge finalize locks",async()=>{
  const f=mk({});assert.match((await run(f,U(["emr"]),{...P,kind:"discharge",status:"Finalized"})).out.err,/required/);
  assert.equal((await run(f,U(["emr"]),{...P,kind:"discharge",status:"Finalized",diagnosis:"x",condition:"Stable"})).r.locked,true);
 });
+function mkLab(rows){const pool={async query(sql,p){const k="labreports:"+p[p.length-1];return [rows[k]?[{data:JSON.stringify(rows[k])}]:[]]}};
+ const ctx={pool,JSON,Date,String};vm.createContext(ctx);vm.runInContext(src.slice(src.indexOf("async function labPrepare"),src.indexOf('app.put("/api/:store"'))+";this.f=labPrepare",ctx);return ctx.f}
+async function runLab(f,body,owner){let out={};const res={status(c){out.code=c;return this},json(j){out.err=j.error}};const r=await f({user:{username:"tech"},owner:!!owner,clinic:"c"},res,"x1",body);return{r,out}}
+test("lab: approved is locked, approval needs verification, critical needs ack",async()=>{
+ let f=mkLab({"labreports:x1":{doctorApprovalStatus:"Approved"}});
+ assert.equal((await runLab(f,{a:1})).out.code,409);
+ assert.ok((await runLab(f,{a:1},true)).r);
+ f=mkLab({});
+ assert.match((await runLab(f,{doctorApprovalStatus:"Approved",verificationStatus:"Pending",approvedBy:"Dr"})).out.err,/verified/);
+ assert.match((await runLab(f,{doctorApprovalStatus:"Approved",verificationStatus:"Verified",approvedBy:""})).out.err,/name/);
+ assert.match((await runLab(f,{verificationStatus:"Verified",criticalValues:[{name:"K"}]})).out.err,/critical/);
+ const ok=await runLab(f,{verificationStatus:"Verified",criticalValues:[{name:"K"}],criticalNotifiedTo:"Dr A"});assert.equal(ok.r.verifiedBy,"tech");
+});
+test("lab: critical value detection",()=>{
+ const h=fs.readFileSync(__dirname+"/index.html","utf8"),a=h.indexOf("const LB_CRIT_DEFAULT"),b=h.indexOf("const lbOwner");
+ const ctx={app:{settings:{}},String,Array,parseFloat};vm.createContext(ctx);vm.runInContext(h.slice(a,b)+";this.f=lbCritical",ctx);
+ const mk=rows=>({tests:[{rows:rows.map(([n,v,u])=>({n,v,u}))}]});
+ assert.equal(ctx.f(mk([["Haemoglobin","6.1","g/dL"],["Potassium","4.1"],["Platelet Count","15000"]])).length,2);
+ assert.equal(ctx.f(mk([["Hb","13"],["Platelets","250000"],["Glucose","95"],["Creatinine","1.0"],["Remarks","abc"]])).length,0);
+ assert.equal(ctx.f(mk([["Random Blood Sugar","32"]])).length,1);
+});
