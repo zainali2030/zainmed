@@ -145,6 +145,13 @@ async function initDB() {
     await pool.query("ALTER TABLE clinics ADD COLUMN plan VARCHAR(20) NOT NULL DEFAULT 'pro' AFTER clinic_type");
     console.log("Plan field add ho gaya; purane accounts Pro plan par (unlimited) rahenge.");
   }
+  const [deletedCols] = await pool.query(
+    "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME='clinics' AND COLUMN_NAME='deleted_at'",
+    [DB.database]);
+  if (!deletedCols.length) {
+    await pool.query("ALTER TABLE clinics ADD COLUMN deleted_at DATETIME NULL");
+    console.log("Clinic archive field add ho gaya; existing accounts unchanged rahenge.");
+  }
   await pool.query("CREATE TABLE IF NOT EXISTS platform_config (k VARCHAR(40) NOT NULL PRIMARY KEY, v MEDIUMTEXT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
   await pool.query("CREATE TABLE IF NOT EXISTS pay_requests (id VARCHAR(40) NOT NULL PRIMARY KEY, clinic VARCHAR(40) NOT NULL, plan VARCHAR(20) NOT NULL, period VARCHAR(10) NOT NULL, amount INT NOT NULL, trx VARCHAR(80) NOT NULL, sender VARCHAR(40) NOT NULL DEFAULT '', shot MEDIUMTEXT NULL, status VARCHAR(12) NOT NULL DEFAULT 'pending', note VARCHAR(200) NOT NULL DEFAULT '', created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, decided TIMESTAMP NULL, INDEX (clinic), INDEX (status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
   await pool.query("CREATE TABLE IF NOT EXISTS ai_usage (clinic VARCHAR(40) NOT NULL, ym CHAR(7) NOT NULL, n INT NOT NULL DEFAULT 0, PRIMARY KEY (clinic, ym)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
@@ -206,13 +213,14 @@ async function getClinic(code) {
   const hit = clinicCache.get(code);
   if (hit && Date.now() - hit.t < 10000) return hit.v;
   const [rows] = await pool.query(
-    "SELECT code,name,address,phone,admin_user,admin_pass,active,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry,note,clinic_type,plan FROM clinics WHERE code=?", [code]);
+    "SELECT code,name,address,phone,admin_user,admin_pass,active,deleted_at,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry,note,clinic_type,plan FROM clinics WHERE code=?", [code]);
   const v = rows.length ? rows[0] : null;
   clinicCache.set(code, { t: Date.now(), v });
   return v;
 }
 function clinicProblem(c) {
   if (!c) return { status: 404, msg: "Clinic ID is wrong. Please check again." };
+  if (c.deleted_at) return { status: 403, msg: "This clinic account is archived. Contact the software provider to restore access." };
   if (!c.active) return { status: 403, msg: "This clinic account is deactivated. Please contact the software provider: " + DEV_CONTACT };
   /* expiry par ab login band nahi hota: clinic "sirf dekhne" (read-only) mode mein chala jata hai (neeche plan guard dekhein) */
   return null;
@@ -456,7 +464,8 @@ app.get("/api/clinic/:code", async (req, res) => {
     const c = await getClinic(code);
     const p = clinicProblem(c);
     if (p) return res.status(p.status).json({ error: p.msg });
-    res.json({ code: c.code, name: c.name, address: c.address, phone: c.phone, adminUser: c.admin_user, expiry: c.expiry, type: c.clinic_type || "clinic", plan: c.plan || "pro" });
+    res.set("Cache-Control", "no-store");
+    res.json({ code: c.code, name: c.name, address: c.address, phone: c.phone, expiry: c.expiry, type: c.clinic_type || "clinic", plan: c.plan || "pro" });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 
@@ -467,7 +476,8 @@ app.get("/api/clinic/:code", async (req, res) => {
    Slot double-booking: har doctor+din ke liye transaction mein row-lock (FOR UPDATE) lagta hai.
 ============================================================ */
 const BOOKING = require("./booking");
-const pubIp = req => String(req.get("x-forwarded-for") || "").split(",")[0].trim() || clientIp(req);
+/* Do not trust a client-supplied X-Forwarded-For header. Configure a trusted proxy explicitly before using req.ip. */
+const pubIp = req => clientIp(req);
 const bookWriteLim = SEC.makeLimiter({ max: 15, windowMs: 10 * 60000, lockMs: 1000 });   /* ek IP: 15 booking/cancel/reschedule har 10 min */
 const bookReadLim  = SEC.makeLimiter({ max: 150, windowMs: 60000, lockMs: 1000 });       /* ek IP: 150 dekhne wali requests per minute */
 const bookFindLim  = SEC.makeLimiter({ max: 30, windowMs: 10 * 60000, lockMs: 1000 });   /* status check: ID guess karne walon ke liye sakht */
@@ -544,7 +554,7 @@ function masterAuth(req, res, next) {
 app.get("/api/master/clinics", masterAuth, async (req, res) => {
   try {
     const [rows] = await pool.query(
-      "SELECT code,name,address,phone,admin_user,active,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry,note,clinic_type,plan," +
+      "SELECT code,name,address,phone,admin_user,active,deleted_at,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry,note,clinic_type,plan," +
       "DATE_FORMAT(created_at,'%Y-%m-%d') AS created FROM clinics ORDER BY created_at");
     const [cnt] = await pool.query("SELECT clinic, store, COUNT(*) AS n FROM records WHERE store IN ('patients','visits') GROUP BY clinic, store");
     const cfgP = await getPlansCfg(), tdy = todayStr();
@@ -687,11 +697,12 @@ function noticeMatch(c, t) {
 app.get("/api/master/dashboard", masterAuth, async (req, res) => {
   try {
     const cfg = await getPlansCfg(), tdy = todayStr();
-    const [rows] = await pool.query("SELECT code,name,phone,clinic_type,plan,active,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry FROM clinics");
-    const out = { total: rows.length, active: 0, suspended: 0, expired: 0, trial: 0, expiring: [], byType: { clinic: 0, medicalstore: 0, distributor: 0 }, byPlan: {} };
+    const [rows] = await pool.query("SELECT code,name,phone,clinic_type,plan,active,deleted_at,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry FROM clinics");
+    const out = { total: rows.length, active: 0, suspended: 0, archived: 0, expired: 0, trial: 0, expiring: [], byType: { clinic: 0, medicalstore: 0, distributor: 0 }, byPlan: {} };
     rows.forEach(r => {
       const st = PLANS.planStatus(r, cfg, tdy), ty = r.clinic_type || "clinic";
       out.byType[ty] = (out.byType[ty] || 0) + 1; out.byPlan[r.plan || "pro"] = (out.byPlan[r.plan || "pro"] || 0) + 1;
+      if (r.deleted_at) { out.archived++; return; }
       if (!r.active) { out.suspended++; return; }
       if (st.readOnly || st.expired) { out.expired++; return; }
       out.active++;
@@ -743,6 +754,30 @@ app.get("/api/master/backup", masterAuth, async (req, res) => {
     res.set("Content-Disposition", 'attachment; filename="zainmed-accounts-backup-' + todayStr() + '.json"');
     res.json({ exported: new Date().toISOString(), note: "Accounts + settings only (patient data is not included - use mysqldump for the full database). Contains password hashes: keep private.", clinics, platform_config: cfg, pay_requests: pay, notices: nt });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+/* Full owner-only backup: includes clinic medical/financial records and all platform tables. */
+app.get("/api/master/backup/full", masterAuth, async (req, res) => {
+  const tables = ["clinics", "records", "counters", "platform_config", "pay_requests", "ai_usage", "owner_log", "notices", "notice_reads"];
+  let conn, inTx = false;
+  try {
+    conn = await pool.getConnection();
+    await conn.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+    await conn.query("START TRANSACTION WITH CONSISTENT SNAPSHOT");
+    inTx = true;
+    const data = {};
+    for (const table of tables) {
+      const [rows] = await conn.query("SELECT * FROM `" + table + "`");
+      data[table] = rows;
+    }
+    await conn.commit(); inTx = false;
+    await ownerLog("full-backup", "-", "Complete database backup exported");
+    res.set("Cache-Control", "no-store");
+    res.set("Content-Disposition", 'attachment; filename="zainmed-full-backup-' + todayStr() + '.json"');
+    res.json({ format: "zainmed-full-backup", schemaVersion: 1, exportedAt: new Date().toISOString(), timezone: TZ, tables: data });
+  } catch (e) {
+    if (conn && inTx) { try { await conn.rollback(); } catch (x) {} }
+    res.status(500).json({ error: errMsg(e) });
+  } finally { if (conn) conn.release(); }
 });
 /* ---- Messages: owner likhta hai, clinic ke admin ko software mein dikhta hai ---- */
 app.get("/api/master/notices", masterAuth, async (req, res) => {
@@ -797,20 +832,37 @@ app.delete("/api/master/notices/:id", masterAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 
-/* Clinic / Medical Store ko hamesha ke liye delete karna (data samet). Confirm ke liye body mein clinic ka ID likhna zaroori hai */
+/* Clinic archive: login band hota hai lekin medical/financial data preserve rehta hai. */
 app.delete("/api/master/clinics/:code", masterAuth, async (req, res) => {
   try {
     const code = cleanCode(req.params.code);
     const b = req.body || {};
-    const [ex] = await pool.query("SELECT code FROM clinics WHERE code=?", [code]);
+    if (!validCode(code)) return res.status(400).json({ error: "Invalid Clinic ID." });
+    const [ex] = await pool.query("SELECT code,deleted_at FROM clinics WHERE code=?", [code]);
     if (!ex.length) return res.status(404).json({ error: "Clinic not found" });
-    if (cleanCode(b.confirm) !== code) return res.status(400).json({ error: "To confirm the deletion, type the Clinic ID exactly" });
-    const [r] = await pool.query("DELETE FROM records WHERE clinic=?", [code]);
-    await pool.query("DELETE FROM counters WHERE ckey LIKE ?", [code + ":%"]);
-    await pool.query("DELETE FROM clinics WHERE code=?", [code]);
+    if (cleanCode(b.confirm) !== code) return res.status(400).json({ error: "To confirm archiving, type the Clinic ID exactly." });
+    if (ex[0].deleted_at) return res.json({ ok: true, archived: true, alreadyArchived: true });
+    await pool.query("UPDATE clinics SET active=0, deleted_at=NOW() WHERE code=?", [code]);
     clinicCache.delete(code);
-    await ownerLog("delete", code, "Account and " + (r.affectedRows || 0) + " records deleted");
-    res.json({ ok: true, deletedRecords: r.affectedRows || 0 });
+    await ownerLog("archive", code, "Clinic archived; patient, medical, billing and inventory records preserved");
+    res.json({ ok: true, archived: true, dataPreserved: true });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.post("/api/master/clinics/:code/restore", masterAuth, async (req, res) => {
+  try {
+    const code = cleanCode(req.params.code);
+    const b = req.body || {};
+    if (!validCode(code)) return res.status(400).json({ error: "Invalid Clinic ID." });
+    if (cleanCode(b.confirm) !== code) return res.status(400).json({ error: "To confirm restoration, type the Clinic ID exactly." });
+    const [r] = await pool.query("UPDATE clinics SET active=1, deleted_at=NULL WHERE code=? AND deleted_at IS NOT NULL", [code]);
+    if (!r.affectedRows) {
+      const [ex] = await pool.query("SELECT code FROM clinics WHERE code=?", [code]);
+      if (!ex.length) return res.status(404).json({ error: "Clinic not found" });
+      return res.status(409).json({ error: "This account is not archived." });
+    }
+    clinicCache.delete(code);
+    await ownerLog("restore", code, "Archived clinic restored; existing records retained");
+    res.json({ ok: true, restored: true });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 
@@ -1422,7 +1474,24 @@ app.get("/api/stores", async (req, res) => {
 });
 
 /* ---------- MR / token sequence (atomic, har clinic ka alag) ---------- */
+function seqPermissions(key) {
+  const k = String(key || "");
+  if (/^patientSeq_\d{4}$/.test(k)) return ["patients", "newvisit"];
+  if (k === "staffSeq") return ["staff"];
+  if (k === "tokenSeq_all") return ["newvisit", "appointments"];
+  if (k === "admissionSeq" || k === "mlcSeq" || k === "deliverySeq") return ["emr", "leads"];
+  if (k === "receipt" || k === "refundno") return ["billing"];
+  return null;
+}
+function seqAccess(req, res, key, isManualSet) {
+  const perms = seqPermissions(key);
+  if (!perms) { res.status(400).json({ error: "Unknown sequence key." }); return false; }
+  if (req.owner) return true;
+  if (isManualSet ? SEC.canUser(req.user, "settings", req.clinicType) : SEC.canAny(req.user, perms, req.clinicType)) return true;
+  res.status(403).json({ error: "You do not have permission to access this sequence." }); return false;
+}
 app.get("/api/seq/:key", async (req, res) => {
+  if (!seqAccess(req, res, req.params.key, false)) return;
   try {
     const start = parseInt(req.query.start || "1", 10) || 1;
     const [rows] = await pool.query("SELECT cval FROM counters WHERE ckey=?", [ckey(req, req.params.key)]);
@@ -1430,6 +1499,8 @@ app.get("/api/seq/:key", async (req, res) => {
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 app.post("/api/seq/:key", async (req, res) => {
+  const manualSet = !!(req.body && req.body.set !== undefined);
+  if (!seqAccess(req, res, req.params.key, manualSet)) return;
   try {
     const start = parseInt((req.body && req.body.start) || "1", 10) || 1;
     const k = ckey(req, req.params.key);
@@ -1454,6 +1525,7 @@ app.post("/api/seq/:key", async (req, res) => {
 
 /* ---------- generic store APIs ---------- */
 const okStore = (req, res) => { if (STORES.indexOf(req.params.store) < 0) { res.status(404).json({ error: "Unknown store" }); return false; } return true; };
+const storeReadOk = (req, store) => req.owner || SEC.canReadStore(req.user, store, req.clinicType);
 /* SERVER-SIDE permission: browser ki buttons chhupane par bharosa nahi — server khud check karta hai */
 const storeWriteOk = (req, res, store) => {
   if (req.owner || SEC.canWriteStore(req.user, store, req.clinicType)) return true;
@@ -1481,18 +1553,24 @@ app.get("/api/sync/pulse", async (req, res) => {
     const [[t]] = await pool.query("SELECT UNIX_TIMESTAMP() AS n");
     const now = Number(t.n), since = Number(req.query.since) || 0;
     if (!since) return res.json({ now, changed: [] });
+    const visibleStores = req.owner ? PULSE_STORES : PULSE_STORES.filter(store => SEC.canReadStore(req.user, store, req.clinicType));
+    if (!visibleStores.length) return res.json({ now, changed: [] });
     const [rows] = await pool.query("SELECT store AS s, id AS i, UNIX_TIMESTAMP(updated_at) AS u FROM records WHERE clinic=? AND updated_at>=FROM_UNIXTIME(?) AND store IN (?) ORDER BY updated_at DESC LIMIT 60",
-      [req.clinic, Math.max(0, since - 3), PULSE_STORES]);
+      [req.clinic, Math.max(0, since - 3), visibleStores]);
     res.json({ now, changed: rows.map(r => ({ s: r.s, i: r.i, u: Number(r.u) })), more: rows.length >= 60 });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 app.get("/api/:store", async (req, res) => {
-  if (!okStore(req, res) || !trashReadOk(req, res) || !patdocReadOk(req, res)) return;
+  if (!okStore(req, res)) return;
+  if (!storeReadOk(req, req.params.store)) return res.json([]);
+  if (!trashReadOk(req, res) || !patdocReadOk(req, res)) return;
   try { const rows = await loadStore(req.clinic, req.params.store); res.json(req.params.store === "users" ? rows.map(SEC.publicUser) : rows); }
   catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 app.get("/api/:store/:id", async (req, res) => {
-  if (!okStore(req, res) || !trashReadOk(req, res) || !patdocReadOk(req, res)) return;
+  if (!okStore(req, res)) return;
+  if (!storeReadOk(req, req.params.store)) return res.json(null);
+  if (!trashReadOk(req, res) || !patdocReadOk(req, res)) return;
   try {
     const [rows] = await pool.query("SELECT data FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, req.params.store, req.params.id]);
     const rec = rows.length ? parseRow(rows[0]) : null;
@@ -1503,6 +1581,13 @@ app.put("/api/:store", async (req, res) => {
   if (!okStore(req, res) || !storeWriteOk(req, res, req.params.store)) return;
   const id = recId(req.body);
   if (!id) return res.status(400).json({ error: "Record needs id or key" });
+  if (req.params.store === "audit") {
+    const body = Object.assign({}, req.body, { user: req.user.username, ts: new Date().toISOString() });
+    try { await pool.query("INSERT IGNORE INTO records (clinic,store,id,data) VALUES (?,?,?,?)", [req.clinic, "audit", id, JSON.stringify(body)]); }
+    catch (e) { if (e && e.code === "ER_DUP_ENTRY") return res.status(409).json({ error: "Audit entries are append-only." }); throw e; }
+    return res.json(body);
+  }
+  if (req.params.store === "counters") return res.status(403).json({ error: "Counters can only be changed through the sequence API." });
   try {
     const body = req.params.store === "users" ? await prepUser(req.clinic, req.body) : req.body;
     await pool.query("INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE data=VALUES(data)",
@@ -1514,18 +1599,20 @@ app.put("/api/:store", async (req, res) => {
 app.post("/api/:store/bulk", async (req, res) => {
   if (!okStore(req, res) || !storeWriteOk(req, res, req.params.store)) return;
   const arr = Array.isArray(req.body) ? req.body : [];
+  if (req.params.store === "counters") return res.status(403).json({ error: "Counters can only be changed through the sequence API." });
   try {
     /* ek ek record ki jagah chhote chhote batch mein (tez + database par kam load) */
     let chunk = [], bytes = 0, saved = 0;
     const flush = async () => {
       if (!chunk.length) return;
-      await pool.query("INSERT INTO records (clinic,store,id,data) VALUES " + chunk.map(() => "(?,?,?,?)").join(",") + " ON DUPLICATE KEY UPDATE data=VALUES(data)",
-        chunk.flatMap(r => [req.clinic, req.params.store, r.id, r.data]));
+      const sql = "INSERT " + (req.params.store === "audit" ? "IGNORE " : "") + "INTO records (clinic,store,id,data) VALUES " + chunk.map(() => "(?,?,?,?)").join(",") + (req.params.store === "audit" ? "" : " ON DUPLICATE KEY UPDATE data=VALUES(data)");
+      await pool.query(sql, chunk.flatMap(r => [req.clinic, req.params.store, r.id, r.data]));
       saved += chunk.length; chunk = []; bytes = 0;
     };
     for (let obj of arr) {
       const id = recId(obj); if (!id) continue;
       if (req.params.store === "users") obj = await prepUser(req.clinic, obj);
+      if (req.params.store === "audit") obj = Object.assign({}, obj, { user: req.user.username, ts: new Date().toISOString() });
       const data = JSON.stringify(obj);
       chunk.push({ id, data }); bytes += data.length;
       if (chunk.length >= 100 || bytes > 1500000) await flush();
@@ -1537,6 +1624,7 @@ app.post("/api/:store/bulk", async (req, res) => {
 });
 app.delete("/api/:store/:id", async (req, res) => {
   if (!okStore(req, res) || !storeWriteOk(req, res, req.params.store)) return;
+  if (req.params.store === "audit" || req.params.store === "counters") return res.status(403).json({ error: "This store is append-only or server-managed." });
   if (!req.owner && DELETE_NEEDS_PERM.has(req.params.store) && !SEC.canUser(req.user, "delete", req.clinicType))
     return res.status(403).json({ error: "You do not have permission to delete." });
   try {
@@ -1548,6 +1636,7 @@ app.delete("/api/:store/:id", async (req, res) => {
 });
 app.delete("/api/:store", async (req, res) => {
   if (!okStore(req, res)) return;
+  if (req.params.store === "audit" || req.params.store === "counters") return res.status(403).json({ error: "This store is append-only or server-managed." });
   /* poora store khali karna: sirf owner, ya aisa admin jis ke paas Backup + Delete dono ijazat hon */
   if (!req.owner && !(SEC.canUser(req.user, "backup", req.clinicType) && SEC.canUser(req.user, "delete", req.clinicType)))
     return res.status(403).json({ error: "You do not have permission to erase all data." });

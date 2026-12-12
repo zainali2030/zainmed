@@ -113,6 +113,7 @@ function showLogin(msg){
 }
 function status(c){
   var today=new Date().toISOString().slice(0,10);
+  if(c.deleted_at)return '<span class="badge b-off">ARCHIVED</span>';
   if(!c.active)return '<span class="badge b-off">SUSPENDED</span>';
   if(c.plan!=="lifetime"&&c.expiry&&c.expiry<today)return '<span class="badge b-exp">READ-ONLY (expire)</span>';
   return '<span class="badge b-on">ACTIVE</span>';
@@ -122,7 +123,7 @@ var NAV=[["dash","📊","Dashboard"],["acc","🏥","Accounts"],["pay","💳","Pa
 function waPhone(p){var d=String(p||"").replace(/\D/g,"");if(!d)return"";if(d.indexOf("0")===0)d="92"+d.slice(1);return d}
 function waMsg(c){var t=(PREFS&&PREFS.waTemplate)||DEFTPL;return t.replace(/\{name\}/g,c.name||"").replace(/\{days\}/g,c.daysLeft==null?"":c.daysLeft).replace(/\{plan\}/g,pname(c.plan||"pro")).replace(/\{expiry\}/g,c.expiry||"")}
 function waBtn(c){var p=waPhone(c.phone);return p?'<a class="btn g sm" target="_blank" rel="noopener" href="https://wa.me/'+p+'?text='+encodeURIComponent(waMsg(c))+'">💬 WhatsApp</a>':''}
-function stOf(c){if(!c.active)return"suspended";if(c.lifetime)return"active";if(c.expired||(c.daysLeft!=null&&c.daysLeft<0))return"expired";if(c.daysLeft!=null&&c.daysLeft<=7)return"expiring";if(c.plan==="trial")return"trial";return"active"}
+function stOf(c){if(c.deleted_at)return"archived";if(!c.active)return"suspended";if(c.lifetime)return"active";if(c.expired||(c.daysLeft!=null&&c.daysLeft<0))return"expired";if(c.daysLeft!=null&&c.daysLeft<=7)return"expiring";if(c.plan==="trial")return"trial";return"active"}
 function rs(n){return "Rs "+Number(n||0).toLocaleString("en-US")}
 function head(t,d){return '<div class="vh"><h2>'+t+'</h2><p>'+d+'</p></div>'}
 function offMsg(){return '<div class="card">📴 Offline mode — is page ke liye internet chahiye.</div>'}
@@ -149,7 +150,7 @@ async function vDash(el){
   var MN=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
   var tile=function(cls,n,l,go,sub){return '<div class="stat '+cls+'" data-go="'+go+'"><b>'+n+'</b>'+l+(sub?'<small>'+sub+'</small>':'')+'</div>'};
   el.innerHTML=head("📊 Dashboard","Aaj ka hal, ek nazar mein")+
-  '<div class="stats">'+tile("",d.total,"Total accounts","acc:")+tile("good",d.active,"Active","acc:running")+tile("warn",d.expiring.length,"7 din mein expire","acc:expiring")+tile("bad",d.expired,"Expired (read-only)","acc:expired")+tile("",d.suspended,"Suspended","acc:suspended")+tile("good",rs(d.thisMonth),"Is mahine ki kamai","pay:")+tile(d.pending?"warn":"",d.pending,"Pending payments","pay:")+'</div>'+
+  '<div class="stats">'+tile("",d.total,"Total accounts","acc:")+tile("good",d.active,"Active","acc:running")+tile("warn",d.expiring.length,"7 din mein expire","acc:expiring")+tile("bad",d.expired,"Expired (read-only)","acc:expired")+tile("",d.suspended,"Suspended","acc:suspended")+tile("",d.archived||0,"Archived (data safe)","acc:archived")+tile("good",rs(d.thisMonth),"Is mahine ki kamai","pay:")+tile(d.pending?"warn":"",d.pending,"Pending payments","pay:")+'</div>'+
   '<div class="card"><h2>⏳ Jin ka plan jaldi khatam ho raha hai</h2>'+(d.expiring.length?d.expiring.map(function(c){var cc=CL.find(function(x){return x.code===c.code})||c;return '<div class="row"><div><b>'+esc(c.name)+'</b> <span class="badge b-plan">'+esc(pname(c.plan))+'</span><div style="font-size:12px;color:#64748b">'+(c.daysLeft<=0?"Aaj khatam":c.daysLeft+" din baqi")+' · '+esc(c.expiry||"")+'</div></div><div class="acts"><button class="btn g sm" data-rn="'+esc(c.code)+'">🔄 Renew</button>'+waBtn(Object.assign({},cc,c))+'</div></div>'}).join(""):'<p style="color:#64748b">Koi nahi ✔ Sab theek hai.</p>')+'</div>'+
   '<div class="card"><h2>💰 Kamai (aakhri 6 mahine)</h2>'+(rev.length?'<div class="bars">'+rev.map(function(r){return '<div class="c"><b>'+(r.amount>=1000?Math.round(r.amount/100)/10+"k":r.amount)+'</b><i style="height:'+Math.max(3,Math.round(r.amount/mx*100))+'%"></i>'+MN[+r.ym.slice(5)-1]+'</div>'}).join("")+'</div>':'<p style="color:#64748b">Abhi koi approved payment nahi.</p>')+'<p style="font-size:12px;color:#94a3b8;margin-top:8px">Sirf wo payments jo approve hui hain (clinic ne software se bheji).</p></div>'+
   '<div class="card"><h2>Accounts ki taqseem</h2><div style="display:flex;gap:18px;flex-wrap:wrap;font-size:14px"><span>🏥 Clinics: <b>'+(d.byType.clinic||0)+'</b></span><span>🏪 Medical Stores: <b>'+(d.byType.medicalstore||0)+'</b></span><span>🚚 Distributors: <b>'+(d.byType.distributor||0)+'</b></span>'+Object.keys(d.byPlan).map(function(k){return '<span>'+esc(pname(k))+': <b>'+d.byPlan[k]+'</b></span>'}).join("")+'</div></div>';
@@ -159,14 +160,17 @@ async function vDash(el){
 
 /* ---------- 2. Accounts ---------- */
 function accCard(c){var ty=c.clinic_type==="distributor"?"🚚 Distributor":c.clinic_type==="medicalstore"?"🏪 Medical Store":"🏥 Clinic";
-  return '<div class="clinic '+(c.active?"":"off")+'"><div class="ch"><div><h3>'+esc(c.name)+' '+status(c)+' '+planBadge(c)+'</h3><div style="font-size:12px;font-weight:800;color:#1e3a8a">'+ty+'</div><div style="color:#64748b;font-size:12px">'+esc(c.address||"")+' '+esc(c.phone||"")+'</div></div>'+
-  '<div class="acts"><button class="btn sm" data-a="open" data-c="'+esc(c.code)+'">Open Clinic</button><button class="btn n sm" data-a="link" data-c="'+esc(c.code)+'">🔗 Link</button><button class="btn a sm" data-a="edit" data-c="'+esc(c.code)+'">Edit</button><button class="btn sm '+(c.active?"r":"g")+'" data-a="tog" data-c="'+esc(c.code)+'">'+(c.active?"Suspend":"Activate")+'</button><button class="btn g sm" data-a="renew" data-c="'+esc(c.code)+'">🔄 Renew</button>'+waBtn(c)+'<button class="btn r sm" data-a="del" data-c="'+esc(c.code)+'">🗑</button></div></div>'+
-  '<div class="kv"><div><span>Clinic ID</span><b>'+esc(c.code)+'</b></div><div><span>Admin Username</span><b>'+esc(c.admin_user)+'</b></div><div><span>Patients / Visits</span><b>'+c.patients+' / '+c.visits+'</b></div><div><span>Plan / Expiry</span><b>'+esc(pname(c.plan||"pro"))+" · "+esc(c.plan==="lifetime"?"Lifetime ♾":(c.expiry||"Unlimited"))+'</b></div><div><span>Created</span><b>'+esc(c.created)+'</b></div></div>'+(c.note?'<div style="font-size:12px;color:#64748b">Note: '+esc(c.note)+'</div>':'')+'</div>'}
+  var actions=c.deleted_at?
+    '<button class="btn g sm" data-a="restore" data-c="'+esc(c.code)+'">↩ Restore account</button>':
+    '<button class="btn sm" data-a="open" data-c="'+esc(c.code)+'">Open Clinic</button><button class="btn n sm" data-a="link" data-c="'+esc(c.code)+'">🔗 Link</button><button class="btn a sm" data-a="edit" data-c="'+esc(c.code)+'">Edit</button><button class="btn sm '+(c.active?"r":"g")+'" data-a="tog" data-c="'+esc(c.code)+'">'+(c.active?"Suspend":"Activate")+'</button><button class="btn g sm" data-a="renew" data-c="'+esc(c.code)+'">🔄 Renew</button>'+waBtn(c)+'<button class="btn r sm" data-a="del" data-c="'+esc(c.code)+'">📦 Archive</button>';
+  return '<div class="clinic '+(c.active&&!c.deleted_at?"":"off")+'"><div class="ch"><div><h3>'+esc(c.name)+' '+status(c)+' '+planBadge(c)+'</h3><div style="font-size:12px;font-weight:800;color:#1e3a8a">'+ty+'</div><div style="color:#64748b;font-size:12px">'+esc(c.address||"")+' '+esc(c.phone||"")+'</div></div>'+
+  '<div class="acts">'+actions+'</div></div>'+
+  '<div class="kv"><div><span>Clinic ID</span><b>'+esc(c.code)+'</b></div><div><span>Admin Username</span><b>'+esc(c.admin_user)+'</b></div><div><span>Patients / Visits</span><b>'+c.patients+' / '+c.visits+'</b></div><div><span>Plan / Expiry</span><b>'+esc(pname(c.plan||"pro"))+" · "+esc(c.plan==="lifetime"?"Lifetime ♾":(c.expiry||"Unlimited"))+'</b></div><div><span>Created</span><b>'+esc(c.created)+'</b></div>'+(c.deleted_at?'<div><span>Archived</span><b>'+esc(String(c.deleted_at).replace("T"," ").slice(0,16))+'</b></div>':'')+'</div>'+(c.note?'<div style="font-size:12px;color:#64748b">Note: '+esc(c.note)+'</div>':'')+'</div>'}
 function accList(){var q=FQ.trim().toLowerCase();
   return CL.filter(function(c){var st=stOf(c);
     if(q&&(c.name+" "+c.code+" "+(c.phone||"")+" "+(c.admin_user||"")).toLowerCase().indexOf(q)<0)return false;
     if(FT&&(c.clinic_type||"clinic")!==FT)return false;if(FP&&(c.plan||"pro")!==FP)return false;
-    if(FS==="running")return st!=="suspended"&&st!=="expired";if(FS)return st===FS;return true})}
+    if(FS==="running")return st!=="suspended"&&st!=="expired"&&st!=="archived";if(FS)return st===FS;return true})}
 function vAcc(el){
   el.innerHTML=head("🏥 Accounts","Clinic, Medical Store aur Distributor")+
   '<details class="card"><summary>➕ Naya account banayein</summary><div class="grid" style="margin-top:12px">'+
@@ -177,7 +181,7 @@ function vAcc(el){
   '<button class="btn g" id="n-add" style="margin-top:12px">Account Banayein</button></details>'+
   '<div class="card"><div class="fl"><input class="inp" id="f-q" placeholder="🔍 Naam, ID ya phone se dhoondein" value="'+esc(FQ)+'">'+
   '<select class="inp" id="f-t"><option value="">Sab types</option><option value="clinic">Clinic</option><option value="medicalstore">Medical Store</option><option value="distributor">Distributor</option></select>'+
-  '<select class="inp" id="f-s"><option value="">Sab status</option><option value="running">Chal rahe</option><option value="expiring">7 din mein expire</option><option value="expired">Expired</option><option value="suspended">Suspended</option><option value="trial">Trial</option></select>'+
+  '<select class="inp" id="f-s"><option value="">Sab status</option><option value="running">Chal rahe</option><option value="expiring">7 din mein expire</option><option value="expired">Expired</option><option value="suspended">Suspended</option><option value="archived">Archived</option><option value="trial">Trial</option></select>'+
   '<select class="inp" id="f-p"><option value="">Sab plans</option>'+PLO.map(function(k){return '<option value="'+k+'">'+esc(pname(k))+'</option>'}).join("")+'</select></div>'+
   '<h2 id="f-h"></h2><div id="f-list"></div></div>';
   $("#f-t",el).value=FT;$("#f-s",el).value=FS;$("#f-p",el).value=FP;
@@ -191,6 +195,7 @@ function vAcc(el){
     if(a==="open"){try{localStorage.setItem("mcms_owner_handoff",JSON.stringify({u:U,k:K,code:c.code,t:Date.now()}))}catch(x){}window.open("/","_blank")}
     else if(a==="link"){var l=location.origin+"/?c="+c.code;if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(l).then(function(){toast("Link copied: "+l)},function(){prompt("Copy the clinic link:",l)})}else prompt("Copy the clinic link:",l)}
     else if(a==="edit")edit(c);else if(a==="renew")renew(c);else if(a==="del")delClinic(c);
+    else if(a==="restore"){if(!confirm("Archived account "+c.code+" ko restore karna hai? Existing patient aur billing records preserved hain."))return;try{await api("POST","/api/master/clinics/"+c.code+"/restore",{confirm:c.code});toast("Account restored ✔");reload()}catch(x){toast(x.message)}}
     else if(a==="tog"){if(c.active&&!confirm(c.name+" — suspend karna hai? Is ke users login nahi kar sakenge (data mehfooz rahega). Baad mein Activate kar sakte hain."))return;
       try{await api("PUT","/api/master/clinics/"+c.code,{active:!c.active});toast("Updated");reload()}catch(x){toast(x.message)}}};
 }
@@ -261,12 +266,13 @@ function vSet(el){
   el.innerHTML=head("⚙️ Settings","Owner ki apni settings")+
   '<div class="card"><h2>💬 WhatsApp reminder ka message</h2><p style="font-size:13px;color:#64748b;margin-bottom:8px">Jab plan khatam hone wala ho to WhatsApp button yeh message bhejta hai. Yeh lafz khud badal jate hain: <b>{name} {plan} {days} {expiry}</b></p><textarea class="inp" id="s-wa" rows="4">'+esc((PREFS&&PREFS.waTemplate)||DEFTPL)+'</textarea><div class="acts" style="margin-top:10px"><button class="btn g" id="s-wa-save">Save</button><button class="btn n" id="s-wa-def">Default message</button></div></div>'+
   '<div class="card"><h2>💳 Payment ki details</h2><p style="font-size:13px;color:#64748b;margin-bottom:8px">Easypaisa / JazzCash / Bank account jo clinics ko Plan page par dikhta hai.</p><button class="btn a" id="s-pay">✏️ Badlein</button></div>'+
-  '<div class="card"><h2>💾 Backup</h2><p style="font-size:13px;color:#64748b;margin-bottom:8px">Saare accounts, plans, payments aur messages ki file download hoti hai. Mareezon ka data is mein nahi hota — uske liye server par <b>mysqldump</b> chalayein. File mein password hashes hote hain, ise mehfooz rakhein.</p><button class="btn" id="s-bk">⬇️ Accounts backup download karein</button></div>'+
+  '<div class="card"><h2>💾 Backup</h2><p style="font-size:13px;color:#64748b;margin-bottom:8px">Accounts backup mein sirf platform accounts/settings hote hain. Full backup mein tamam clinics ka patient data, medical records, payments, documents aur platform tables bhi shamil hain. Dono files confidential hain aur password hashes rakh sakti hain.</p><div class="acts"><button class="btn" id="s-bk">⬇️ Accounts backup</button><button class="btn a" id="s-bk-full">⬇️ Complete database backup</button></div><p style="font-size:12px;color:#b45309;margin-top:8px">Permanent clinic deletion se pehle complete database backup download karna lazmi hai. Restore workflow abhi separate verified deployment step hai.</p></div>'+
   '<div class="card"><h2>🔑 Owner ka naam aur password</h2><p style="font-size:13px;color:#475569;line-height:1.7">Yeh server ki <b>config.json</b> mein hota hai (<code>masterUser</code>, <code>masterKey</code>). Badalne ke liye server par <code>npm run security:secrets</code> chalayein ya config.json mein khud badal kar server restart karein. Password kam az kam 8 haroof ka rakhein.</p></div>';
   $("#s-wa-def",el).onclick=function(){$("#s-wa",el).value=DEFTPL};
   $("#s-wa-save",el).onclick=async function(){try{PREFS=await api("PUT","/api/master/prefs",{waTemplate:$("#s-wa",el).value});toast("Save ho gaya ✔")}catch(e){toast(e.message)}};
   $("#s-pay",el).onclick=pricesModal;
   $("#s-bk",el).onclick=async function(){if(OFFLINE){toast("Internet chahiye");return}try{var d=await api("GET","/api/master/backup");var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,1)],{type:"application/json"}));a.download="zainmed-accounts-backup-"+new Date().toISOString().slice(0,10)+".json";document.body.appendChild(a);a.click();a.remove();toast("Backup download ho gaya ✔")}catch(e){toast(e.message)}};
+  $("#s-bk-full",el).onclick=async function(){if(OFFLINE){toast("Internet chahiye");return}var b=this;b.disabled=true;try{var d=await api("GET","/api/master/backup/full");var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,1)],{type:"application/json"}));a.download="zainmed-full-backup-"+new Date().toISOString().slice(0,10)+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(a.href)},30000);toast("Complete database backup download ho gaya ✔")}catch(e){toast(e.message)}finally{b.disabled=false}};
 }
 
 /* ---------- 7. Activity log ---------- */
@@ -326,18 +332,18 @@ function pricesModal(){
 function delClinic(c){
   if(!c)return;
   var m=document.createElement("div");m.className="modal";
-  m.innerHTML='<div class="mbox"><h2 style="margin-bottom:8px;color:#be123c">🗑 Delete — '+esc(c.name)+'</h2>'+
-  '<p style="font-size:13px;color:#475569;margin-bottom:10px">Ye <b>forever</b> deleted: all its patients, visits, bills, medicines, users and settings. <b>It cannot be recovered.</b> Take a backup first.</p>'+
+  m.innerHTML='<div class="mbox"><h2 style="margin-bottom:8px;color:#be123c">📦 Archive — '+esc(c.name)+'</h2>'+
+  '<p style="font-size:13px;color:#475569;margin-bottom:10px">Account archive ho jayega aur login band ho jayega. <b>Patients, visits, bills, medicines, users aur settings delete nahi honge.</b> Owner Panel se baad mein restore kar sakte hain.</p>'+
   '<p style="font-size:13px;margin-bottom:6px">To confirm, type the Clinic ID: <b>'+esc(c.code)+'</b></p>'+
   '<input class="inp" id="d-conf" autocomplete="off" placeholder="'+esc(c.code)+'">'+
-  '<div class="acts" style="margin-top:14px"><button class="btn r" id="d-go" disabled style="opacity:.5">Yes, Delete</button><button class="btn n" id="d-cancel">Cancel</button></div></div>';
+  '<div class="acts" style="margin-top:14px"><button class="btn r" id="d-go" disabled style="opacity:.5">📦 Archive Account</button><button class="btn n" id="d-cancel">Cancel</button></div></div>';
   document.body.appendChild(m);
   var inp=$("#d-conf",m),go=$("#d-go",m);
   inp.oninput=function(){var ok=inp.value.trim().toLowerCase()===c.code;go.disabled=!ok;go.style.opacity=ok?1:.5};
   $("#d-cancel",m).onclick=function(){m.remove()};
   go.onclick=async function(){
     go.disabled=true;
-    try{var r=await api("DELETE","/api/master/clinics/"+c.code,{confirm:inp.value.trim()});m.remove();toast("Deleted ✔ ("+(r.deletedRecords||0)+" records)");reload()}
+    try{var r=await api("DELETE","/api/master/clinics/"+c.code,{confirm:inp.value.trim()});m.remove();toast("Account archived — data preserved ✔");reload()}
     catch(e){go.disabled=false;toast(e.message)}};
 }
 async function reload(){try{CL=await api("GET","/api/master/clinics");await loadPlans();OFFLINE=false;saveCache();draw()}catch(e){if(e.net){var c=loadCache();if(c){CL=c;OFFLINE=true;draw()}}toast(e.message)}}
