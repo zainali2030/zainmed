@@ -126,3 +126,12 @@ test("migrations: sirf pending chalti hain, tarteeb se, before hook", async () =
   const r = await O.runMigrations(pool, list, null, async pending => { hook.push(pending.map(m => m.version).join(",")); throw new Error("backup fail"); });
   assert.deepEqual(r, [2, 3]); assert.deepEqual(ran, [2, 3]); assert.deepEqual(applied, [2, 3]); assert.deepEqual(hook, ["3,2"]);
 });
+
+test("restore: webhooks bhi wapas aate hain (sirf apni clinic ke), purane backup mein table na ho to chhede nahi jate", async () => {
+  const withHooks = O.makeClinicBackup("abc", { records: [{ clinic: "abc", store: "patients", id: "1", data: "{}" }], counters: [],
+    webhooks: [{ id: "wh_1", clinic: "abc", url: "https://x.com/h", secret: "s", events: "[\"visit.created\"]", active: 1 }, { id: "wh_2", clinic: "zzz", url: "https://y.com/h", secret: "s", events: "[]", active: 1 }] });
+  const p = fakePool(); const r = await O.restoreClinic(p, withHooks, "abc", {});
+  assert.equal(r.restoredWebhooks, 1); assert.ok(p.log.includes("DELETE FROM webhooks"));
+  const p2 = fakePool(); const r2 = await O.restoreClinic(p2, sample(), "abc", {});
+  assert.equal(r2.restoredWebhooks, 0); assert.ok(!p2.log.includes("DELETE FROM webhooks"));
+});

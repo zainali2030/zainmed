@@ -145,7 +145,10 @@ const HMS_KINDS = {
   discharge:  { read: ["emr"],                write: ["emr"] },
   mar_order:  { read: ["emr", "nursing"],     write: ["emr"] },
   mar_dose:   { read: ["emr", "nursing"],     write: ["nursing"] },
-  dispense:   { read: ["inventory"],          write: ["inventory"] }
+  dispense:   { read: ["inventory"],          write: ["inventory"] },
+  io:         { read: ["nursing", "emr"],     write: ["nursing"] },
+  careplan:   { read: ["nursing", "emr"],     write: ["nursing", "emr"] },
+  escalation: { read: ["nursing", "emr"],     write: ["nursing", "emr"] }   /* Open: nursing; Acknowledged: emr (server check) */
 };
 function hmsKindOk(user, kind, mode, clinicType) {
   const k = HMS_KINDS[kind]; if (!k || !user) return false;

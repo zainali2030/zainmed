@@ -59,3 +59,31 @@ test("lab: critical value detection",()=>{
  assert.equal(ctx.f(mk([["Hb","13"],["Platelets","250000"],["Glucose","95"],["Creatinine","1.0"],["Remarks","abc"]])).length,0);
  assert.equal(ctx.f(mk([["Random Blood Sugar","32"]])).length,1);
 });
+test("permission change diff records what changed",()=>{
+ const a=src.indexOf("const PERM_FIELDS"),b=src.indexOf("async function logPermChange");
+ const ctx={JSON,Array,Set};vm.createContext(ctx);vm.runInContext(src.slice(a,b)+";this.f=permDiff",ctx);
+ const d=ctx.f({role:"nurse",permissions:["a","b"],active:true},{role:"nurse",permissions:["b","c"],active:false});
+ assert.deepEqual(Array.from(d),["permissions +[c] -[a]","active: true -> false"]);
+ assert.equal(ctx.f({role:"x",permissions:["a"]},{role:"x",permissions:["a"]}).length,0);
+});
+test("nursing care: intake/output, care plan, escalation rules",async()=>{
+ const adm={_adm:1,status:"Admitted",patientId:"1"};
+ const F=(rows)=>mk({"leads:a1":adm,...rows});
+ const io={...P,kind:"io",status:"Recorded",admissionId:"a1",direction:"Intake",type:"Oral",ml:"250",date:"2026-12-13",time:"09:00"};
+ assert.equal((await run(F({}),U(["nursing"]),io)).r.ml,250);
+ assert.equal((await run(F({}),U(["emr"]),io)).out.code,403);
+ assert.match((await run(F({}),U(["nursing"]),{...io,ml:0})).out.err,/Amount/);
+ assert.match((await run(mk({"leads:a1":{...adm,status:"Discharged"}}),U(["nursing"]),io)).out.err,/not currently admitted/);
+ assert.match((await run(F({"hms:x1":{kind:"io"}}),U(["nursing"]),io)).out.err,/final/);
+ const cp={...P,kind:"careplan",status:"Active",admissionId:"a1",problem:"p",goal:"g",interventions:"i"};
+ assert.ok((await run(F({}),U(["nursing"]),cp)).r);assert.match((await run(F({}),U(["nursing"]),{...cp,goal:""})).out.err,/required/);
+ const es={...P,kind:"escalation",status:"Open",admissionId:"a1",reason:"BP 80/50",priority:"Critical"};
+ assert.equal((await run(F({}),U(["nursing"],"nur1"),es)).r.raisedBy,"nur1");
+ assert.match((await run(F({}),U(["emr"]),es)).out.err,/nursing/);
+ const open={kind:"escalation",status:"Open",reason:"BP",priority:"Critical",raisedBy:"nur1"};
+ const ack={...es,status:"Acknowledged",ackNote:"Fluids started"};
+ assert.match((await run(F({"hms:x1":open}),U(["nursing"]),ack)).out.err,/doctor/);
+ const ok=await run(F({"hms:x1":open}),U(["emr"],"dr1"),ack);assert.equal(ok.r.ackBy,"dr1");assert.equal(ok.r.locked,true);
+ assert.match((await run(F({"hms:x1":open}),U(["emr"]),{...ack,ackNote:""})).out.err,/action/);
+ assert.match((await run(F({}),U(["emr"]),ack)).out.err,/open escalation/);
+});

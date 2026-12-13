@@ -340,15 +340,7 @@ function sendPublic(name, req, res) {
     res.setHeader("Cache-Control", "no-cache"); res.end(hit.buf);
   } catch (e) { res.sendFile(file); }
 }
-/* Jaanch: /zain-check kholo, dekho video/tasveeren server me hain ya nahi */
-app.get("/zain-check", (req, res) => {
-  const out = { dir: null, files: [], media: {} };
-  try { out.files = fs.readdirSync(__dirname).filter(n => !/^(node_modules|\.)/.test(n)).slice(0, 200); } catch (e) { out.err = String(e.message || e); }
-  ["demo-video.mp4","demo-dashboard.jpg","demo-patients.jpg","demo-billing.jpg","demo-lab.jpg","demo-store.jpg","developer.html"].forEach(n => {
-    try { out.media[n] = fs.statSync(path.join(__dirname, n)).size; } catch (e) { out.media[n] = "MISSING"; }
-  });
-  res.setHeader("Cache-Control", "no-store"); res.json(out);
-});
+/* /zain-check diagnostic route hata diya gaya: wo server ki file-list public kar raha tha. */
 app.get("/", (req, res) => sendPublic("index.html", req, res));
 /* Patients ka public appointment booking page: /book  ya  /book/<clinic-code>  (login ki zaroorat nahi) */
 app.get(["/book", "/book/:code"], (req, res) => sendPublic("booking.html", req, res));
@@ -754,7 +746,7 @@ const MIGRATIONS = [
       await p.query("CREATE TABLE IF NOT EXISTS webhook_log (id VARCHAR(90) NOT NULL PRIMARY KEY, ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, clinic VARCHAR(40) NOT NULL, hook_id VARCHAR(40) NOT NULL, event VARCHAR(40) NOT NULL, status VARCHAR(10) NOT NULL, http INT NOT NULL DEFAULT 0, ms INT NOT NULL DEFAULT 0, error VARCHAR(200) NOT NULL DEFAULT '', attempts INT NOT NULL DEFAULT 1, payload MEDIUMTEXT NOT NULL, KEY idx_clinic_ts (clinic, ts), KEY idx_status (status, ts)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     } }
 ];
-const BACKUP_FULL_TABLES = ["clinics", "records", "counters", "platform_config", "pay_requests", "ai_usage", "owner_log", "notices", "notice_reads"];
+const BACKUP_FULL_TABLES = ["clinics", "records", "counters", "platform_config", "pay_requests", "ai_usage", "owner_log", "notices", "notice_reads", "webhooks"];   /* webhooks mein secrets hain: BACKUP_KEY zaroor lagayein */
 async function snapshotTables(code) {
   let conn, inTx = false;
   try {
@@ -767,6 +759,7 @@ async function snapshotTables(code) {
       [t.records] = await conn.query("SELECT clinic,store,id,data FROM records WHERE clinic=?", [code]);
       [t.counters] = await conn.query("SELECT ckey,cval FROM counters WHERE ckey LIKE ?" + (code === DEFAULT_CLINIC ? " OR ckey NOT LIKE '%:%'" : ""), [code + ":%"]);
       [t.pay_requests] = await conn.query("SELECT * FROM pay_requests WHERE clinic=?", [code]);
+      try { [t.webhooks] = await conn.query("SELECT id,clinic,url,secret,events,active FROM webhooks WHERE clinic=?", [code]); } catch (e) { t.webhooks = []; }
     } else {
       for (const name of BACKUP_FULL_TABLES) { const [rows] = await conn.query("SELECT * FROM `" + name + "`"); t[name] = rows; }
     }
@@ -1807,7 +1800,32 @@ async function prepUser(code, u) {
     u.tokenVersion = old ? Number(old.tokenVersion) || 0 : 0;           /* browser yeh fields khud nahi badal sakta */
     u.rev = old && Array.isArray(old.rev) ? old.rev : [];
   }
+  Object.defineProperty(u, "__old", { value: old, enumerable: false });   /* sirf permission-change history ke liye; save nahi hota */
   return u;
+}
+/* Permission / role / account-status tabdeeli ka server-side record (kisne, kab, kya badla). audit store append-only hai. */
+const PERM_FIELDS = ["role", "permissions", "denied", "subAllow", "setAllow", "active", "custom"];
+function permDiff(old, nu) {
+  const out = [];
+  PERM_FIELDS.forEach(f => {
+    const a = old ? old[f] : undefined, b = nu[f];
+    if (JSON.stringify(a == null ? null : a) === JSON.stringify(b == null ? null : b)) return;
+    if (Array.isArray(a) || Array.isArray(b)) {
+      const A = new Set(Array.isArray(a) ? a : []), B = new Set(Array.isArray(b) ? b : []);
+      const add = [...B].filter(x => !A.has(x)), rem = [...A].filter(x => !B.has(x));
+      out.push(f + (add.length ? " +[" + add.join(",") + "]" : "") + (rem.length ? " -[" + rem.join(",") + "]" : ""));
+    } else out.push(f + ": " + (a == null ? "-" : a) + " -> " + (b == null ? "-" : b));
+  });
+  return out;
+}
+async function logPermChange(req, nu, old) {
+  try {
+    const d = old ? permDiff(old, nu) : ["new user, role " + nu.role];
+    if (!d.length) return;
+    const id = "aud_perm_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    const rec = { id, ts: new Date().toISOString(), user: req.user.username, action: "PERMISSION_CHANGE", entity: "users", entityId: String(nu.id), details: (nu.username || "") + ": " + d.join("; ").slice(0, 600) };
+    await pool.query("INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?)", [req.clinic, "audit", id, JSON.stringify(rec)]);
+  } catch (e) { console.error("perm log:", errMsg(e)); }
 }
 
 const trashReadOk = (req, res) => { if (req.params.store !== "trash" || req.owner || SEC.canUser(req.user, "delete", req.clinicType)) return true; res.status(403).json({ error: "Recycle Bin dekhne ki ijazat nahi." }); return false; };
@@ -1884,6 +1902,31 @@ app.post("/api/webhooks/:id/test", async (req, res) => {
     res.json({ ok: out.ok, status: out.status, ms: out.ms, error: out.error });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
+
+/* Owner: kisi user ke tamam sessions band (force logout) aur uski login history */
+app.post("/api/users/:id/revoke-sessions", async (req, res) => {
+  if (!req.owner) return res.status(403).json({ error: "Only the Owner can force a logout." });
+  try {
+    const [r] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='users' AND id=?", [req.clinic, req.params.id]);
+    if (!r.length) return res.status(404).json({ error: "User not found" });
+    const u = parseRow(r[0]); u.tokenVersion = (Number(u.tokenVersion) || 0) + 1; u.rev = [];
+    await pool.query("UPDATE records SET data=? WHERE clinic=? AND store='users' AND id=?", [JSON.stringify(u), req.clinic, req.params.id]);
+    dropUserCache(req.clinic);
+    const id = "aud_sess_" + Date.now().toString(36);
+    await pool.query("INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?)", [req.clinic, "audit", id, JSON.stringify({ id, ts: new Date().toISOString(), user: req.user.username, action: "FORCE_LOGOUT", entity: "users", entityId: String(u.id), details: "All sessions revoked for " + u.username })]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.get("/api/users/:id/logins", async (req, res) => {
+  if (!req.owner) return res.status(403).json({ error: "Only the Owner can see login history." });
+  try {
+    const [r] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='users' AND id=?", [req.clinic, req.params.id]);
+    if (!r.length) return res.status(404).json({ error: "User not found" });
+    const u = parseRow(r[0]);
+    const [rows] = await pool.query("SELECT DATE_FORMAT(ts,'%Y-%m-%d %H:%i:%s') AS ts,ip,ua,ok,reason FROM login_log WHERE clinic=? AND username=? ORDER BY id DESC LIMIT 50", [req.clinic, u.username]);
+    res.json(rows);
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
 app.get("/api/sync/pulse", async (req, res) => {
   try {
     const [[t]] = await pool.query("SELECT UNIX_TIMESTAMP() AS n");
@@ -1918,9 +1961,9 @@ app.get("/api/:store/:id", async (req, res) => {
 });
 
 /* ===== Hospital modules (store "hms"): radiology / discharge summary / MAR / dispensing — server-side rules ===== */
-const HMS_APPEND_ONLY = new Set(["mar_dose", "dispense"]);
+const HMS_APPEND_ONLY = new Set(["mar_dose", "dispense", "io"]);
 const isYMD = x => /^\d{4}-\d{2}-\d{2}$/.test(String(x || ""));
-const HMS_STATUS = { radiology: ["Requested","Scheduled","Done","Reported","Verified","Cancelled"], discharge: ["Draft","Finalized"], mar_order: ["Active","Stopped"], mar_dose: ["Given","Held","Refused"], dispense: ["Dispensed"] };
+const HMS_STATUS = { radiology: ["Requested","Scheduled","Done","Reported","Verified","Cancelled"], discharge: ["Draft","Finalized"], mar_order: ["Active","Stopped"], mar_dose: ["Given","Held","Refused"], dispense: ["Dispensed"], io: ["Recorded"], careplan: ["Active","Resolved","Cancelled"], escalation: ["Open","Acknowledged"] };
 async function hmsPrepare(req, res, id, b) {
   const fail = (m, c) => { res.status(c || 400).json({ error: m }); return null; };
   if (!b || typeof b !== "object") return fail("Invalid record.");
@@ -1965,6 +2008,31 @@ async function hmsPrepare(req, res, id, b) {
     let o = null; try { o = ord.length ? JSON.parse(ord[0].data) : null; } catch (_) {}
     if (!o || o.kind !== "mar_order" || o.status !== "Active" || String(o.admissionId) !== String(b.admissionId)) return fail("This medication order is not active for this admission.");
     b.drug = o.drug; b.dose = o.dose; b.route = o.route; b.locked = true;
+  } else if (kind === "io" || kind === "careplan" || kind === "escalation") {
+    if (!b.admissionId) return fail("An admission is required.");
+    const [adm] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='leads' AND id=?", [req.clinic, String(b.admissionId)]);
+    let a = null; try { a = adm.length ? JSON.parse(adm[0].data) : null; } catch (_) {}
+    if (!a || a._adm !== 1 || String(a.patientId) !== String(b.patientId)) return fail("Admission not found for this patient.");
+    if (!old && a.status !== "Admitted") return fail("This patient is not currently admitted.");
+    if (kind === "io") {
+      if (["Intake", "Output"].indexOf(b.direction) < 0 || !String(b.type || "").trim()) return fail("Direction and type are required.");
+      const ml = Number(b.ml); if (!(ml > 0 && ml <= 10000)) return fail("Amount must be between 1 and 10000 ml.");
+      if (!isYMD(b.date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(b.time || ""))) return fail("A valid date and time are required.");
+      b.ml = ml; b.locked = true;
+    } else if (kind === "careplan") {
+      if (!String(b.problem || "").trim() || !String(b.goal || "").trim() || !String(b.interventions || "").trim()) return fail("Problem, goal and interventions are required.");
+    } else {
+      if (!String(b.reason || "").trim()) return fail("A reason is required.");
+      if (["Urgent", "Critical"].indexOf(b.priority) < 0) return fail("Priority must be Urgent or Critical.");
+      if (b.status === "Open") { if (old) return fail("An escalation cannot be re-opened.", 409); if (!req.owner && !SEC.canUser(req.user, "nursing", req.clinicType)) return fail("Only nursing staff can raise an escalation.", 403); }
+      if (b.status === "Acknowledged") {
+        if (!old || old.status !== "Open") return fail("Only an open escalation can be acknowledged.", 409);
+        if (!req.owner && !SEC.canUser(req.user, "emr", req.clinicType)) return fail("Only a doctor can acknowledge an escalation.", 403);
+        if (!String(b.ackNote || "").trim()) return fail("Please write what action was taken.");
+        b.ackBy = req.user.username; b.ackAt = now; b.locked = true;
+        b.reason = old.reason; b.priority = old.priority; b.raisedBy = old.raisedBy;
+      } else b.raisedBy = req.user.username;
+    }
   } else if (kind === "dispense") {
     if (!Array.isArray(b.items) || !b.items.length) return fail("Nothing to dispense.");
     for (const it of b.items) if (!it || !it.name || !(Number(it.qty) > 0) || !(Number(it.price) >= 0)) return fail("Each item needs a name, a quantity above zero and a valid price.");
@@ -2025,7 +2093,7 @@ app.put("/api/:store", async (req, res) => {
     }
     await pool.query("INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?)" + (req.params.store === "nursing" ? "" : " ON DUPLICATE KEY UPDATE data=VALUES(data)"),
       [req.clinic, req.params.store, id, JSON.stringify(body)]);
-    if (req.params.store === "users") dropUserCache(req.clinic);
+    if (req.params.store === "users") { dropUserCache(req.clinic); await logPermChange(req, body, body && body.__old); }
     if (WH_STORES.has(req.params.store)) await whDispatch(req.clinic, req.params.store, body, oldRec);
     res.json(req.params.store === "users" ? SEC.publicUser(body) : body);
   } catch (e) { res.status(e.status || 500).json({ error: errMsg(e) }); }

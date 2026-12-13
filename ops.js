@@ -167,8 +167,16 @@ async function restoreClinic(pool, obj, code, opts) {
       await conn.query("DELETE FROM counters WHERE ckey LIKE ?" + (opts.defaultClinic === code ? "" : ""), [code + ":%"]);
       for (const c of counters) await conn.query("INSERT INTO counters (ckey,cval) VALUES (?,?) ON DUPLICATE KEY UPDATE cval=VALUES(cval)", [c.ckey, Number(c.cval) || 0]);
     }
+    /* webhook settings (backup mein ho to) bhi wapas aate hain; purane backups mein ye table nahi hota — tab maujooda webhooks chhede nahi jate */
+    let hooks = 0;
+    if (Array.isArray(obj.tables.webhooks)) {
+      const hk = obj.tables.webhooks.filter(h => h && h.clinic === code && typeof h.id === "string" && typeof h.url === "string" && typeof h.secret === "string");
+      await conn.query("DELETE FROM webhooks WHERE clinic=?", [code]);
+      for (const h of hk) await conn.query("INSERT INTO webhooks (id,clinic,url,secret,events,active) VALUES (?,?,?,?,?,?)", [h.id, code, h.url, h.secret, typeof h.events === "string" ? h.events : JSON.stringify(h.events || []), h.active ? 1 : 0]);
+      hooks = hk.length;
+    }
     await conn.query("COMMIT"); inTx = false;
-    return { restoredRecords: rows.length, restoredCounters: counters.length, warnings: v.warnings };
+    return { restoredRecords: rows.length, restoredCounters: counters.length, restoredWebhooks: hooks, warnings: v.warnings };
   } catch (e) {
     if (inTx) { try { await conn.query("ROLLBACK"); } catch (x) { /* ignore */ } }
     throw e;
