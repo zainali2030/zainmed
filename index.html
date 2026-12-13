@@ -951,6 +951,7 @@ const NAV=[
 {key:"discharge",label:"Discharge Summary",icon:"📄",perm:"emr"},
 {key:"mar",label:"Nursing Care (MAR, I/O, Care plan)",icon:"💉",perm:"nursing"},
 {key:"rxdispense",label:"Rx Dispensing",icon:"💊",perm:"inventory"},
+{key:"departments",label:"Departments (ER, OT, ICU…)",icon:"🏥",perm:"dashboard"},
 {key:"integrations",label:"Integrations (Webhooks)",icon:"🔗",perm:"settings"},
 {key:"dist_dash",label:"Distributor Dashboard",icon:"📊",perm:"distributor",grp:"dist"},
 {key:"dist_order",label:"New Order",icon:"🛒",perm:"distributor",grp:"dist"},
@@ -2103,7 +2104,7 @@ function fmtMoney(n){const d=Math.max(0,Math.min(2,Number(ZC.fmt&&ZC.fmt.dec)||0
 /* ----- navigation (hide / rename / reorder / modules) ----- */
 const ZM_MODS=[["appointments","📅 Appointments",k=>k==="appointments"],["doctors","⚕️ Doctors",k=>k==="doctors"],["emr","📋 Patient History / EMR",k=>k==="emr"],["lab","🧪 Laboratory",k=>k==="lab"],["ultrasound","📡 Ultrasound",k=>k==="ultrasound"],["injection","💉 Injections / Drips",k=>k==="injection"],["billing","🧾 Billing",k=>k==="billing"],["payments","🏦 Payments & Cashier",k=>k==="payments"],["delivery","🤰 Delivery / Maternity",k=>k==="delivery"],["admission","🛏 Hospital Admission",k=>k==="admission"],["mlc","⚖️ MLC / Medico-Legal",k=>k==="mlc"],["distributor","🚚 Distributor",k=>/^dist/.test(k)],["medstore","💊 Medical Store",k=>/^ms_/.test(k)],["expenses","💸 Expenses",k=>k==="expenses"],["reports","📈 Reports",k=>k==="reports"],["agent","🤖 AI Assistant",k=>k==="agent"],["staff","🧑‍⚕️ Staff & Attendance",k=>k==="staff"]];
 const ZM_SEC_ORDER=["Front Desk","Diagnostics","Billing & Wards","Stores","Business","Admin"];
-function zmSecOf(k){return /^(dashboard|newvisit|patients|appointments|emr|doctors)$/.test(k)?"Front Desk":/^(lab|ultrasound|injection|radiology)$/.test(k)?"Diagnostics":/^(billing|payments|delivery|admission|mlc|discharge|mar|rxdispense)$/.test(k)?"Billing & Wards":/^(dist_|ms_|distributor)/.test(k)?"Stores":/^(expenses|reports|agent)$/.test(k)?"Business":"Admin"}
+function zmSecOf(k){return /^(dashboard|newvisit|patients|appointments|emr|doctors)$/.test(k)?"Front Desk":/^(lab|ultrasound|injection|radiology)$/.test(k)?"Diagnostics":/^(billing|payments|delivery|admission|mlc|discharge|mar|rxdispense|departments)$/.test(k)?"Billing & Wards":/^(dist_|ms_|distributor)/.test(k)?"Stores":/^(expenses|reports|agent)$/.test(k)?"Business":"Admin"}
 function zmModOff(k){return (ZC.sys.disabled||[]).some(m=>{const d=ZM_MODS.find(x=>x[0]===m);return d&&d[2](k)})}
 function zmNavList(list){
 const hid=ZC.nav.hidden||[],lab=ZC.nav.labels||{},ord=ZC.nav.order||[];
@@ -2134,7 +2135,7 @@ try{zmApplyCfg()}catch(e){}const visNav=zmNavList(NAV.filter(n=>can(n.perm)&&sub
 const flatDist=!!(isDistAccount()||(app.user&&app.user.role==="distributor"));
 const GRPS={ms:{icon:"💊",label:"Medical Store",pre:"ms_",flat:flatMs},dist:{icon:"🚚",label:"Distributor",pre:"dist",flat:flatDist}};
 app.grpOpen=app.grpOpen||{};const grpDone={};
-const SEC_OF=k=>/^(dashboard|newvisit|patients|appointments|emr|doctors)$/.test(k)?"Front Desk":/^(lab|ultrasound|injection|radiology)$/.test(k)?"Diagnostics":/^(billing|payments|delivery|admission|mlc|discharge|mar|rxdispense)$/.test(k)?"Billing & Wards":/^(dist_|ms_|distributor)/.test(k)?"Stores":/^(expenses|reports|agent)$/.test(k)?"Business":"Admin";
+const SEC_OF=k=>/^(dashboard|newvisit|patients|appointments|emr|doctors)$/.test(k)?"Front Desk":/^(lab|ultrasound|injection|radiology)$/.test(k)?"Diagnostics":/^(billing|payments|delivery|admission|mlc|discharge|mar|rxdispense|departments)$/.test(k)?"Billing & Wards":/^(dist_|ms_|distributor)/.test(k)?"Stores":/^(expenses|reports|agent)$/.test(k)?"Business":"Admin";
 let lastSec="";
 const navItems=visNav.map(n=>{
 const g=n.grp&&GRPS[n.grp];
@@ -2274,7 +2275,7 @@ renderShell();
 const t=NAV.find(n=>n.key===route);
 $("#page-title").textContent=t?(t.grp==="ms"?"Medical Store • "+t.label:t.grp==="dist"?"Distributor • "+t.label:t.label):"Dashboard";
 const PAGES={dashboard:pageDashboard,newvisit:pageNewVisit,patients:pagePatients,appointments:pageAppointments,emr:pageEMR,doctors:pageDoctors,
-lab:()=>pageTestModule("lab"),ultrasound:()=>pageTestModule("ultrasound"),injection:()=>pageTestModule("injection"),billing:pageBilling,payments:pageCashier,delivery:pageDelivery,admission:pageAdmission,mlc:pageMLC,radiology:pageRadiology,discharge:pageDischarge,mar:pageMAR,rxdispense:pageRxDispense,integrations:pageIntegrations,distributor:()=>pageDistributor(),dist_order:()=>pageDistributor("book"),dist_dash:()=>dmsPage("dash"),dist_companies:()=>dmsPage("companies"),dist_products:()=>dmsPage("products"),dist_purchase:()=>dmsPage("purchase"),dist_recovery:()=>dmsPage("recovery"),dist_reports:()=>dmsPage("reports"),ms_dashboard:()=>{app.msTab="dashboard";pageMedicalStore()},ms_stock:()=>{app.msTab="stock";pageMedicalStore()},ms_purchase:()=>{app.msTab="purchase";pageMedicalStore()},ms_sale:()=>{app.msTab="sale";pageMedicalStore()},ms_customers:()=>{app.msTab="customers";pageMedicalStore()},ms_reports:()=>{app.msTab="reports";pageMedicalStore()},expenses:pageExpenses,
+lab:()=>pageTestModule("lab"),ultrasound:()=>pageTestModule("ultrasound"),injection:()=>pageTestModule("injection"),billing:pageBilling,payments:pageCashier,delivery:pageDelivery,admission:pageAdmission,mlc:pageMLC,radiology:pageRadiology,discharge:pageDischarge,mar:pageMAR,rxdispense:pageRxDispense,integrations:pageIntegrations,departments:pageDepartments,distributor:()=>pageDistributor(),dist_order:()=>pageDistributor("book"),dist_dash:()=>dmsPage("dash"),dist_companies:()=>dmsPage("companies"),dist_products:()=>dmsPage("products"),dist_purchase:()=>dmsPage("purchase"),dist_recovery:()=>dmsPage("recovery"),dist_reports:()=>dmsPage("reports"),ms_dashboard:()=>{app.msTab="dashboard";pageMedicalStore()},ms_stock:()=>{app.msTab="stock";pageMedicalStore()},ms_purchase:()=>{app.msTab="purchase";pageMedicalStore()},ms_sale:()=>{app.msTab="sale";pageMedicalStore()},ms_customers:()=>{app.msTab="customers";pageMedicalStore()},ms_reports:()=>{app.msTab="reports";pageMedicalStore()},expenses:pageExpenses,
 reports:pageReports,agent:pageAgent,staff:pageStaff,users:pageUsers,settings:pageSettings,backup:pageBackup,trash:pageTrash,plan:pagePlan};
 (PAGES[route]||pageDashboard)();
 showBanner();
@@ -3212,6 +3213,49 @@ ov.querySelector("[data-close]").onclick=()=>ov.remove();
 ov.querySelector("#wh-save").onclick=async()=>{const events=Array.from(ov.querySelectorAll("[data-wh-ev]")).filter(x=>x.checked).map(x=>x.dataset.whEv);
 try{const r=await api("POST","/api/webhooks",{url:ov.querySelector("#wh-url").value.trim(),events});ov.remove();
 const o2=openModal("Webhook created",'<p>Copy this secret now. It will <b>not</b> be shown again.</p><input class="inp" readonly value="'+esc(r.secret)+'" onclick="this.select()" style="font-family:monospace">','<button class="btn btn-primary" data-close>I have copied it</button>');o2.querySelector("[data-close]").onclick=()=>{o2.remove();reload()}}catch(e){toast("Not saved: "+(e.message||e),"error")}}};
+draw()}
+/* ===== Hospital departments hub (ER, ICU, OT, Blood Bank, Ambulance, Insurance, Diet, CSSD, Housekeeping, Infection) =====
+   Schema server se aata hai (/api/dept-schema) — forms aur rules ek hi jagah (departments.js) se. */
+let DEPT_SCHEMA=null,DEPT_CUR="";
+async function pageDepartments(){
+$("#page").innerHTML='<div class="card"><div class="card-b">Loading…</div></div>';
+if(!DEPT_SCHEMA){try{DEPT_SCHEMA=await api("GET","/api/dept-schema")}catch(e){$("#page").innerHTML='<div class="card"><div class="card-b">Could not load departments: '+esc(e.message||e)+'</div></div>';return}}
+const allowed=DEPT_SCHEMA.filter(d=>isOwner()||(d.read||[]).some(p=>can(p)));
+if(!allowed.length){$("#page").innerHTML='<div class="card"><div class="card-b">No department is assigned to your account.</div></div>';return}
+if(!DEPT_CUR||!allowed.find(d=>d.key===DEPT_CUR))DEPT_CUR=allowed[0].key;
+await hmsLoad();
+const def=allowed.find(d=>d.key===DEPT_CUR),canW=isOwner()||(def.write||[]).some(p=>can(p)),kind="dept_"+def.key;
+let flt="all";
+const all=hmsOf(kind);
+const SC={};def.statuses.forEach((s,i)=>SC[s]=["amber","blue","green","slate","red"][Math.min(i,4)]);
+const form=(r,isNew)=>{
+const ro=!canW||(!!r.locked&&!isOwner());
+const fld=f=>{const v=r[f.k]==null?"":r[f.k];const dis=ro?"disabled":"";
+const lab='<label>'+esc(f.label)+(f.req?" *":"")+'</label>';
+if(f.type==="select")return '<div class="field">'+lab+'<select class="inp" data-f="'+f.k+'" '+dis+'><option value="">—</option>'+(f.options||[]).map(o=>'<option '+(v===o?"selected":"")+'>'+esc(o)+'</option>').join("")+'</select></div>';
+if(f.type==="textarea")return '<div class="field" style="grid-column:1/-1">'+lab+'<textarea class="inp" rows="3" data-f="'+f.k+'" '+dis+'>'+esc(v)+'</textarea></div>';
+return '<div class="field">'+lab+'<input class="inp" data-f="'+f.k+'" type="'+(f.type==="number"?"number":f.type==="date"?"date":f.type==="time"?"time":"text")+'" value="'+esc(v)+'" '+dis+'></div>'};
+const patBox=def.patient==="none"?"":'<div class="inp mb" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span id="dp-patname">'+(r.patientName?'<b>'+esc(r.patientName)+'</b> • '+esc(padMr(r.patientId)):(def.patient==="optional"?"No patient (required when issued)":"No patient selected"))+'</span>'+((ro||!(isNew||def.patient==="optional"))?"":'<button class="btn btn-outline sm" id="dp-pick">Select patient</button>')+'</div>';
+const ov=openModal((isNew?"New — ":"")+def.title,patBox+'<div class="field mb"><label>Status</label><select class="inp" id="dp-status" '+(ro?"disabled":"")+'>'+def.statuses.map(s=>'<option '+(r.status===s?"selected":"")+'>'+esc(s)+'</option>').join("")+'</select></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px">'+def.fields.map(fld).join("")+'</div>'+(r.locked?'<p style="font-size:12px;margin-top:8px">🔒 This record is finished and locked'+(isOwner()?" (Owner can still correct it)":"")+'.</p>':""),
+(ro?"":'<button class="btn btn-success" id="dp-save">SAVE</button> ')+'<button class="btn btn-neutral" id="dp-close">Close</button>',true);
+ov.querySelector("#dp-close").onclick=()=>ov.remove();
+let pat={patientId:r.patientId,patientName:r.patientName,age:r.age,gender:r.gender};
+if(ov.querySelector("#dp-pick"))ov.querySelector("#dp-pick").onclick=()=>patientPicker(p=>{pat={patientId:p.patientId,patientName:p.name,age:p.age,gender:p.gender};ov.querySelector("#dp-patname").innerHTML='<b>'+esc(p.name)+'</b> • '+esc(padMr(p.patientId))});
+if(ov.querySelector("#dp-save"))ov.querySelector("#dp-save").onclick=async()=>{
+const rec=Object.assign({},r,{status:ov.querySelector("#dp-status").value});
+ov.querySelectorAll("[data-f]").forEach(e=>{rec[e.dataset.f]=e.value.trim()});
+if(def.patient!=="none")Object.assign(rec,pat);
+try{await hmsSave(rec);try{await audit(app.user.username,isNew?"CREATE":"UPDATE","dept:"+def.key,rec.id,rec.status+(rec.patientName?" — "+rec.patientName:""))}catch(e){}ov.remove();toast("Saved");pageDepartments()}catch(e){toast("Not saved: "+(e.message||e),"error")}}};
+const draw=()=>{
+const list=all.filter(x=>flt==="all"||x.status===flt);
+const colLabel=k=>(def.fields.find(f=>f.k===k)||{}).label||k;
+$("#page").innerHTML='<div class="flex g8 fw mb" style="gap:6px;flex-wrap:wrap;margin-bottom:10px">'+allowed.map(d=>'<button class="btn '+(d.key===DEPT_CUR?"btn-primary":"btn-outline")+' sm" data-dept="'+d.key+'">'+d.icon+' '+esc(d.title)+'</button>').join("")+'</div>'+
+'<div class="card"><div class="card-h"><div><h2>'+def.icon+' '+esc(def.title)+'</h2><div class="sub">'+all.length+' record(s) • finished records are locked'+(canW?"":" • view only")+'</div></div><div class="flex g8 fw"><select class="inp" id="dp-f" style="width:auto"><option value="all">All status</option>'+def.statuses.map(s=>'<option '+(flt===s?"selected":"")+'>'+esc(s)+'</option>').join("")+'</select>'+(canW?'<button class="btn btn-success sm" id="dp-new">＋ New</button>':"")+'</div></div><div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th>'+(def.patient!=="none"?'<th>Patient</th>':"")+def.cols.map(c=>'<th>'+esc(colLabel(c))+'</th>').join("")+'<th>Status</th><th></th></tr></thead><tbody>'+
+(list.length?list.map(x=>'<tr><td style="font-size:12px;white-space:nowrap">'+fmtDate((x.at||"").slice(0,10))+'</td>'+(def.patient!=="none"?'<td><b>'+esc(x.patientName||"—")+'</b>'+(x.patientId?'<div style="font-size:11px">'+esc(padMr(x.patientId))+'</div>':"")+'</td>':"")+def.cols.map(c=>'<td style="font-size:12px">'+esc(x[c]||"—")+'</td>').join("")+'<td><span class="badge '+(SC[x.status]||"slate")+'">'+esc(x.status)+'</span>'+(x.locked?" 🔒":"")+'</td><td><button class="btn btn-outline sm" data-open="'+esc(x.id)+'">Open</button></td></tr>').join(""):'<tr class="empty-row"><td colspan="'+(def.cols.length+4)+'">No records yet</td></tr>')+'</tbody></table></div></div></div>';
+$$("[data-dept]").forEach(b=>b.onclick=()=>{DEPT_CUR=b.dataset.dept;pageDepartments()});
+$("#dp-f").onchange=e=>{flt=e.target.value;draw()};
+if($("#dp-new"))$("#dp-new").onclick=()=>form({id:id("dpt"),kind,status:def.statuses[0]},true);
+$$("[data-open]").forEach(b=>b.onclick=()=>form(all.find(x=>x.id===b.dataset.open),false))};
 draw()}
 function pageAdmission(){
 let q="",status="all",ward="all",tab="admissions",nurAdm="";const C=app.settings.currency||"Rs.";

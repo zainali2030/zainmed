@@ -1,8 +1,8 @@
 const test=require("node:test"),assert=require("node:assert"),fs=require("fs"),vm=require("vm"),SEC=require("./security");
 const src=fs.readFileSync(__dirname+"/server.js","utf8");
 const a=src.indexOf("const HMS_APPEND_ONLY"),b=src.indexOf('app.put("/api/:store"');
-function mk(rows){const pool={async query(sql,p){const id=p[p.length-1],st=/store='(\w+)'/.exec(sql);const k=(st?st[1]:"hms")+":"+id;return [rows[k]?[{data:JSON.stringify(rows[k])}]:[]]}};
- const ctx={SEC,pool,JSON,Number,String,Array,Date};vm.createContext(ctx);vm.runInContext(src.slice(a,b)+";this.f=hmsPrepare",ctx);return ctx.f}
+function mk(rows){const pool={async query(sql,p){if(sql.indexOf("JSON_EXTRACT")>=0)return [(rows.__dup||[]).map(d=>({id:"o",data:JSON.stringify(d)}))];const id=p[p.length-1],st=/store='(\w+)'/.exec(sql);const k=(st?st[1]:"hms")+":"+id;return [rows[k]?[{data:JSON.stringify(rows[k])}]:[]]}};
+ const ctx={SEC,pool,JSON,Number,String,Array,Date,DEPT:require("./departments"),todayStr:()=>"2026-12-13"};vm.createContext(ctx);vm.runInContext(src.slice(a,b)+";this.f=hmsPrepare",ctx);return ctx.f}
 const U=(perms,name)=>({username:name||"u",role:"staff",custom:true,permissions:perms});
 async function run(f,user,body,id="x1"){let out={};const res={status(c){out.code=c;return this},json(j){out.err=j.error}};const r=await f({user,owner:false,clinic:"c",clinicType:"clinic"},res,id,body);return {r,out}}
 const P={patientId:"1",patientName:"A"};
@@ -86,4 +86,35 @@ test("nursing care: intake/output, care plan, escalation rules",async()=>{
  const ok=await run(F({"hms:x1":open}),U(["emr"],"dr1"),ack);assert.equal(ok.r.ackBy,"dr1");assert.equal(ok.r.locked,true);
  assert.match((await run(F({"hms:x1":open}),U(["emr"]),{...ack,ackNote:""})).out.err,/action/);
  assert.match((await run(F({}),U(["emr"]),ack)).out.err,/open escalation/);
+});
+
+test("departments: schema validation, locks, rules, unique",async()=>{
+ const ER={...P,kind:"dept_er",status:"Waiting",arrivalDate:"2026-12-13",arrivalTime:"10:00",mode:"Walk-in",complaint:"Chest pain",triage:"2 - Emergent",disposition:"Pending"};
+ const er=await run(mk({}),U(["nursing"]),ER);assert.ok(er.r);assert.equal(er.r.locked,false);
+ assert.match((await run(mk({}),U(["nursing"]),{...ER,triage:"9"})).out.err,/invalid choice/);
+ assert.match((await run(mk({}),U(["nursing"]),{...ER,complaint:""})).out.err,/required/);
+ assert.match((await run(mk({}),U(["nursing"]),{...ER,status:"Disposed"})).out.err,/final disposition/);
+ assert.equal((await run(mk({}),U(["nursing"]),{...ER,status:"Disposed",disposition:"Admit"})).r.locked,true);
+ assert.match((await run(mk({"hms:x1":{kind:"dept_er",status:"In treatment"}}),U(["nursing"]),ER)).out.err,/backwards/);
+ assert.equal((await run(mk({}),U(["inventory"]),ER)).out.code,403);
+ assert.match((await run(mk({"hms:x1":{kind:"dept_er",status:"Disposed",locked:true}}),U(["nursing"]),ER)).out.err,/locked/);
+ const clean=await run(mk({}),U(["nursing"]),{...ER,evil:"<script>",locked:false,by:"fake"});assert.equal(clean.r.evil,undefined);assert.equal(clean.r.by,"u");
+ const OT={...P,kind:"dept_ot",status:"Scheduled",procedure:"Appendectomy",surgeon:"Dr A",theatre:"OT-1",date:"2026-12-14",time:"09:00",anaesthesia:"Spinal",consent:"Pending"};
+ assert.ok((await run(mk({}),U(["emr"]),OT)).r);
+ assert.match((await run(mk({}),U(["emr"]),{...OT,status:"In progress"})).out.err,/consent/i);
+ const dup=mk({});dup.__t=1;const rows={__dup:[{status:"Scheduled"}]};
+ assert.match((await run(mk(rows),U(["emr"]),OT)).out.err,/already booked/);
+ assert.ok((await run(mk({__dup:[{status:"Cancelled"}]}),U(["emr"]),OT)).r);
+ const BB={kind:"dept_bloodbank",status:"Available",unitNo:"U1",group:"O+",component:"PRBC",collected:"2026-12-01",expiry:"2026-12-20",screening:"Pending",crossmatch:"Not done"};
+ assert.ok((await run(mk({}),U(["lab"]),BB)).r);
+ assert.match((await run(mk({}),U(["lab"]),{...BB,status:"Issued",...P})).out.err,/screened/);
+ assert.match((await run(mk({}),U(["lab"]),{...BB,status:"Issued",screening:"Negative - cleared",...P})).out.err,/cross-match/);
+ assert.match((await run(mk({}),U(["lab"]),{...BB,status:"Issued",screening:"Negative - cleared",crossmatch:"Compatible"})).out.err,/patient/);
+ assert.match((await run(mk({}),U(["lab"]),{...BB,expiry:"2026-12-01",status:"Reserved",screening:"Negative - cleared",...P})).out.err,/expired/);
+ assert.equal((await run(mk({}),U(["lab"]),{...BB,status:"Issued",screening:"Negative - cleared",crossmatch:"Compatible",...P})).r.locked,true);
+ const CS={kind:"dept_cssd",status:"Processing",setName:"Minor set",method:"Autoclave",cycleNo:"7",loadDate:"2026-12-13",indicator:"Pending"};
+ assert.ok((await run(mk({}),U(["nursing"]),CS)).r);assert.match((await run(mk({}),U(["nursing"]),{...CS,status:"Sterile"})).out.err,/indicator/);
+ assert.match((await run(mk({}),U(["nursing"]),{...CS,status:"Sterile",indicator:"Pass",cycleNo:"x".repeat(5),loadDate:"13/12"})).out.err,/invalid date/);
+ const INS={...P,kind:"dept_insurance",status:"Approved",company:"X",policyNo:"1",claimAmount:"5000"};
+ assert.match((await run(mk({}),U(["billing"]),INS)).out.err,/approved amount/);
 });

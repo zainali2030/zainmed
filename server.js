@@ -17,6 +17,7 @@ const crypto = require("crypto");
 const SEC = require("./security");
 const OPS = require("./ops");
 const WH = require("./webhooks");
+const DEPT = require("./departments");
 const { AsyncLocalStorage } = require("async_hooks");
 const reqCtx = new AsyncLocalStorage();
 const PLANS = require("./plans");
@@ -1927,6 +1928,7 @@ app.get("/api/users/:id/logins", async (req, res) => {
     res.json(rows);
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
+app.get("/api/dept-schema", (req, res) => res.json(DEPT.DEPTS));
 app.get("/api/sync/pulse", async (req, res) => {
   try {
     const [[t]] = await pool.query("SELECT UNIX_TIMESTAMP() AS n");
@@ -1964,6 +1966,7 @@ app.get("/api/:store/:id", async (req, res) => {
 const HMS_APPEND_ONLY = new Set(["mar_dose", "dispense", "io"]);
 const isYMD = x => /^\d{4}-\d{2}-\d{2}$/.test(String(x || ""));
 const HMS_STATUS = { radiology: ["Requested","Scheduled","Done","Reported","Verified","Cancelled"], discharge: ["Draft","Finalized"], mar_order: ["Active","Stopped"], mar_dose: ["Given","Held","Refused"], dispense: ["Dispensed"], io: ["Recorded"], careplan: ["Active","Resolved","Cancelled"], escalation: ["Open","Acknowledged"] };
+DEPT.DEPTS.forEach(d => { HMS_STATUS["dept_" + d.key] = d.statuses; });
 async function hmsPrepare(req, res, id, b) {
   const fail = (m, c) => { res.status(c || 400).json({ error: m }); return null; };
   if (!b || typeof b !== "object") return fail("Invalid record.");
@@ -1971,7 +1974,7 @@ async function hmsPrepare(req, res, id, b) {
   if (!SEC.HMS_KINDS[kind]) return fail("Unknown record type.");
   if (!req.owner && !SEC.hmsKindOk(req.user, kind, "write", req.clinicType)) return fail("You do not have permission for this record type.", 403);
   if (HMS_STATUS[kind].indexOf(b.status) < 0) return fail("Invalid status.");
-  if (!b.patientId || !b.patientName) return fail("A patient is required.");
+  if (kind.indexOf("dept_") !== 0 && (!b.patientId || !b.patientName)) return fail("A patient is required.");
   const [rows] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='hms' AND id=?", [req.clinic, id]);
   let old = null; if (rows.length) { try { old = JSON.parse(rows[0].data); } catch (_) {} }
   if (old) {
@@ -2033,6 +2036,20 @@ async function hmsPrepare(req, res, id, b) {
         b.reason = old.reason; b.priority = old.priority; b.raisedBy = old.raisedBy;
       } else b.raisedBy = req.user.username;
     }
+  } else if (kind.indexOf("dept_") === 0) {
+    const def = DEPT.byKey(kind.slice(5));
+    const clean = Object.assign(DEPT.pick(def, b), { kind, status: b.status });
+    if (def.patient !== "none") { clean.patientId = String(b.patientId || ""); clean.patientName = String(b.patientName || ""); clean.age = b.age == null ? "" : String(b.age).slice(0, 12); clean.gender = String(b.gender || "").slice(0, 12); }
+    const err = DEPT.validate(def, clean, old, todayStr());
+    if (err) return fail(err);
+    if (def.unique && (!def.unique.statuses || def.unique.statuses.indexOf(clean.status) >= 0)) {
+      const conds = def.unique.fields.map(f => "JSON_UNQUOTE(JSON_EXTRACT(data,'$." + f + "'))=?").join(" AND ");
+      const [dup] = await pool.query("SELECT id,data FROM records WHERE clinic=? AND store='hms' AND id<>? AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.kind'))=? AND " + conds, [req.clinic, id, kind].concat(def.unique.fields.map(f => clean[f])));
+      const clash = dup.some(r => { if (!def.unique.statuses) return true; try { return def.unique.statuses.indexOf(JSON.parse(r.data).status) >= 0; } catch (_) { return false; } });
+      if (clash) return fail(def.unique.msg, 409);
+    }
+    clean.locked = def.lockOn.indexOf(clean.status) >= 0;
+    b = clean;
   } else if (kind === "dispense") {
     if (!Array.isArray(b.items) || !b.items.length) return fail("Nothing to dispense.");
     for (const it of b.items) if (!it || !it.name || !(Number(it.qty) > 0) || !(Number(it.price) >= 0)) return fail("Each item needs a name, a quantity above zero and a valid price.");

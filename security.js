@@ -150,6 +150,8 @@ const HMS_KINDS = {
   careplan:   { read: ["nursing", "emr"],     write: ["nursing", "emr"] },
   escalation: { read: ["nursing", "emr"],     write: ["nursing", "emr"] }   /* Open: nursing; Acknowledged: emr (server check) */
 };
+/* departments.js ke har department ke liye "dept_<key>" kind khud ban jata hai */
+try { require("./departments").DEPTS.forEach(d => { HMS_KINDS["dept_" + d.key] = { read: d.read, write: d.write }; }); } catch (e) { /* departments.js na ho to sirf purane kinds */ }
 function hmsKindOk(user, kind, mode, clinicType) {
   const k = HMS_KINDS[kind]; if (!k || !user) return false;
   if (user.role === "owner") return true;
