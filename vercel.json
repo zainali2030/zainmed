@@ -27,7 +27,7 @@
           "icon-512.png",
           "ops.js",
           "webhooks.js",
-          "departments.js",
+          "departments.js", "scope.js",
           "security.js",
           "plans.js"
         ]

@@ -5,7 +5,7 @@
   "scripts": {
     "start": "node server.js",
     "security:secrets": "node generate-secrets.js",
-    "test": "node --test security.test.js plans.test.js ops.test.js hms.test.js webhooks.test.js"
+    "test": "node --test security.test.js plans.test.js ops.test.js hms.test.js webhooks.test.js scope.test.js scope.server.test.js"
   },
   "engines": {
     "node": "22.x"

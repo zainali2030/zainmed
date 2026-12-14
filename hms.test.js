@@ -2,7 +2,7 @@ const test=require("node:test"),assert=require("node:assert"),fs=require("fs"),v
 const src=fs.readFileSync(__dirname+"/server.js","utf8");
 const a=src.indexOf("const HMS_APPEND_ONLY"),b=src.indexOf('app.put("/api/:store"');
 function mk(rows){const pool={async query(sql,p){if(sql.indexOf("JSON_EXTRACT")>=0)return [(rows.__dup||[]).map(d=>({id:"o",data:JSON.stringify(d)}))];const id=p[p.length-1],st=/store='(\w+)'/.exec(sql);const k=(st?st[1]:"hms")+":"+id;return [rows[k]?[{data:JSON.stringify(rows[k])}]:[]]}};
- const ctx={SEC,pool,JSON,Number,String,Array,Date,DEPT:require("./departments"),todayStr:()=>"2026-12-13"};vm.createContext(ctx);vm.runInContext(src.slice(a,b)+";this.f=hmsPrepare",ctx);return ctx.f}
+ const ctx={SEC,pool,JSON,Number,String,Array,Date,scopeWriteGuard:async()=>null,DEPT:require("./departments"),todayStr:()=>"2026-12-13"};vm.createContext(ctx);vm.runInContext(src.slice(a,b)+";this.f=hmsPrepare",ctx);return ctx.f}
 const U=(perms,name)=>({username:name||"u",role:"staff",custom:true,permissions:perms});
 async function run(f,user,body,id="x1"){let out={};const res={status(c){out.code=c;return this},json(j){out.err=j.error}};const r=await f({user,owner:false,clinic:"c",clinicType:"clinic"},res,id,body);return {r,out}}
 const P={patientId:"1",patientName:"A"};
@@ -253,4 +253,22 @@ test("My Account: device label parsing + self login history route sirf apni hist
  const s=fs.readFileSync(__dirname+"/server.js","utf8");
  const r=s.slice(s.indexOf('app.get("/api/me/logins"'),s.indexOf("/* Owner security summary"));
  assert.match(r,/WHERE clinic=\? AND username=\?/);assert.match(r,/req\.user\.username/);assert.doesNotMatch(r,/req\.query|req\.params/);
+});
+
+test("radiology images: store permissions + payload rules",()=>{
+ const rad={role:"radiologist",permissions:["ultrasound"]},lab={role:"lab",permissions:["lab"]};
+ for(const st of ["radimg","radimgdata"]){
+  assert.equal(SEC.canWriteStore(rad,st,"clinic"),true);assert.equal(SEC.canReadStore(rad,st,"clinic"),true);
+  assert.equal(SEC.canReadStore(lab,st,"clinic"),false);assert.equal(SEC.canWriteStore(lab,st,"clinic"),false);
+ }
+ const s=fs.readFileSync(__dirname+"/server.js","utf8");
+ assert.match(s,/"radimg","radimgdata","nursing","hms"\]/);
+ assert.match(s,/s !== "radimg" && s !== "radimgdata"/);       // bootstrap mein bhari images nahi
+ const m=/if \(req\.params\.store === "radimgdata"\) \{([\s\S]*?)\n    \}/.exec(s);assert.ok(m);
+ const f=new Function("req","res",m[1].replace(/return res\.status\(400\)\.json\(\{ error: ([^}]*) \}\);/,"return {bad:1};")+";return null;");
+ const ok={body:{mime:"image/jpeg",data:"data:image/jpeg;base64,AAAA"}};
+ assert.equal(f(ok,{}),null);
+ assert.ok(f({body:{mime:"image/jpeg",data:"data:text/html;base64,AAAA"}},{}));
+ assert.ok(f({body:{mime:"application/x-msdownload",data:"data:image/jpeg;base64,AAAA"}},{}));
+ assert.ok(f({body:{mime:"image/png",data:"data:image/png;base64,"+"A".repeat(3.7e6)}},{}));
 });

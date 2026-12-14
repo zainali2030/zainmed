@@ -123,7 +123,7 @@ const STORE_WRITE = {
   leads: ["emr", "leads", "billing"], inventory: ["inventory"],
   diststores: ["distributor"], distorders: ["distributor"], distledger: ["distributor"], distmaster: ["distributor"],
   patdocs: ["patients", "emr"], patdocdata: ["patients", "emr"], nursing: ["nursing", "emr"],
-  xrayimg: ["ultrasound", "emr"], trash: ["delete"], hms: ["ultrasound", "emr", "nursing", "inventory"],
+  xrayimg: ["ultrasound", "emr"], radimg: ["ultrasound", "emr"], radimgdata: ["ultrasound", "emr"], trash: ["delete"], hms: ["ultrasound", "emr", "nursing", "inventory"],
   audit: null,                         /* users may append their own activity; API makes entries append-only */
   counters: [],                        /* counters are managed only by /api/seq */
   users: ["users"], settings: ["settings"]
@@ -137,7 +137,7 @@ const STORE_READ = {
   leads: ["emr", "leads", "billing"], inventory: ["inventory"], staff: ["staff"], attendance: ["staff"],
   usreports: ["ultrasound", "emr"], labreports: ["lab", "emr"],
   diststores: ["distributor"], distorders: ["distributor"], distledger: ["distributor"], distmaster: ["distributor"],
-  trash: ["delete"], xrayimg: ["ultrasound", "emr"], patdocs: ["patients", "emr"], patdocdata: ["patients", "emr"], nursing: ["nursing", "emr"], hms: ["ultrasound", "emr", "nursing", "inventory"]
+  trash: ["delete"], xrayimg: ["ultrasound", "emr"], radimg: ["ultrasound", "emr"], radimgdata: ["ultrasound", "emr"], patdocs: ["patients", "emr"], patdocdata: ["patients", "emr"], nursing: ["nursing", "emr"], hms: ["ultrasound", "emr", "nursing", "inventory"]
 };
 /* Hospital modules ("hms" store): har record-type (kind) ki apni read / write ijazat. Store-level check sirf pehla darwaza hai. */
 const HMS_KINDS = {

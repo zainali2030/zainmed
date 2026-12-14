@@ -18,6 +18,8 @@ const SEC = require("./security");
 const OPS = require("./ops");
 const WH = require("./webhooks");
 const DEPT = require("./departments");
+const SCOPE = require("./scope");
+const TZ_MIN = Number.isFinite(Number(process.env.CLINIC_TZ_OFFSET_MIN)) && process.env.CLINIC_TZ_OFFSET_MIN !== "" ? Number(process.env.CLINIC_TZ_OFFSET_MIN) : 300;   /* clinic ka UTC offset (Pakistan = +300 min) — shift ke liye */
 const { AsyncLocalStorage } = require("async_hooks");
 const reqCtx = new AsyncLocalStorage();
 const PLANS = require("./plans");
@@ -74,7 +76,7 @@ const masterLimiter = sharedLim("master", { max: 8,  windowMs: 15 * 60000, lockM
 const aiLimiter     = SEC.makeLimiter({ max: 30, windowMs: 60000,      lockMs: 1000 });         /* AI / scan: 30 requests per minute per user */
 
 const STORES = ["patients","visits","doctors","tests","payments","expenses","users","settings","audit","counters",
-                "appointments","leads","inventory","staff","usreports","labreports","attendance","diststores","distorders","distledger","distmaster","trash","xrayimg","patdocs","patdocdata","nursing","hms"];
+                "appointments","leads","inventory","staff","usreports","labreports","attendance","diststores","distorders","distledger","distmaster","trash","xrayimg","patdocs","patdocdata","radimg","radimgdata","nursing","hms"];
 const ALL_PERMS = ["distributor","dashboard","newvisit","patients","emr","doctors","lab","ultrasound","injection","billing","expenses","reports",
                    "appointments","leads","inventory","staff","agent","users","settings","backup","delete","nursing"];
 const DEFAULT_CLINIC = "abraj";
@@ -1111,6 +1113,30 @@ function isOwnerReq(req) {
    - Agar Gemini / Claude key hai to AI jawab deta hai
    - Key na ho to "offline mode" mein seedhe database se jawab milta hai
 ============================================================ */
+/* ===== Branch / Ward / Shift scope (server-side) — scope.js ===== */
+async function scopeCtx(req) {
+  if (req.owner || !SCOPE.isRestricted(req.user)) return null;
+  const leads = await loadStore(req.clinic, "leads");
+  const allowed = SCOPE.allowedWards(req.user, leads.filter(x => x && x._admWard === 1));
+  const admMap = {}; leads.forEach(x => { if (x && x._adm === 1) admMap[String(x.id)] = x; });
+  return { allowed, admMap };
+}
+async function scopeRows(req, store, rows) {
+  if (store !== "leads" && store !== "nursing" && store !== "hms") return rows;
+  const sc = await scopeCtx(req); return sc ? SCOPE.filterRows(store, rows, sc.allowed, sc.admMap) : rows;
+}
+/* clinical write: shift ke andar + mareez apne ward/branch ka. Returns {code,msg} ya null. */
+async function scopeWriteGuard(req, admissionId) {
+  if (req.owner || !req.user) return null;
+  const sh = SCOPE.inShift(req.user, Date.now(), TZ_MIN, 30);
+  if (!sh.ok) return { code: 403, msg: "Outside your shift (" + sh.start + "–" + sh.end + "). Ask the Owner to change your shift if this is wrong." };
+  if (admissionId && SCOPE.isRestricted(req.user)) {
+    const sc = await scopeCtx(req);
+    const adm = sc && sc.admMap[String(admissionId)];
+    if (sc && !SCOPE.admissionAllowed(sc.allowed, adm)) return { code: 403, msg: "This patient is not in your assigned ward / branch." };
+  }
+  return null;
+}
 async function loadStore(clinic, store) {
   const [rows] = await pool.query("SELECT data FROM records WHERE clinic=? AND store=?", [clinic, store]);
   return rows.map(parseRow).filter(Boolean);
@@ -1718,9 +1744,14 @@ app.get("/api/agent/status", (req, res) => res.json({ ai: !!(GEMINI_KEY || CLAUD
 app.get("/api/stores", async (req, res) => {
   try {
     const out = {};
-    const BOOT = STORES.filter(s => s !== "trash" && s !== "xrayimg" && s !== "patdocs" && s !== "patdocdata");   /* ri-cycle bin sab ko bootstrap mein nahi jata */
-    const all = await Promise.all(BOOT.map(s => loadStore(req.clinic, s)));
-    BOOT.forEach((s, i) => { out[s] = s === "users" ? all[i].map(SEC.publicUser) : all[i]; });
+    const BOOT = STORES.filter(s => s !== "trash" && s !== "xrayimg" && s !== "patdocs" && s !== "patdocdata" && s !== "radimg" && s !== "radimgdata");   /* ri-cycle bin sab ko bootstrap mein nahi jata */
+    const all = await Promise.all(BOOT.map(s => storeReadOk(req, s) ? loadStore(req.clinic, s) : Promise.resolve([])));
+    for (let i = 0; i < BOOT.length; i++) {
+      const s = BOOT[i]; let rows = all[i];
+      if (s === "hms" && !req.owner) rows = rows.filter(r => SEC.hmsKindOk(req.user, r && r.kind, "read", req.clinicType));
+      rows = await scopeRows(req, s, rows);
+      out[s] = s === "users" ? rows.map(SEC.publicUser) : rows;
+    }
     res.json(out);
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
@@ -1810,7 +1841,7 @@ async function invGuard(req, b) {
   }
   return null;
 }
-const DELETE_NEEDS_PERM = new Set(["trash","patients","visits","payments","doctors","tests","expenses","staff","attendance","diststores","distorders","distledger","distmaster","appointments","leads","patdocs","patdocdata"]);
+const DELETE_NEEDS_PERM = new Set(["trash","patients","visits","payments","doctors","tests","expenses","staff","attendance","diststores","distorders","distledger","distmaster","appointments","leads","patdocs","patdocdata","radimg","radimgdata"]);
 /* users store: password hamesha hash ho kar jata hai; khali password = purana wala barkarar */
 async function prepUser(code, u) {
   u = Object.assign({}, u); delete u.passwordHash;
@@ -1828,15 +1859,18 @@ async function prepUser(code, u) {
     u.tokenVersion = old ? Number(old.tokenVersion) || 0 : 0;           /* browser yeh fields khud nahi badal sakta */
     u.rev = old && Array.isArray(old.rev) ? old.rev : [];
   }
+  Object.assign(u, SCOPE.cleanScope(u));   /* branch / wards / shift saaf */
   Object.defineProperty(u, "__old", { value: old, enumerable: false });   /* sirf permission-change history ke liye; save nahi hota */
   return u;
 }
 /* Permission / role / account-status tabdeeli ka server-side record (kisne, kab, kya badla). audit store append-only hai. */
-const PERM_FIELDS = ["role", "permissions", "denied", "subAllow", "setAllow", "active", "custom"];
+const PERM_FIELDS = ["role", "permissions", "denied", "subAllow", "setAllow", "active", "custom", "branch", "wards", "shiftName", "shiftStart", "shiftEnd"];
 function permDiff(old, nu) {
   const out = [];
   PERM_FIELDS.forEach(f => {
-    const a = old ? old[f] : undefined, b = nu[f];
+    const SC_F = ["branch", "wards", "shiftName", "shiftStart", "shiftEnd"], blank = x => (x === "" || (Array.isArray(x) && !x.length)) ? undefined : x;
+    let a = old ? old[f] : undefined, b = nu[f];
+    if (SC_F.indexOf(f) >= 0) { a = blank(a); b = blank(b); }
     if (JSON.stringify(a == null ? null : a) === JSON.stringify(b == null ? null : b)) return;
     if (Array.isArray(a) || Array.isArray(b)) {
       const A = new Set(Array.isArray(a) ? a : []), B = new Set(Array.isArray(b) ? b : []);
@@ -2024,6 +2058,7 @@ app.get("/api/:store", async (req, res) => {
   if (!trashReadOk(req, res) || !patdocReadOk(req, res)) return;
   try { let rows = await loadStore(req.clinic, req.params.store);
     if (req.params.store === "hms" && !req.owner) rows = rows.filter(r => SEC.hmsKindOk(req.user, r && r.kind, "read", req.clinicType));
+    rows = await scopeRows(req, req.params.store, rows);
     res.json(req.params.store === "users" ? rows.map(SEC.publicUser) : rows); }
   catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
@@ -2035,6 +2070,7 @@ app.get("/api/:store/:id", async (req, res) => {
     const [rows] = await pool.query("SELECT data FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, req.params.store, req.params.id]);
     let rec = rows.length ? parseRow(rows[0]) : null;
     if (rec && req.params.store === "hms" && !req.owner && !SEC.hmsKindOk(req.user, rec.kind, "read", req.clinicType)) rec = null;
+    if (rec) { const one = await scopeRows(req, req.params.store, [rec]); rec = one.length ? one[0] : null; }
     res.json(req.params.store === "users" ? SEC.publicUser(rec) : rec);
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
@@ -2052,6 +2088,7 @@ async function hmsPrepare(req, res, id, b) {
   if (!req.owner && !SEC.hmsKindOk(req.user, kind, "write", req.clinicType)) return fail("You do not have permission for this record type.", 403);
   if (HMS_STATUS[kind].indexOf(b.status) < 0) return fail("Invalid status.");
   if (kind.indexOf("dept_") !== 0 && ["stockadj", "sreturn"].indexOf(kind) < 0 && (!b.patientId || !b.patientName)) return fail("A patient is required.");
+  { const sg = await scopeWriteGuard(req, kind.indexOf("dept_") === 0 || ["stockadj", "sreturn", "radiology"].indexOf(kind) >= 0 ? "" : b.admissionId); if (sg) return fail(sg.msg, sg.code); }
   const [rows] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='hms' AND id=?", [req.clinic, id]);
   let old = null; if (rows.length) { try { old = JSON.parse(rows[0].data); } catch (_) {} }
   if (old) {
@@ -2235,11 +2272,22 @@ app.put("/api/:store", async (req, res) => {
   }
   if (req.params.store === "counters") return res.status(403).json({ error: "Counters can only be changed through the sequence API." });
   try {
+    if (req.params.store === "radimgdata") {
+      const d = req.body && req.body.data, m = req.body && req.body.mime;
+      if (typeof d !== "string" || !/^data:(image\/(jpeg|png)|application\/pdf);base64,/.test(d) || ["image/jpeg", "image/png", "application/pdf"].indexOf(m) < 0 || d.length > 3.6e6) return res.status(400).json({ error: "Only JPG/PNG images or PDF up to about 2.6 MB are allowed." });
+    }
     const gErr = await actGuard(req, req.params.store, req.body); if (gErr) return res.status(403).json({ error: gErr });
     if (req.params.store === "inventory") { const iErr = await invGuard(req, req.body); if (iErr) return res.status(iErr.code || 400).json({ error: iErr.msg }); }
     let body = req.params.store === "users" ? await prepUser(req.clinic, req.body) : req.body;
     let oldRec = null;
     if (WH_STORES.has(req.params.store)) { const [orr] = await pool.query("SELECT data FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, req.params.store, id]); if (orr.length) { try { oldRec = JSON.parse(orr[0].data); } catch (_) {} } }
+    if (req.params.store === "leads" && !req.owner && SCOPE.isRestricted(req.user) && body && (body._adm === 1 || body._admBed === 1 || body._admWard === 1)) {
+      const sc = await scopeCtx(req);
+      const [lo] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='leads' AND id=?", [req.clinic, id]);
+      let lold = null; try { lold = lo.length ? JSON.parse(lo[0].data) : null; } catch (_) {}
+      const wOf = r => r ? (r._admWard === 1 ? String(r.id) : String(r.wardId || "")) : null;
+      if (sc && (!sc.allowed.has(wOf(body)) || (lold && !sc.allowed.has(wOf(lold))))) return res.status(403).json({ error: "This ward / admission is outside your assigned ward / branch." });
+    }
     if (req.params.store === "labreports") { body = await labPrepare(req, res, id, body); if (!body) return; }
     if (req.params.store === "hms") { body = await hmsPrepare(req, res, id, body); if (!body) return; }
     if (req.params.store === "nursing") {
@@ -2247,6 +2295,7 @@ app.put("/api/:store", async (req, res) => {
       if (!n.admissionId || !n.patientId || !/^\d{4}-\d{2}-\d{2}$/.test(String(n.date||"")) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(n.time||""))) return res.status(400).json({ error: "A valid admission, patient, date and time are required." });
       for (const [k,min,max] of numeric) if (n[k] !== null && n[k] !== undefined && n[k] !== "" && (!Number.isFinite(Number(n[k])) || Number(n[k]) < min || Number(n[k]) > max)) return res.status(400).json({ error: "Invalid nursing observation value: " + k });
       if ((n.systolic == null || n.systolic === "") !== (n.diastolic == null || n.diastolic === "")) return res.status(400).json({ error: "Both systolic and diastolic blood pressure values are required together." });
+      { const sg = await scopeWriteGuard(req, n.admissionId); if (sg) return res.status(sg.code).json({ error: sg.msg }); }
       const [admissions] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='leads' AND id=?", [req.clinic, String(n.admissionId)]);
       let admission = null; try { admission = admissions.length ? JSON.parse(admissions[0].data) : null; } catch (_) {}
       if (!admission || admission._adm !== 1 || admission.status !== "Admitted" || String(admission.patientId) !== String(n.patientId)) return res.status(400).json({ error: "Nursing observations must be linked to a currently admitted patient." });
@@ -2306,6 +2355,10 @@ app.delete("/api/:store/:id", async (req, res) => {
     return res.status(403).json({ error: "You do not have permission to delete." });
   try {
     if (req.params.store === "users" && req.params.id === ADMIN_ID) return res.json({ ok: true });
+    if (req.params.store === "leads" && !req.owner && SCOPE.isRestricted(req.user)) {
+      const [dr] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='leads' AND id=?", [req.clinic, req.params.id]);
+      if (dr.length) { const one = await scopeRows(req, "leads", [parseRow(dr[0])]); if (!one.length) return res.status(403).json({ error: "This record is outside your assigned ward / branch." }); }
+    }
     await pool.query("DELETE FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, req.params.store, req.params.id]);
     if (req.params.store === "users") dropUserCache(req.clinic);
     res.json({ ok: true });

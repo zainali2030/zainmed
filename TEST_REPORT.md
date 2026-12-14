@@ -2,7 +2,7 @@
 
 Date: 2026-12-14. Environment: sandbox (Node only). No real MySQL/TiDB, no browser, no live Vercel.
 
-## PASSED (automated, `npm test` = 62 tests, 0 failed)
+## PASSED (automated, `npm test` = 73 tests, 0 failed)
 - Security: permissions (canUser/STORE_WRITE/STORE_READ), HMAC tokens, scrypt passwords, role checks
 - Plans/subscription logic
 - Ops: rate limiter, session revoke, password policy, encrypted backup (AES-256-GCM) round trip, per-clinic restore incl. webhooks table
@@ -18,6 +18,9 @@ Date: 2026-12-14. Environment: sandbox (Node only). No real MySQL/TiDB, no brows
 - Pharmacy sales report + dashboard now net of returns (report case test)
 - Lab sample label (Code128 barcode generation verified for Sample ID) + scan/find sample (UI not browser-tested)
 - My Account & Sessions (device label parsing, own-history-only route; logout-all route existed and is reused)
+- Radiology study images (JPG/PNG/PDF): store permissions + upload payload rules
+- Branch / Ward / Shift scope: ward+branch resolution, overnight shifts, 30-min grace, row filtering, server write guards, history logging (logic + fake-DB tests); user-modal scope UI exercised in headless Chromium (branch→ward filtering, presets, custom shift)
+- Bootstrap endpoint /api/stores now respects store permissions (it previously returned every store to any logged-in user)
 - New roles: Auditor cannot write clinical/financial data; Lab Supervisor limited to lab
 - Syntax check: server.js and all 5 inline scripts of index.html compile; FEFO stock logic, vital flags, allergy warning, new reports and Excel export checked
 
@@ -35,7 +38,7 @@ Date: 2026-12-14. Environment: sandbox (Node only). No real MySQL/TiDB, no brows
 ## NOT BUILT YET (honest list)
 - Per-action permissions for view/approve/print/export (add/edit/delete/refund/discount are now server-enforced)
 - Branch / ward / shift / assigned-patient restrictions; MFA; device/session list
-- DICOM/image upload for radiology, true PDF file (print dialog → Save as PDF is used), drug-interaction database
+- DICOM (real DICOM files; plain JPG/PNG/PDF attach is built), true PDF file (print dialog → Save as PDF is used), drug-interaction database
 - Relational tables with foreign keys (data is JSON in `records`), off-site automatic backups
 - WebSockets, sharding, consistent hashing (not suitable for Vercel serverless)
 
@@ -44,3 +47,11 @@ Login → new visit → admission → vitals → MAR dose → radiology verify �
 
 ## Known limits (pharmacy controls)
 - Apply is 2–3 separate saves (stock, then status). If the network drops in between, the entry stays "Pending" — check stock before pressing Apply again.
+
+## Branch / Ward / Shift — how it works
+- Ward has a **Branch** name (Admission → Wards). User has Branch, Wards (optional) and Shift (Morning 07–15, Evening 15–23, Night 23–07 or custom). Empty = no limit. Only the Owner edits users.
+- Server hides other wards'/branches' admissions, beds, nursing charts and hospital records from that user, and refuses writes for them (403).
+- Shift: clinical entries (nursing, MAR, I/O, care plan, notes) are refused outside the shift (+30 min handover). Reading is still allowed.
+- Time zone: default Pakistan (UTC+5). Other zones: set Vercel env `CLINIC_TZ_OFFSET_MIN` (e.g. 240 for UTC+4).
+- NOT covered yet: OPD data (patients list, visits, payments, lab) is clinic-wide, not split by branch. Only IPD/nursing data is scoped. Patients list stays visible to users who have the Patients permission.
+- Pending (needs live test): real MySQL query behaviour of the filtered endpoints; all screens in a real browser.
