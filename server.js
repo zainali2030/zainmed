@@ -1783,6 +1783,33 @@ const storeWriteOk = (req, res, store) => {
   if (req.owner || SEC.canWriteStore(req.user, store, req.clinicType)) return true;
   res.status(403).json({ error: "You do not have permission for this (" + store + ")." }); return false;
 };
+/* per-action + refund/discount rules (server-side). Naya record = add, purana = edit. Returns error text or null. */
+async function actGuard(req, store, rec) {
+  if (req.owner) return null;
+  const den = (req.user && req.user.denied) || [];
+  if (!den.length) return null;
+  let old = null, exists = false;
+  const id = recId(rec);
+  if (id) { const [r] = await pool.query("SELECT data FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, store, id]); if (r.length) { exists = true; try { old = JSON.parse(r[0].data); } catch (_) {} } }
+  if (SEC.actDenied(req.user, store, exists ? "edit" : "add", req.clinicType)) return "You do not have permission to " + (exists ? "edit" : "add") + " records here.";
+  return SEC.moneyViolation(req.user, store, rec, old);
+}
+/* Controlled drugs: product.controlled sirf Owner/settings-permission wala badal sakta hai; controlled dawai ki sale par doctor + prescription no. zaroori. */
+async function invGuard(req, b) {
+  if (!b || typeof b !== "object") return null;
+  if (b.kind === "product") {
+    const [r] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='inventory' AND id=?", [req.clinic, String(b.id || "")]);
+    let old = null; try { old = r.length ? JSON.parse(r[0].data) : null; } catch (_) {}
+    if (!!(old && old.controlled) !== !!b.controlled && !req.owner && !SEC.canUser(req.user, "settings", req.clinicType)) return { code: 403, msg: "Only the Owner / settings-permission user can mark a medicine as controlled." };
+  } else if (b.kind === "sale" && Array.isArray(b.items) && b.items.length) {
+    const ids = Array.from(new Set(b.items.map(i => String(i && i.productId || "")).filter(Boolean))).slice(0, 200);
+    if (!ids.length) return null;
+    const [rows] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='inventory' AND id IN (?)", [req.clinic, ids]);
+    const ctl = rows.map(r => { try { return JSON.parse(r.data); } catch (_) { return null; } }).filter(p => p && p.kind === "product" && p.controlled);
+    if (ctl.length && (!String(b.doctor || "").trim() || !String(b.rxNo || "").trim())) return { code: 400, msg: "Controlled medicine (" + ctl.map(p => p.name).slice(0, 3).join(", ") + ") needs the doctor name and prescription number on the bill." };
+  }
+  return null;
+}
 const DELETE_NEEDS_PERM = new Set(["trash","patients","visits","payments","doctors","tests","expenses","staff","attendance","diststores","distorders","distledger","distmaster","appointments","leads","patdocs","patdocdata"]);
 /* users store: password hamesha hash ho kar jata hai; khali password = purana wala barkarar */
 async function prepUser(code, u) {
@@ -1918,6 +1945,56 @@ app.post("/api/users/:id/revoke-sessions", async (req, res) => {
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
+/* Apna account: recent logins (device/IP) — har user sirf apni history dekh sakta hai. */
+app.get("/api/me/logins", async (req, res) => {
+  if (req.owner || !req.user || !req.user.username) return res.json({ rows: [], note: "owner" });
+  try {
+    const [rows] = await pool.query("SELECT DATE_FORMAT(ts,'%Y-%m-%d %H:%i') AS ts,ip,ua,ok,reason FROM login_log WHERE clinic=? AND username=? ORDER BY id DESC LIMIT 30", [req.clinic, req.user.username]);
+    const mine = String(req.get("user-agent") || "").slice(0, 200);
+    let marked = false;
+    res.json({ rows: rows.map(r => { const cur = !marked && Number(r.ok) === 1 && r.reason === "ok" && r.ua === mine; if (cur) marked = true; return Object.assign({}, r, { thisDevice: cur }); }) });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+/* Owner security summary: login activity, alerts, permission changes, backup status (is clinic ke liye). */
+function secAlerts(x) {
+  const out = [];
+  (x.userFails || []).forEach(u => { if (u.n >= 5) out.push({ level: "high", text: u.n + " failed logins for \"" + u.username + "\" in the last 24 hours." }); });
+  (x.ipSpread || []).forEach(i => { if (i.accts >= 3) out.push({ level: "high", text: "IP " + i.ip + " tried " + i.accts + " different accounts (" + i.n + " failures) in 24 hours." }); });
+  if (!x.lastOkBackupAgeH && x.lastOkBackupAgeH !== 0) out.push({ level: "high", text: "No successful backup found." });
+  else if (x.lastOkBackupAgeH > 36) out.push({ level: "medium", text: "Last successful backup was " + Math.round(x.lastOkBackupAgeH) + " hours ago." });
+  if (x.lastBackupFailed) out.push({ level: "medium", text: "The most recent backup attempt failed." });
+  if (x.inactiveButRecent > 0) out.push({ level: "low", text: x.inactiveButRecent + " disabled account(s) still had a login attempt this week." });
+  return out;
+}
+app.get("/api/security/summary", async (req, res) => {
+  if (!req.owner) return res.status(403).json({ error: "Only the Owner can see the security summary." });
+  try {
+    const c = req.clinic;
+    const [[tot]] = await pool.query("SELECT SUM(ok=1 AND ts > (NOW() - INTERVAL 24 HOUR)) AS ok24, SUM(ok=0 AND ts > (NOW() - INTERVAL 24 HOUR)) AS fail24, SUM(ok=1 AND ts > (NOW() - INTERVAL 7 DAY)) AS ok7, SUM(ok=0 AND ts > (NOW() - INTERVAL 7 DAY)) AS fail7 FROM login_log WHERE clinic=?", [c]);
+    const [recent] = await pool.query("SELECT DATE_FORMAT(ts,'%Y-%m-%d %H:%i') AS ts,username,ip,ok,reason FROM login_log WHERE clinic=? ORDER BY id DESC LIMIT 25", [c]);
+    const [userFails] = await pool.query("SELECT username, COUNT(*) AS n FROM login_log WHERE clinic=? AND ok=0 AND ts > (NOW() - INTERVAL 24 HOUR) GROUP BY username HAVING COUNT(*) >= 3 ORDER BY n DESC LIMIT 10", [c]);
+    const [ipSpread] = await pool.query("SELECT ip, COUNT(*) AS n, COUNT(DISTINCT username) AS accts FROM login_log WHERE clinic=? AND ok=0 AND ts > (NOW() - INTERVAL 24 HOUR) GROUP BY ip HAVING COUNT(DISTINCT username) >= 2 ORDER BY n DESC LIMIT 10", [c]);
+    const [perm] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='audit' AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.action'))='PERMISSION_CHANGE' ORDER BY updated_at DESC LIMIT 15", [c]);
+    const [dels] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='audit' AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.action'))='DELETE' ORDER BY updated_at DESC LIMIT 10", [c]);
+    const [[ok]] = await pool.query("SELECT TIMESTAMPDIFF(MINUTE, MAX(created), NOW())/60 AS h, DATE_FORMAT(MAX(created),'%Y-%m-%d %H:%i') AS at FROM backups WHERE status='ok' AND (scope=? OR scope='*')", [c]);
+    const [last] = await pool.query("SELECT status FROM backups WHERE (scope=? OR scope='*') ORDER BY created DESC LIMIT 1", [c]);
+    const [urows] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='users'", [c]);
+    const users = urows.map(r => { try { return JSON.parse(r.data); } catch (_) { return null; } }).filter(Boolean);
+    const off = new Set(users.filter(u => u.active === false).map(u => u.username));
+    let inactiveButRecent = 0;
+    if (off.size) { const [w] = await pool.query("SELECT DISTINCT username FROM login_log WHERE clinic=? AND ts > (NOW() - INTERVAL 7 DAY) AND username IN (?)", [c, Array.from(off)]); inactiveButRecent = w.length; }
+    const pj = rows => rows.map(r => { try { const o = JSON.parse(r.data); return { ts: o.ts, user: o.user, details: o.details || "", entity: o.entity || "" }; } catch (_) { return null; } }).filter(Boolean);
+    const lastOkBackupAgeH = ok && ok.h != null ? Number(ok.h) : null;
+    const lastBackupFailed = !!(last[0] && last[0].status !== "ok");
+    const alerts = secAlerts({ userFails, ipSpread, lastOkBackupAgeH, lastBackupFailed, inactiveButRecent });
+    res.json({
+      logins: { ok24: Number(tot.ok24) || 0, fail24: Number(tot.fail24) || 0, ok7: Number(tot.ok7) || 0, fail7: Number(tot.fail7) || 0, recent },
+      alerts, permissionChanges: pj(perm), deletions: pj(dels),
+      backup: { lastOkAt: ok && ok.at || null, ageHours: lastOkBackupAgeH == null ? null : Math.round(lastOkBackupAgeH * 10) / 10, lastFailed: lastBackupFailed },
+      users: { total: users.length, active: users.filter(u => u.active !== false).length, disabled: off.size, admins: users.filter(u => u.role === "admin").length }
+    });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
 app.get("/api/users/:id/logins", async (req, res) => {
   if (!req.owner) return res.status(403).json({ error: "Only the Owner can see login history." });
   try {
@@ -1963,9 +2040,9 @@ app.get("/api/:store/:id", async (req, res) => {
 });
 
 /* ===== Hospital modules (store "hms"): radiology / discharge summary / MAR / dispensing — server-side rules ===== */
-const HMS_APPEND_ONLY = new Set(["mar_dose", "dispense", "io"]);
+const HMS_APPEND_ONLY = new Set(["mar_dose", "dispense", "io", "note"]);
 const isYMD = x => /^\d{4}-\d{2}-\d{2}$/.test(String(x || ""));
-const HMS_STATUS = { radiology: ["Requested","Scheduled","Done","Reported","Verified","Cancelled"], discharge: ["Draft","Finalized"], mar_order: ["Active","Stopped"], mar_dose: ["Given","Held","Refused"], dispense: ["Dispensed"], io: ["Recorded"], careplan: ["Active","Resolved","Cancelled"], escalation: ["Open","Acknowledged"] };
+const HMS_STATUS = { radiology: ["Requested","Scheduled","Done","Reported","Verified","Cancelled"], discharge: ["Draft","Finalized"], mar_order: ["Active","Stopped"], mar_dose: ["Given","Held","Refused"], dispense: ["Dispensed"], io: ["Recorded"], careplan: ["Active","Resolved","Cancelled"], escalation: ["Open","Acknowledged"], note: ["Final"], stockadj: ["Pending","Applied","Cancelled"], sreturn: ["Pending","Applied","Cancelled"] };
 DEPT.DEPTS.forEach(d => { HMS_STATUS["dept_" + d.key] = d.statuses; });
 async function hmsPrepare(req, res, id, b) {
   const fail = (m, c) => { res.status(c || 400).json({ error: m }); return null; };
@@ -1974,7 +2051,7 @@ async function hmsPrepare(req, res, id, b) {
   if (!SEC.HMS_KINDS[kind]) return fail("Unknown record type.");
   if (!req.owner && !SEC.hmsKindOk(req.user, kind, "write", req.clinicType)) return fail("You do not have permission for this record type.", 403);
   if (HMS_STATUS[kind].indexOf(b.status) < 0) return fail("Invalid status.");
-  if (kind.indexOf("dept_") !== 0 && (!b.patientId || !b.patientName)) return fail("A patient is required.");
+  if (kind.indexOf("dept_") !== 0 && ["stockadj", "sreturn"].indexOf(kind) < 0 && (!b.patientId || !b.patientName)) return fail("A patient is required.");
   const [rows] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='hms' AND id=?", [req.clinic, id]);
   let old = null; if (rows.length) { try { old = JSON.parse(rows[0].data); } catch (_) {} }
   if (old) {
@@ -2036,6 +2113,73 @@ async function hmsPrepare(req, res, id, b) {
         b.reason = old.reason; b.priority = old.priority; b.raisedBy = old.raisedBy;
       } else b.raisedBy = req.user.username;
     }
+  } else if (kind === "stockadj" || kind === "sreturn") {
+    /* Pending -> Applied / Cancelled. Core fields badalne nahi dete; Applied/Cancelled lock ho jata hai. */
+    if (old) {
+      if (old.status !== "Pending") return fail("This entry is already " + old.status + " and cannot change.", 409);
+      b = Object.assign({}, old, { status: b.status });
+    } else {
+      if (b.status !== "Pending") return fail("A new entry must start as Pending.");
+      const reason = String(b.reason || "").trim().slice(0, 500);
+      if (reason.length < 3) return fail("A reason is required.");
+      if (kind === "stockadj") {
+        const TYPES = ["Damaged", "Expired write-off", "Returned to supplier", "Count correction", "Lost / missing"];
+        if (TYPES.indexOf(b.adjType) < 0) return fail("Invalid adjustment type.");
+        const qty = Number(b.qty); if (!(qty > 0 && qty <= 1000000)) return fail("Quantity must be above zero.");
+        const dir = b.adjType === "Count correction" && b.direction === "Increase" ? "Increase" : "Decrease";
+        if (!b.productId || !String(b.productName || "").trim()) return fail("A medicine is required.");
+        b = { kind, status: "Pending", adjType: b.adjType, direction: dir, qty, productId: String(b.productId), productName: String(b.productName).slice(0, 200), batch: String(b.batch || "").slice(0, 60), expiry: isYMD(b.expiry) ? b.expiry : "", reason };
+      } else {
+        if (!b.saleId || !Array.isArray(b.items) || !b.items.length || b.items.length > 100) return fail("A sale and at least one item are required.");
+        const [sr] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='inventory' AND id=?", [req.clinic, String(b.saleId)]);
+        let sale = null; try { sale = sr.length ? JSON.parse(sr[0].data) : null; } catch (_) {}
+        if (!sale || sale.kind !== "sale") return fail("Sale not found.");
+        const [prev] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='hms' AND id<>? AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.kind'))='sreturn' AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.saleId'))=?", [req.clinic, id, String(b.saleId)]);
+        const used = {}; let prevRefund = 0;
+        for (const r of prev) { let o = null; try { o = JSON.parse(r.data); } catch (_) {} if (!o || o.status === "Cancelled") continue; prevRefund += Number(o.refundAmount) || 0; (o.items || []).forEach(i => { used[i.productId] = (used[i.productId] || 0) + (Number(i.qty) || 0); }); }
+        const items = []; let value = 0; const seen = {};
+        for (const it of b.items) {
+          const si = (sale.items || []).find(x => x.productId === it.productId); const q = Number(it.qty);
+          if (!si || seen[it.productId]) return fail("Invalid or repeated item in the return.");
+          seen[it.productId] = 1;
+          if (!(q > 0)) return fail("Return quantity must be above zero.");
+          const sold = Number(si.baseQty != null ? si.baseQty : si.qty) || 0;
+          if (q + (used[it.productId] || 0) > sold + 1e-9) return fail("Cannot return more than was sold (" + si.name + ").");
+          const unit = sold > 0 ? (Number(si.price) || 0) * (Number(si.qty) || 0) / sold : 0;
+          value += unit * q; items.push({ productId: si.productId, name: String(si.name || "").slice(0, 200), qty: q });
+        }
+        const refund = Number(b.refundAmount) || 0;
+        if (refund < 0 || refund > Math.round(value * 100) / 100 + 0.01) return fail("Refund cannot be more than the value of the returned items.");
+        if (refund > 0 && !req.owner && ((req.user && req.user.denied) || []).indexOf("refund:billing") >= 0) return fail("You are not allowed to give refunds.", 403);
+        b = { kind, status: "Pending", saleId: String(b.saleId), billNo: String(sale.billNo || ""), customerName: String(sale.customerName || ""), items, refundAmount: refund, reason };
+      }
+    }
+    b.locked = b.status !== "Pending";
+  } else if (kind === "note") {
+    if (!req.owner && req.user.role === "nurse") return fail("Nurses cannot write doctor notes.", 403);
+    const TYPES = ["SOAP Note", "Progress Note", "Doctor Round", "Follow-up Plan", "Referral", "Addendum"];
+    if (TYPES.indexOf(b.noteType) < 0) return fail("Invalid note type.");
+    const T = k => String(b[k] == null ? "" : b[k]).trim().slice(0, 4000);
+    const clean = { kind, status: "Final", noteType: b.noteType, patientId: String(b.patientId), patientName: String(b.patientName), age: b.age == null ? "" : String(b.age).slice(0, 12), gender: String(b.gender || "").slice(0, 12),
+      subjective: T("subjective"), objective: T("objective"), assessment: T("assessment"), plan: T("plan"), referTo: T("referTo"), referReason: T("referReason"), followUpDate: T("followUpDate"), addendumTo: T("addendumTo").slice(0, 80), admissionId: "" };
+    if (["SOAP Note", "Progress Note", "Doctor Round"].indexOf(b.noteType) >= 0 && !clean.assessment && !clean.plan) return fail("Assessment or plan is required.");
+    if (b.noteType === "Referral" && (!clean.referTo || !clean.referReason)) return fail("Referral needs who to refer to and the reason.");
+    if (b.noteType === "Follow-up Plan" && !isYMD(clean.followUpDate)) return fail("A valid follow-up date is required.");
+    if (clean.followUpDate && !isYMD(clean.followUpDate)) return fail("Follow-up date is invalid.");
+    if (b.noteType === "Addendum") {
+      if (!clean.addendumTo || !(clean.assessment || clean.plan || clean.subjective || clean.objective)) return fail("An addendum needs the original note and some text.");
+      const [orig] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='hms' AND id=?", [req.clinic, clean.addendumTo]);
+      let o = null; try { o = orig.length ? JSON.parse(orig[0].data) : null; } catch (_) {}
+      if (!o || o.kind !== "note" || String(o.patientId) !== clean.patientId) return fail("Original note not found for this patient.");
+    }
+    if (b.admissionId) {
+      const [adm] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='leads' AND id=?", [req.clinic, String(b.admissionId)]);
+      let a = null; try { a = adm.length ? JSON.parse(adm[0].data) : null; } catch (_) {}
+      if (!a || a._adm !== 1 || String(a.patientId) !== clean.patientId) return fail("Admission not found for this patient.");
+      clean.admissionId = String(b.admissionId); clean.admissionNo = a.admissionNo || ""; clean.wardName = a.wardName || ""; clean.bedNo = a.bedNo || "";
+    } else if (b.noteType === "Doctor Round") return fail("A doctor round must be linked to an admission.");
+    clean.locked = true;
+    b = clean;
   } else if (kind.indexOf("dept_") === 0) {
     const def = DEPT.byKey(kind.slice(5));
     const clean = Object.assign(DEPT.pick(def, b), { kind, status: b.status });
@@ -2091,6 +2235,8 @@ app.put("/api/:store", async (req, res) => {
   }
   if (req.params.store === "counters") return res.status(403).json({ error: "Counters can only be changed through the sequence API." });
   try {
+    const gErr = await actGuard(req, req.params.store, req.body); if (gErr) return res.status(403).json({ error: gErr });
+    if (req.params.store === "inventory") { const iErr = await invGuard(req, req.body); if (iErr) return res.status(iErr.code || 400).json({ error: iErr.msg }); }
     let body = req.params.store === "users" ? await prepUser(req.clinic, req.body) : req.body;
     let oldRec = null;
     if (WH_STORES.has(req.params.store)) { const [orr] = await pool.query("SELECT data FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, req.params.store, id]); if (orr.length) { try { oldRec = JSON.parse(orr[0].data); } catch (_) {} } }
@@ -2133,6 +2279,8 @@ app.post("/api/:store/bulk", async (req, res) => {
     };
     for (let obj of arr) {
       const id = recId(obj); if (!id) continue;
+      { const gErr = await actGuard(req, req.params.store, obj); if (gErr) return res.status(403).json({ error: gErr }); }
+      if (req.params.store === "inventory") { const iErr = await invGuard(req, obj); if (iErr) return res.status(iErr.code || 400).json({ error: iErr.msg }); }
       if (req.params.store === "users") obj = await prepUser(req.clinic, obj);
       if (req.params.store === "audit") obj = Object.assign({}, obj, { user: req.user.username, ts: new Date().toISOString() });
       const data = JSON.stringify(obj);
@@ -2153,6 +2301,7 @@ app.delete("/api/:store/:id", async (req, res) => {
     if (o && o.doctorApprovalStatus === "Approved") return res.status(409).json({ error: "An approved lab report cannot be deleted." });
   }
   if (["audit","counters","nursing"].includes(req.params.store)) return res.status(403).json({ error: "This store is append-only or server-managed." });
+  if (!req.owner && SEC.actDenied(req.user, req.params.store, "delete", req.clinicType)) return res.status(403).json({ error: "You do not have permission to delete records here." });
   if (!req.owner && DELETE_NEEDS_PERM.has(req.params.store) && !SEC.canUser(req.user, "delete", req.clinicType))
     return res.status(403).json({ error: "You do not have permission to delete." });
   try {

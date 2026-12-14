@@ -148,6 +148,9 @@ const HMS_KINDS = {
   dispense:   { read: ["inventory"],          write: ["inventory"] },
   io:         { read: ["nursing", "emr"],     write: ["nursing"] },
   careplan:   { read: ["nursing", "emr"],     write: ["nursing", "emr"] },
+  stockadj:   { read: ["inventory"],          write: ["inventory"] },   /* damage / expiry write-off / count correction: reason zaroori */
+  sreturn:    { read: ["inventory"],          write: ["inventory"] },   /* pharmacy sale return */
+  note:       { read: ["emr", "nursing"],     write: ["emr"] },   /* SOAP / round / follow-up / referral: sirf doctor (emr); append-only */
   escalation: { read: ["nursing", "emr"],     write: ["nursing", "emr"] }   /* Open: nursing; Acknowledged: emr (server check) */
 };
 /* departments.js ke har department ke liye "dept_<key>" kind khud ban jata hai */
@@ -177,4 +180,25 @@ function publicUser(u) {
   const o = Object.assign({}, u); delete o.password; delete o.pw; delete o.passwordHash; return o;
 }
 
-module.exports = { hashPassword, hashPasswordSync, verifyPassword, isHashed, signToken, verifyToken, makeLimiter, canUser, canAny, canWriteStore, canReadStore, hmsKindOk, HMS_KINDS, publicUser, STORE_WRITE, STORE_READ };
+/* ---- Per-action permissions (server-side): user.denied = ["add:lab","edit:billing","delete:patients","refund:billing","discount:billing"] ----
+   Pehle ye sirf screen par chhupta tha; ab server bhi rok deta hai. Owner aur poora admin exempt. */
+const ACT_EXEMPT = new Set(["audit", "counters", "hms", "nursing", "users", "settings", "trash", "notices"]);
+function actDenied(user, store, act, clinicType) {
+  if (!user || user.role === "owner" || (user.role === "admin" && !user.custom)) return false;
+  const den = user.denied || []; if (!den.length || ACT_EXEMPT.has(store)) return false;
+  const mods = (STORE_WRITE[store] || []).filter(m => canUser(user, m, clinicType));
+  return mods.length > 0 && mods.every(m => den.indexOf(act + ":" + m) >= 0);
+}
+/* refund / discount: sirf wahi user jinhe mana kiya gaya (denied mein refund:billing / discount:billing) */
+function moneyViolation(user, store, rec, old) {
+  if (!user || user.role === "owner" || (user.role === "admin" && !user.custom)) return null;
+  const den = user.denied || []; if (!den.length || !rec) return null;
+  const n = x => Number(x) || 0;
+  if (den.indexOf("refund:billing") >= 0 && store === "payments" && rec.kind === "refund" && !(old && old.kind === "refund" && n(old.amount) === n(rec.amount)))
+    return "You are not allowed to give refunds.";
+  if (den.indexOf("discount:billing") >= 0 && ["visits", "leads"].indexOf(store) >= 0 && n(rec.discount) > n(old && old.discount))
+    return "You are not allowed to give or increase discounts.";
+  return null;
+}
+
+module.exports = { actDenied, moneyViolation, hashPassword, hashPasswordSync, verifyPassword, isHashed, signToken, verifyToken, makeLimiter, canUser, canAny, canWriteStore, canReadStore, hmsKindOk, HMS_KINDS, publicUser, STORE_WRITE, STORE_READ };

@@ -118,3 +118,139 @@ test("departments: schema validation, locks, rules, unique",async()=>{
  const INS={...P,kind:"dept_insurance",status:"Approved",company:"X",policyNo:"1",claimAmount:"5000"};
  assert.match((await run(mk({}),U(["billing"]),INS)).out.err,/approved amount/);
 });
+
+test("Auditor role (dashboard+reports) koi clinical/financial store write nahi kar sakta", () => {
+  const SEC = require("./security");
+  const u = { role: "auditor", permissions: ["dashboard", "reports"] };
+  const writable = Object.keys(SEC.STORE_WRITE).filter(s => SEC.canWriteStore(u, s, "clinic"));
+  assert.deepEqual(writable.filter(s => s !== "audit"), []);
+  assert.equal(SEC.hmsKindOk(u, "mar_dose", "write", "clinic"), false);
+  assert.equal(SEC.hmsKindOk(u, "dept_er", "write", "clinic"), false);
+});
+test("Lab Supervisor sirf lab/report wale stores likh sakta hai, nursing/pharmacy nahi", () => {
+  const SEC = require("./security");
+  const u = { role: "labsupervisor", permissions: ["dashboard", "lab", "reports", "patients"] };
+  assert.equal(SEC.canWriteStore(u, "labreports", "clinic"), true);
+  assert.equal(SEC.canWriteStore(u, "inventory", "clinic"), false);
+  assert.equal(SEC.hmsKindOk(u, "mar_dose", "write", "clinic"), false);
+});
+
+test("Per-action permissions server par lagti hain (add/edit/delete) — owner/admin exempt", () => {
+  const SEC = require("./security");
+  const u = { role: "reception", permissions: ["billing", "patients"], denied: ["delete:patients", "edit:billing", "add:patients"] };
+  assert.equal(SEC.actDenied(u, "patients", "delete", "clinic"), true);
+  assert.equal(SEC.actDenied(u, "patients", "edit", "clinic"), false);
+  assert.equal(SEC.actDenied(u, "payments", "edit", "clinic"), true);
+  assert.equal(SEC.actDenied(u, "payments", "add", "clinic"), false);
+  assert.equal(SEC.actDenied(Object.assign({}, u, { role: "owner" }), "patients", "delete", "clinic"), false);
+  assert.equal(SEC.actDenied({ role: "admin", permissions: [], denied: ["delete:patients"] }, "patients", "delete", "clinic"), false);
+  // store jahan user ke paas doosra permission path bhi hai: sab deny na hon to allow
+  const v = { role: "reception", permissions: ["emr", "patients"], denied: ["add:patients"] };
+  assert.equal(SEC.actDenied(v, "patients", "add", "clinic"), false);
+});
+test("Refund / discount rokna: server error deta hai", () => {
+  const SEC = require("./security");
+  const u = { role: "cashier", permissions: ["billing"], denied: ["refund:billing", "discount:billing"] };
+  assert.match(SEC.moneyViolation(u, "payments", { kind: "refund", amount: 500 }, null), /refund/i);
+  assert.equal(SEC.moneyViolation(u, "payments", { kind: "payment", amount: 500 }, null), null);
+  assert.match(SEC.moneyViolation(u, "visits", { discount: 100 }, { discount: 50 }), /discount/i);
+  assert.equal(SEC.moneyViolation(u, "visits", { discount: 50 }, { discount: 50 }), null);
+  assert.equal(SEC.moneyViolation(u, "visits", { discount: 0 }, { discount: 50 }), null);
+  assert.equal(SEC.moneyViolation({ role: "cashier", permissions: ["billing"], denied: [] }, "payments", { kind: "refund", amount: 5 }, null), null);
+  assert.equal(SEC.moneyViolation({ role: "owner" }, "payments", { kind: "refund", amount: 5 }, null), null);
+});
+
+test("clinical notes: SOAP, round, referral, follow-up, addendum rules",async()=>{
+ const adm={_adm:1,status:"Admitted",patientId:"1",admissionNo:"A1",wardName:"W",bedNo:"3"};
+ const F=rows=>mk({"leads:a1":adm,...rows});
+ const n={...P,kind:"note",status:"Final",noteType:"SOAP Note",subjective:"s",objective:"o",assessment:"a",plan:"p",junk:"x"};
+ const ok=(await run(F({}),U(["emr"]),n)).r;
+ assert.ok(ok&&ok.locked&&!ok.junk);
+ assert.equal((await run(F({}),U(["nursing"]),n)).out.code,403);
+ assert.match((await run(F({}),U(["emr"]),{...n,assessment:"",plan:""})).out.err,/Assessment or plan/);
+ assert.match((await run(F({}),U(["emr"]),{...n,noteType:"Doctor Round"})).out.err,/linked to an admission/);
+ assert.equal((await run(F({}),U(["emr"]),{...n,noteType:"Doctor Round",admissionId:"a1"})).r.wardName,"W");
+ assert.match((await run(F({}),U(["emr"]),{...n,noteType:"Doctor Round",admissionId:"zz"})).out.err,/Admission not found/);
+ assert.match((await run(F({}),U(["emr"]),{...P,kind:"note",status:"Final",noteType:"Referral"})).out.err,/Referral needs/);
+ assert.match((await run(F({}),U(["emr"]),{...P,kind:"note",status:"Final",noteType:"Follow-up Plan",followUpDate:"soon"})).out.err,/follow-up date/i);
+ assert.match((await run(F({"hms:x1":{kind:"note"}}),U(["emr"]),n)).out.err,/final/);
+ const ad={...P,kind:"note",status:"Final",noteType:"Addendum",addendumTo:"o1",plan:"corrected"};
+ assert.match((await run(F({}),U(["emr"]),ad)).out.err,/Original note not found/);
+ assert.ok((await run(F({"hms:o1":{kind:"note",patientId:"1"}}),U(["emr"]),ad)).r);
+ assert.match((await run(F({}),U(["emr"]),{...n,noteType:"Bogus"})).out.err,/Invalid note type/);
+});
+
+test("nurse role doctor note nahi likh sakta (emr perm hone ke bawajood)",async()=>{
+ const f=mk({"leads:a1":{_adm:1,status:"Admitted",patientId:"1"}});
+ const u={username:"n",role:"nurse",permissions:["dashboard","emr","nursing"]};
+ assert.equal((await run(f,u,{...P,kind:"note",status:"Final",noteType:"SOAP Note",plan:"x"})).out.code,403);
+});
+
+test("pharmacy: stock adjustment + sale return rules",async()=>{
+ const sale={kind:"sale",billNo:"B1",customerName:"C",items:[{productId:"p1",name:"Panadol",qty:10,baseQty:10,price:5}]};
+ const f=(extra)=>mk({"inventory:s1":sale,...extra});
+ const U2=U(["inventory"]);
+ const adj={kind:"stockadj",status:"Pending",adjType:"Damaged",qty:"3",productId:"p1",productName:"Panadol",batch:"B7",reason:"broken strip",junk:1};
+ const a=(await run(f({}),U2,adj)).r; assert.ok(a&&a.qty===3&&a.direction==="Decrease"&&!a.junk&&!a.locked);
+ assert.match((await run(f({}),U2,{...adj,reason:""})).out.err,/reason/i);
+ assert.match((await run(f({}),U2,{...adj,adjType:"Bogus"})).out.err,/Invalid adjustment/);
+ assert.match((await run(f({}),U2,{...adj,qty:0})).out.err,/Quantity/);
+ assert.equal((await run(f({}),U2,{...adj,adjType:"Damaged",direction:"Increase"})).r.direction,"Decrease");
+ assert.equal((await run(f({}),U2,{...adj,adjType:"Count correction",direction:"Increase"})).r.direction,"Increase");
+ assert.equal((await run(f({}),U(["emr"]),adj)).out.code,403);
+ assert.match((await run(f({}),U2,{...adj,status:"Applied"})).out.err,/start as Pending/);
+ const applied=(await run(f({"hms:x1":a}),U2,{...adj,status:"Applied",qty:999})).r; assert.ok(applied.locked&&applied.qty===3);
+ assert.match((await run(f({"hms:x1":{...a,status:"Applied"}}),U2,{...adj,status:"Cancelled"})).out.err,/already Applied/);
+ const ret={kind:"sreturn",status:"Pending",saleId:"s1",reason:"wrong medicine",items:[{productId:"p1",qty:4}],refundAmount:20};
+ assert.ok((await run(f({}),U2,ret)).r);
+ assert.match((await run(f({}),U2,{...ret,items:[{productId:"p1",qty:11}]})).out.err,/more than was sold/);
+ assert.match((await run(f({}),U2,{...ret,refundAmount:999})).out.err,/Refund cannot/);
+ assert.match((await run(f({}),U2,{...ret,items:[{productId:"zz",qty:1}]})).out.err,/Invalid or repeated/);
+ assert.match((await run(f({}),U2,{...ret,saleId:"nope"})).out.err,/Sale not found/);
+ assert.match((await run(f({__dup:[{kind:"sreturn",status:"Applied",items:[{productId:"p1",qty:8}],refundAmount:40}]}),U2,ret)).out.err,/more than was sold/);
+ const noRef={...U2,denied:["refund:billing"]};
+ assert.equal((await run(f({}),noRef,ret)).out.code,403);
+ assert.ok((await run(f({}),noRef,{...ret,refundAmount:0})).r);
+});
+test("controlled drug: sale ko doctor+Rx no zaroori; flag sirf owner/settings badal sakta hai",()=>{
+ const src2=fs.readFileSync(__dirname+"/server.js","utf8");
+ const a=src2.indexOf("async function invGuard"),b=src2.indexOf("const DELETE_NEEDS_PERM");
+ const mkp=rows=>({async query(sql,p){const st=/store='(\w+)'/.exec(sql);if(/IN \(\?\)/.test(sql))return [p[1].map(i=>rows["inventory:"+i]).filter(Boolean).map(r=>({data:JSON.stringify(r)}))];const k=(st?st[1]:"hms")+":"+p[p.length-1];return [rows[k]?[{data:JSON.stringify(rows[k])}]:[]]}});
+ const ctx={SEC,Array,Set,String,JSON};ctx.pool=mkp({"inventory:p1":{kind:"product",name:"Morphine",controlled:true},"inventory:p2":{kind:"product",name:"Panadol"}});
+ vm.createContext(ctx);vm.runInContext(src2.slice(a,b)+";this.g=invGuard",ctx);
+ const rq=(u,o)=>({user:u,owner:!!o,clinic:"c",clinicType:"clinic"});
+ return (async()=>{
+  assert.match((await ctx.g(rq(U(["inventory"])),{kind:"sale",items:[{productId:"p1"}],doctor:"",rxNo:""})).msg,/doctor name and prescription/);
+  assert.equal(await ctx.g(rq(U(["inventory"])),{kind:"sale",items:[{productId:"p1"}],doctor:"Dr A",rxNo:"77"}),null);
+  assert.equal(await ctx.g(rq(U(["inventory"])),{kind:"sale",items:[{productId:"p2"}],doctor:"",rxNo:""}),null);
+  assert.equal((await ctx.g(rq(U(["inventory"])),{kind:"product",id:"p2",controlled:true})).code,403);
+  assert.equal(await ctx.g(rq(U(["inventory","settings"])),{kind:"product",id:"p2",controlled:true}),null);
+  assert.equal(await ctx.g(rq(U(["inventory"])),{kind:"product",id:"p1",controlled:true,name:"x"}),null);
+ })();
+});
+
+test("security alerts: brute force, IP spread, backup age/failed",()=>{
+ const src2=fs.readFileSync(__dirname+"/server.js","utf8");
+ const a=src2.indexOf("function secAlerts"),b=src2.indexOf('app.get("/api/security/summary"');
+ const ctx={};vm.createContext(ctx);vm.runInContext(src2.slice(a,b)+";this.f=secAlerts",ctx);
+ const A=x=>Array.from(ctx.f(x)).map(o=>o.level+":"+o.text);
+ assert.equal(A({userFails:[],ipSpread:[],lastOkBackupAgeH:2,lastBackupFailed:false,inactiveButRecent:0}).length,0);
+ assert.match(A({userFails:[{username:"ali",n:6}],lastOkBackupAgeH:2})[0],/high:6 failed logins for "ali"/);
+ assert.match(A({ipSpread:[{ip:"1.2.3.4",n:9,accts:4}],lastOkBackupAgeH:2})[0],/1\.2\.3\.4 tried 4/);
+ assert.match(A({lastOkBackupAgeH:50})[0],/medium:Last successful backup was 50 hours/);
+ assert.match(A({lastOkBackupAgeH:null})[0],/No successful backup/);
+ assert.match(A({lastOkBackupAgeH:1,lastBackupFailed:true})[0],/most recent backup attempt failed/);
+ assert.equal(A({userFails:[{username:"x",n:3}],lastOkBackupAgeH:0}).length,0);
+});
+
+test("My Account: device label parsing + self login history route sirf apni history deta hai",()=>{
+ const h=fs.readFileSync(__dirname+"/index.html","utf8");
+ const a=h.indexOf("function uaLabel"),b=h.indexOf("async function pageMyAccount");
+ const ctx={};vm.createContext(ctx);vm.runInContext(h.slice(a,b)+";this.f=uaLabel",ctx);
+ assert.equal(ctx.f("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit Safari/604.1"),"iPhone • Safari");
+ assert.equal(ctx.f("Mozilla/5.0 (Windows NT 10.0) Chrome/120 Safari/537"),"Windows • Chrome");
+ assert.equal(ctx.f(""),"Unknown device • Browser");
+ const s=fs.readFileSync(__dirname+"/server.js","utf8");
+ const r=s.slice(s.indexOf('app.get("/api/me/logins"'),s.indexOf("/* Owner security summary"));
+ assert.match(r,/WHERE clinic=\? AND username=\?/);assert.match(r,/req\.user\.username/);assert.doesNotMatch(r,/req\.query|req\.params/);
+});
