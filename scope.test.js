@@ -44,3 +44,26 @@ test("cleanScope sanitises", () => {
   assert.deepEqual(S.cleanScope({ branch: " Main ", wards: ["w1", "w1", "", 5], shiftStart: "07:00", shiftEnd: "15:00", shiftName: "Morning" }), { branch: "Main", wards: ["w1", "5"], shiftStart: "07:00", shiftEnd: "15:00", shiftName: "Morning" });
   assert.deepEqual(S.cleanScope({ shiftStart: "7am", shiftEnd: "15:00", shiftName: "x" }), { branch: "", wards: [], shiftStart: "", shiftEnd: "", shiftName: "" });
 });
+
+test("branch stamping, branch guard and OPD filtering", () => {
+  const names = ["Main", "Gulberg"];
+  assert.equal(S.stampBranch({ role: "reception", branch: "gulberg" }, "Main", names, null), "Gulberg");   // pabandi wala: apni branch, header nahi
+  assert.equal(S.stampBranch({ role: "admin" }, "main", names, null), "Main");                              // header se
+  assert.equal(S.stampBranch({ role: "admin" }, "Nowhere", names, null), "");                               // ghalat naam nahi lagta
+  assert.equal(S.stampBranch({ role: "owner" }, "Gulberg", names, null), "Gulberg");
+  assert.equal(S.stampBranch({ role: "reception", branch: "Main" }, "", [], null), "");                     // branch list nahi => kuch nahi
+  assert.equal(S.stampBranch({ role: "reception", branch: "Main" }, "Gulberg", names, { branch: "Gulberg" }), "Gulberg"); // purana record badalta nahi
+  assert.equal(S.stampBranch({ role: "reception", branch: "Main" }, "", names, { id: 1 }), "");
+  assert.equal(S.branchAllowed({ role: "reception", branch: "Main" }, { branch: "main" }), true);
+  assert.equal(S.branchAllowed({ role: "reception", branch: "Main" }, { branch: "Gulberg" }), false);
+  assert.equal(S.branchAllowed({ role: "reception", branch: "Main" }, {}), false);                          // bina branch wala record chhupa
+  assert.equal(S.branchAllowed({ role: "reception" }, { branch: "Gulberg" }), true);
+  assert.equal(S.branchAllowed({ role: "owner", branch: "Main" }, { branch: "Gulberg" }), true);
+  const rows = [{ id: 1, branch: "Main" }, { id: 2, branch: "Gulberg" }, { id: 3 }];
+  assert.deepEqual(S.filterRows("visits", rows, null, {}, "Main").map(r => r.id), [1]);
+  assert.deepEqual(S.filterRows("visits", rows, null, {}, "").map(r => r.id), [1, 2, 3]);
+  assert.equal(S.filterRows("patients", rows, null, {}, "Main").length, 3);                                  // patients shared
+  const hms = [{ id: 1, kind: "radiology", branch: "Main" }, { id: 2, kind: "radiology", branch: "Gulberg" }, { id: 3, kind: "mar_dose", admissionId: "a1" }];
+  assert.deepEqual(S.filterRows("hms", hms, new Set(["w1"]), { a1: { wardId: "w1" } }, "Main").map(r => r.id), [1, 3]);
+  assert.equal(S.filterOne("payments", { branch: "Gulberg" }, null, {}, "Main"), null);
+});

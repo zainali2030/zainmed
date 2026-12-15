@@ -81,3 +81,50 @@ test("permission history logs scope changes but not blank noise; bootstrap is pe
   const boot = src.slice(src.indexOf('app.get("/api/stores"'), src.indexOf("/* ---------- MR / token sequence"));
   assert.match(boot, /storeReadOk\(req, s\)/); assert.match(boot, /scopeRows\(req, s, rows\)/); assert.match(boot, /hmsKindOk/);
 });
+
+test("branches API: limit from clinic plan, duplicates, no rename, permissions, assign-untagged owner only", async () => {
+  const a = src.indexOf("async function loadBranches"), b = src.indexOf("/* ===== Branch / Ward / Shift scope");
+  const a2 = src.indexOf('app.get("/api/branches"'), b2 = src.indexOf("/* Apna account");
+  const store = {}; let assigned = 0;
+  const pool = { async query(sql, p) {
+    if (/SELECT id, data FROM records WHERE clinic=\? AND store='branches'/.test(sql)) return [Object.keys(store).map(k => ({ id: k, data: store[k] }))];
+    if (/^INSERT INTO records/.test(sql) && p[1] === "branches") { store[p[2]] = p[3]; return [{}]; }
+    if (/^UPDATE records SET data=\? WHERE clinic=\? AND store='branches'/.test(sql)) { store[p[2]] = p[0]; return [{}]; }
+    if (/JSON_SET/.test(sql)) { assigned++; return [{ affectedRows: 2 }]; }
+    if (/^INSERT INTO records/.test(sql)) return [{}];
+    throw new Error("unexpected sql " + sql);
+  } };
+  const routes = {}; const app = {}; ["get", "post", "put"].forEach(m => app[m] = (path, fn) => { routes[m + " " + path] = fn; });
+  const ctx = { SEC, SCOPE, pool, app, JSON, Date, Math, String, Number, errMsg: e => e.message };
+  vm.createContext(ctx);
+  vm.runInContext(src.slice(a, b) + ";" + src.slice(a2, b2), ctx);
+  const call = async (key, req) => { const out = { code: 200 }; const res = { status(c) { out.code = c; return this; }, json(j) { out.body = j; return this; } }; await routes[key](Object.assign({ clinic: "c", clinicType: "clinic", params: {}, body: {} }, req), res); return out; };
+  const owner = { owner: true, user: { username: "own", role: "owner" }, maxBranches: 2 };
+  assert.equal((await call("get /api/branches", Object.assign({}, owner))).body.max, 2);
+  assert.equal((await call("post /api/branches", Object.assign({ body: { name: "Main" } }, owner))).code, 200);
+  assert.equal((await call("post /api/branches", Object.assign({ body: { name: " main " } }, owner))).code, 409);
+  assert.equal((await call("post /api/branches", Object.assign({ body: { name: "Gulberg" } }, owner))).code, 200);
+  const full = await call("post /api/branches", Object.assign({ body: { name: "Third" } }, owner));
+  assert.equal(full.code, 403); assert.match(full.body.error, /allows 2 branch/);
+  const nurse = { user: { username: "n", role: "nurse", custom: true, permissions: ["nursing"] }, maxBranches: 5 };
+  assert.equal((await call("post /api/branches", Object.assign({ body: { name: "X" } }, nurse))).code, 403);
+  const list = (await call("get /api/branches", owner)).body.list, g = list.find(x => x.name === "Gulberg");
+  assert.equal((await call("put /api/branches/:id", Object.assign({ params: { id: g.id }, body: { name: "Renamed" } }, owner))).code, 400);
+  assert.equal((await call("put /api/branches/:id", Object.assign({ params: { id: g.id }, body: { active: false } }, owner))).code, 200);
+  assert.equal((await call("post /api/branches", Object.assign({ body: { name: "Third" } }, owner))).code, 200);     // ek jagah khali hui
+  assert.equal((await call("put /api/branches/:id", Object.assign({ params: { id: g.id }, body: { active: true } }, owner))).code, 403); // wapas on: limit
+  assert.equal((await call("post /api/branches/assign-untagged", Object.assign({ body: { branch: "Main" } }, { user: owner.user, maxBranches: 2 }))).code, 403);
+  assert.equal((await call("post /api/branches/assign-untagged", Object.assign({ body: { branch: "Nope" } }, owner))).code, 400);
+  const ok = await call("post /api/branches/assign-untagged", Object.assign({ body: { branch: "main" } }, owner));
+  assert.equal(ok.body.updated, 4); assert.equal(assigned, 2);
+});
+test("PUT stamps/guards branch only on multi-branch clinics; single-branch clinics untouched", () => {
+  const put = src.slice(src.indexOf('app.put("/api/:store"'), src.indexOf('app.post("/api/:store/bulk"'));
+  assert.match(put, /req\.maxBranches > 1 && \(SCOPE\.BRANCH_STORES/);
+  assert.match(put, /SCOPE\.stampBranch\(req\.owner \? \{ role: "owner" \} : req\.user, req\.get\("x-branch"\)/);
+  assert.match(put, /This record belongs to another branch/);
+  assert.match(src, /req\.maxBranches > 1 \|\| !u\.branch\) \? u : Object\.assign\(\{\}, u, \{ branch: "" \}\)/);
+  assert.match(src, /Branch users must save records one at a time/);
+  assert.match(src, /UPDATE clinics SET max_branches=\? WHERE code=\?/);
+  assert.match(src, /version: 7, name: "clinics\.max_branches/);
+});

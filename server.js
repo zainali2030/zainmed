@@ -242,7 +242,7 @@ async function getClinic(code) {
   const hit = clinicCache.get(code);
   if (hit && Date.now() - hit.t < 10000) return hit.v;
   const [rows] = await pool.query(
-    "SELECT code,name,address,phone,admin_user,admin_pass,active,deleted_at,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry,note,clinic_type,plan FROM clinics WHERE code=?", [code]);
+    "SELECT code,name,address,phone,admin_user,admin_pass,active,deleted_at,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry,note,clinic_type,plan,max_branches FROM clinics WHERE code=?", [code]);
   const v = rows.length ? rows[0] : null;
   clinicCache.set(code, { t: Date.now(), v });
   return v;
@@ -578,7 +578,7 @@ async function masterAuth(req, res, next) {
 app.get("/api/master/clinics", masterAuth, async (req, res) => {
   try {
     const [rows] = await pool.query(
-      "SELECT code,name,address,phone,admin_user,active,deleted_at,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry,note,clinic_type,plan," +
+      "SELECT code,name,address,phone,admin_user,active,deleted_at,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry,note,clinic_type,plan,max_branches," +
       "DATE_FORMAT(created_at,'%Y-%m-%d') AS created FROM clinics ORDER BY created_at");
     const [cnt] = await pool.query("SELECT clinic, store, COUNT(*) AS n FROM records WHERE store IN ('patients','visits') GROUP BY clinic, store");
     const cfgP = await getPlansCfg(), tdy = todayStr();
@@ -642,6 +642,12 @@ app.put("/api/master/clinics/:code", masterAuth, async (req, res) => {
     else
       await pool.query("UPDATE clinics SET name=?,address=?,phone=?,admin_user=?,admin_pass=?,active=?,note=?,clinic_type=?,plan=? WHERE code=?",
         [name, address, phone, adminUser, adminPass, active, note, clinicType, planKey, code]);
+    if (b.maxBranches !== undefined) {
+      const mb = Math.floor(Number(b.maxBranches));
+      if (!(mb >= 1 && mb <= 200)) return res.status(400).json({ error: "Branches must be a number from 1 to 200." });
+      await pool.query("UPDATE clinics SET max_branches=? WHERE code=?", [mb, code]);
+      if (mb !== Number(c.max_branches || 1)) await ownerLog("branches", code, "max branches " + (c.max_branches || 1) + " -> " + mb);
+    }
     clinicCache.delete(code);
     await syncAdmin({ code, admin_user: adminUser, admin_pass: adminPass });
     await ownerLog(active !== c.active ? (active ? "activate" : "suspend") : "edit", code, name + (b.plan ? " · plan " + planKey : ""));
@@ -747,6 +753,11 @@ const MIGRATIONS = [
     up: async p => {
       await p.query("CREATE TABLE IF NOT EXISTS webhooks (id VARCHAR(40) NOT NULL PRIMARY KEY, clinic VARCHAR(40) NOT NULL, url VARCHAR(500) NOT NULL, secret VARCHAR(80) NOT NULL, events TEXT NOT NULL, active TINYINT(1) NOT NULL DEFAULT 1, created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, KEY idx_clinic (clinic)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
       await p.query("CREATE TABLE IF NOT EXISTS webhook_log (id VARCHAR(90) NOT NULL PRIMARY KEY, ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, clinic VARCHAR(40) NOT NULL, hook_id VARCHAR(40) NOT NULL, event VARCHAR(40) NOT NULL, status VARCHAR(10) NOT NULL, http INT NOT NULL DEFAULT 0, ms INT NOT NULL DEFAULT 0, error VARCHAR(200) NOT NULL DEFAULT '', attempts INT NOT NULL DEFAULT 1, payload MEDIUMTEXT NOT NULL, KEY idx_clinic_ts (clinic, ts), KEY idx_status (status, ts)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    } },
+  { version: 7, name: "clinics.max_branches (kitni branches ki ijazat)", down: "ALTER TABLE clinics DROP COLUMN max_branches",
+    up: async p => {
+      const [c] = await p.query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME='clinics' AND COLUMN_NAME='max_branches'", [DB.database]);
+      if (!c.length) await p.query("ALTER TABLE clinics ADD COLUMN max_branches INT NOT NULL DEFAULT 1");
     } }
 ];
 const BACKUP_FULL_TABLES = ["clinics", "records", "counters", "platform_config", "pay_requests", "ai_usage", "owner_log", "notices", "notice_reads", "webhooks"];   /* webhooks mein secrets hain: BACKUP_KEY zaroor lagayein */
@@ -1113,17 +1124,23 @@ function isOwnerReq(req) {
    - Agar Gemini / Claude key hai to AI jawab deta hai
    - Key na ho to "offline mode" mein seedhe database se jawab milta hai
 ============================================================ */
+/* ===== Branches (har clinic: max_branches ki had; Owner panel se badhti hai) ===== */
+async function loadBranches(clinic) {
+  const [rows] = await pool.query("SELECT id, data FROM records WHERE clinic=? AND store='branches'", [clinic]);
+  return rows.map(r => { try { const o = JSON.parse(r.data); return { id: String(r.id), name: String(o.name || ""), active: o.active !== false }; } catch (_) { return null; } }).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+}
+const branchEditor = req => req.owner || SEC.canUser(req.user, "settings", req.clinicType);
 /* ===== Branch / Ward / Shift scope (server-side) — scope.js ===== */
 async function scopeCtx(req) {
   if (req.owner || !SCOPE.isRestricted(req.user)) return null;
   const leads = await loadStore(req.clinic, "leads");
   const allowed = SCOPE.allowedWards(req.user, leads.filter(x => x && x._admWard === 1));
   const admMap = {}; leads.forEach(x => { if (x && x._adm === 1) admMap[String(x.id)] = x; });
-  return { allowed, admMap };
+  return { allowed, admMap, branch: String(req.user.branch || "") };
 }
 async function scopeRows(req, store, rows) {
-  if (store !== "leads" && store !== "nursing" && store !== "hms") return rows;
-  const sc = await scopeCtx(req); return sc ? SCOPE.filterRows(store, rows, sc.allowed, sc.admMap) : rows;
+  if (store !== "leads" && store !== "nursing" && store !== "hms" && SCOPE.BRANCH_STORES.indexOf(store) < 0) return rows;
+  const sc = await scopeCtx(req); return sc ? SCOPE.filterRows(store, rows, sc.allowed, sc.admMap, sc.branch) : rows;
 }
 /* clinical write: shift ke andar + mareez apne ward/branch ka. Returns {code,msg} ya null. */
 async function scopeWriteGuard(req, admissionId) {
@@ -1438,6 +1455,7 @@ app.use("/api", async (req, res, next) => {
     if (p) return res.status(p.status).json({ error: p.msg });
     req.clinic = code;
     req.clinicType = c.clinic_type || "clinic";
+    req.maxBranches = Math.max(1, Number(c.max_branches) || 1);
     if (req.get("x-master-key")) {                           /* owner key ke andaze lagana yahan se bhi band: galat key = limiter mein ginti */
       const mk = "m|" + clientIp(req), mw = await masterLimiter.blocked(mk);
       if (mw) return res.status(429).json({ error: "Too many failed attempts. Try again after " + Math.ceil(mw / 60000) + " minute(s)." });
@@ -1453,7 +1471,8 @@ app.use("/api", async (req, res, next) => {
       const u = await getUserCached(code, t.u);
       if (!u || u.active === false) return res.status(401).json({ error: "Account is deactivated or does not exist. Please log in again.", code: "AUTH" });
       if (OPS.sessionRevoked(u, t)) return res.status(401).json({ error: "Session ended. Please log in again.", code: "AUTH" });
-      req.user = u; req.tokenPayload = t;
+      req.user = (req.maxBranches > 1 || !u.branch) ? u : Object.assign({}, u, { branch: "" });   /* ek branch wali clinic mein branch ki pabandi nahi */
+      req.tokenPayload = t;
     }
     /* Users: sirf Owner (plan ki limit owner ke haath mein). Settings: Admin (ya jis user ko "settings" ki ijazat ho) bhi badal sakta hai,
        yani owner aur admin ek hi settings dekhte aur badalte hain; ijazat ka asal check storeWriteOk() mein hota hai. */
@@ -1979,6 +1998,50 @@ app.post("/api/users/:id/revoke-sessions", async (req, res) => {
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
+app.get("/api/branches", async (req, res) => {
+  try { res.json({ max: req.maxBranches || 1, list: await loadBranches(req.clinic) }); } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.post("/api/branches", async (req, res) => {
+  if (!branchEditor(req)) return res.status(403).json({ error: "Only the Owner or a user with Settings permission can manage branches." });
+  try {
+    const name = String((req.body && req.body.name) || "").trim().slice(0, 60);
+    if (!name) return res.status(400).json({ error: "Branch name is required." });
+    const list = await loadBranches(req.clinic);
+    if (list.some(b => SCOPE.sameBranch(b.name, name))) return res.status(409).json({ error: "A branch with this name already exists." });
+    if (list.filter(b => b.active).length >= (req.maxBranches || 1)) return res.status(403).json({ error: "Your plan allows " + (req.maxBranches || 1) + " branch(es). Contact the software provider to add more." });
+    const id = "br_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    await pool.query("INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?)", [req.clinic, "branches", id, JSON.stringify({ id, name, active: true, createdAt: new Date().toISOString(), createdBy: req.user.username })]);
+    res.json({ ok: true, id });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.put("/api/branches/:id", async (req, res) => {
+  if (!branchEditor(req)) return res.status(403).json({ error: "Only the Owner or a user with Settings permission can manage branches." });
+  try {
+    const list = await loadBranches(req.clinic), cur = list.find(b => b.id === req.params.id);
+    if (!cur) return res.status(404).json({ error: "Branch not found." });
+    const b = req.body || {}, name = b.name !== undefined ? String(b.name).trim().slice(0, 60) : cur.name, active = b.active !== undefined ? !!b.active : cur.active;
+    if (!name) return res.status(400).json({ error: "Branch name is required." });
+    if (list.some(x => x.id !== cur.id && SCOPE.sameBranch(x.name, name))) return res.status(409).json({ error: "A branch with this name already exists." });
+    if (active && !cur.active && list.filter(x => x.active).length >= (req.maxBranches || 1)) return res.status(403).json({ error: "Your plan allows " + (req.maxBranches || 1) + " active branch(es)." });
+    if (name !== cur.name) return res.status(400).json({ error: "Renaming is not allowed because records already carry the branch name. Add a new branch instead." });
+    await pool.query("UPDATE records SET data=? WHERE clinic=? AND store='branches' AND id=?", [JSON.stringify({ id: cur.id, name, active, updatedAt: new Date().toISOString() }), req.clinic, cur.id]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+/* purane (branch ke baghair) records ko ek branch mein daalna — sirf Owner; pehle backup lein */
+app.post("/api/branches/assign-untagged", async (req, res) => {
+  if (!req.owner) return res.status(403).json({ error: "Only the Owner can assign old records to a branch." });
+  try {
+    const name = String((req.body && req.body.branch) || "").trim();
+    const list = await loadBranches(req.clinic), br = list.find(b => SCOPE.sameBranch(b.name, name));
+    if (!br) return res.status(400).json({ error: "Choose an existing branch." });
+    const [r] = await pool.query("UPDATE records SET data=JSON_SET(data,'$.branch',?) WHERE clinic=? AND store IN (?) AND (JSON_EXTRACT(data,'$.branch') IS NULL OR JSON_UNQUOTE(JSON_EXTRACT(data,'$.branch'))='')", [br.name, req.clinic, SCOPE.BRANCH_STORES]);
+    const [h] = await pool.query("UPDATE records SET data=JSON_SET(data,'$.branch',?) WHERE clinic=? AND store='hms' AND JSON_EXTRACT(data,'$.admissionId') IS NULL AND (JSON_EXTRACT(data,'$.branch') IS NULL OR JSON_UNQUOTE(JSON_EXTRACT(data,'$.branch'))='')", [br.name, req.clinic]);
+    await pool.query("INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?)", [req.clinic, "audit", "aud_br_" + Date.now().toString(36), JSON.stringify({ id: "aud_br_" + Date.now().toString(36), ts: new Date().toISOString(), user: req.user.username, action: "ASSIGN_BRANCH", entity: "branches", entityId: br.id, details: "Untagged records assigned to " + br.name })]);
+    res.json({ ok: true, updated: (r.affectedRows || 0) + (h.affectedRows || 0) });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+
 /* Apna account: recent logins (device/IP) — har user sirf apni history dekh sakta hai. */
 app.get("/api/me/logins", async (req, res) => {
   if (req.owner || !req.user || !req.user.username) return res.json({ rows: [], note: "owner" });
@@ -2280,6 +2343,13 @@ app.put("/api/:store", async (req, res) => {
     if (req.params.store === "inventory") { const iErr = await invGuard(req, req.body); if (iErr) return res.status(iErr.code || 400).json({ error: iErr.msg }); }
     let body = req.params.store === "users" ? await prepUser(req.clinic, req.body) : req.body;
     let oldRec = null;
+    const branchStore = req.maxBranches > 1 && (SCOPE.BRANCH_STORES.indexOf(req.params.store) >= 0 || (req.params.store === "hms" && body && !body.admissionId));
+    let branchOld = null;
+    if (branchStore) {
+      const [bo] = await pool.query("SELECT data FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, req.params.store, id]);
+      if (bo.length) { try { branchOld = JSON.parse(bo[0].data); } catch (_) {} }
+      if (branchOld && !req.owner && !SCOPE.branchAllowed(req.user, branchOld)) return res.status(403).json({ error: "This record belongs to another branch." });
+    }
     if (WH_STORES.has(req.params.store)) { const [orr] = await pool.query("SELECT data FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, req.params.store, id]); if (orr.length) { try { oldRec = JSON.parse(orr[0].data); } catch (_) {} } }
     if (req.params.store === "leads" && !req.owner && SCOPE.isRestricted(req.user) && body && (body._adm === 1 || body._admBed === 1 || body._admWard === 1)) {
       const sc = await scopeCtx(req);
@@ -2290,6 +2360,11 @@ app.put("/api/:store", async (req, res) => {
     }
     if (req.params.store === "labreports") { body = await labPrepare(req, res, id, body); if (!body) return; }
     if (req.params.store === "hms") { body = await hmsPrepare(req, res, id, body); if (!body) return; }
+    if (branchStore && body && typeof body === "object") {
+      const names = (await loadBranches(req.clinic)).filter(b => b.active).map(b => b.name);
+      body.branch = SCOPE.stampBranch(req.owner ? { role: "owner" } : req.user, req.get("x-branch"), names, branchOld);
+      if (!branchOld && !req.owner && String(req.user.branch || "").trim() && !body.branch) return res.status(403).json({ error: "Your branch is not active. Contact the Owner." });
+    }
     if (req.params.store === "nursing") {
       const n = body || {}, numeric = [["systolic",0,300],["diastolic",0,200],["pulse",0,300],["tempC",25,45],["respRate",0,100],["spo2",0,100],["bloodSugar",0,1000],["painScore",0,10]];
       if (!n.admissionId || !n.patientId || !/^\d{4}-\d{2}-\d{2}$/.test(String(n.date||"")) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(n.time||""))) return res.status(400).json({ error: "A valid admission, patient, date and time are required." });
@@ -2326,8 +2401,12 @@ app.post("/api/:store/bulk", async (req, res) => {
       await pool.query(sql, chunk.flatMap(r => [req.clinic, req.params.store, r.id, r.data]));
       saved += chunk.length; chunk = []; bytes = 0;
     };
+    const bulkBranch = req.maxBranches > 1 && SCOPE.BRANCH_STORES.indexOf(req.params.store) >= 0;
+    if (bulkBranch && !req.owner && String(req.user.branch || "").trim()) return res.status(403).json({ error: "Branch users must save records one at a time." });
+    const bulkNames = bulkBranch ? (await loadBranches(req.clinic)).filter(b => b.active).map(b => b.name) : [];
     for (let obj of arr) {
       const id = recId(obj); if (!id) continue;
+      if (bulkBranch && obj && typeof obj === "object" && !String(obj.branch || "").trim()) obj.branch = SCOPE.stampBranch(req.owner ? { role: "owner" } : req.user, req.get("x-branch"), bulkNames, null);
       { const gErr = await actGuard(req, req.params.store, obj); if (gErr) return res.status(403).json({ error: gErr }); }
       if (req.params.store === "inventory") { const iErr = await invGuard(req, obj); if (iErr) return res.status(iErr.code || 400).json({ error: iErr.msg }); }
       if (req.params.store === "users") obj = await prepUser(req.clinic, obj);
@@ -2355,6 +2434,10 @@ app.delete("/api/:store/:id", async (req, res) => {
     return res.status(403).json({ error: "You do not have permission to delete." });
   try {
     if (req.params.store === "users" && req.params.id === ADMIN_ID) return res.json({ ok: true });
+    if (SCOPE.BRANCH_STORES.indexOf(req.params.store) >= 0 && !req.owner && String(req.user.branch || "").trim()) {
+      const [br2] = await pool.query("SELECT data FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, req.params.store, req.params.id]);
+      if (br2.length && !SCOPE.branchAllowed(req.user, parseRow(br2[0]))) return res.status(403).json({ error: "This record belongs to another branch." });
+    }
     if (req.params.store === "leads" && !req.owner && SCOPE.isRestricted(req.user)) {
       const [dr] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='leads' AND id=?", [req.clinic, req.params.id]);
       if (dr.length) { const one = await scopeRows(req, "leads", [parseRow(dr[0])]); if (!one.length) return res.status(403).json({ error: "This record is outside your assigned ward / branch." }); }

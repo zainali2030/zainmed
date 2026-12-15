@@ -46,12 +46,34 @@ function inShift(user, nowMs, tzMin, graceMin) {
   return { ok, start: user.shiftStart, end: user.shiftEnd, name: user.shiftName || "" };
 }
 
+/* ---- OPD / transaction data branch-wise: in stores ke records par "branch" naam lagta hai ---- */
+const BRANCH_STORES = ["visits", "payments", "appointments", "labreports", "usreports", "expenses"];
+const sameBranch = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+/* hms ke woh records jo ward se juray nahi (radiology, departments, pharmacy returns...) bhi branch-wise hain */
+const branchScoped = (store, rec) => BRANCH_STORES.indexOf(store) >= 0 || (store === "hms" && !!rec && !rec.admissionId);
+
+/* Naye record par branch: user ki apni branch (pabandi wale) ya header se chuni hui; purane record ki branch badalti nahi.
+   validNames: clinic ki active branches. Koi branch list nahi => kuch nahi lagta (ek branch wali clinic jaisa chalta hai). */
+function stampBranch(user, headerBranch, validNames, old) {
+  if (old) return String(old.branch || "");
+  const names = (validNames || []).map(String); if (!names.length) return "";
+  const canon = n => names.find(x => sameBranch(x, n)) || "";
+  if (user && user.role !== "owner" && String(user.branch || "").trim()) return canon(user.branch);
+  return canon(headerBranch);
+}
+function branchAllowed(user, rec) {   /* pabandi wala user sirf apni branch ka record dekh/badal sakta hai */
+  if (!user || user.role === "owner" || !String(user.branch || "").trim()) return true;
+  return sameBranch(rec && rec.branch, user.branch);
+}
+
 function wardOf(adm) { return adm ? String(adm.wardId || "") : ""; }
 function admissionAllowed(allowed, adm) { return !allowed || (!!adm && allowed.has(wardOf(adm))); }
 
 /* rows ko user ke scope mein chhaanto. admMap: admissionId -> admission record */
-function filterRows(store, rows, allowed, admMap) {
-  if (!allowed || !Array.isArray(rows)) return rows;
+function filterRows(store, rows, allowed, admMap, branch) {
+  if (!Array.isArray(rows)) return rows;
+  if (String(branch || "").trim() && (BRANCH_STORES.indexOf(store) >= 0 || store === "hms")) rows = rows.filter(r => r && (!branchScoped(store, r) || sameBranch(r.branch, branch)));
+  if (!allowed) return rows;
   if (store === "leads") return rows.filter(r => {
     if (!r) return false;
     if (r._admWard === 1) return allowed.has(String(r.id));
@@ -66,9 +88,9 @@ function filterRows(store, rows, allowed, admMap) {
   });
   return rows;
 }
-function filterOne(store, rec, allowed, admMap) {
-  if (!rec || !allowed) return rec;
-  return filterRows(store, [rec], allowed, admMap).length ? rec : null;
+function filterOne(store, rec, allowed, admMap, branch) {
+  if (!rec) return rec;
+  return filterRows(store, [rec], allowed, admMap, branch).length ? rec : null;
 }
 
-module.exports = { toMin, cleanScope, isRestricted, allowedWards, inShift, admissionAllowed, filterRows, filterOne, wardOf };
+module.exports = { BRANCH_STORES, sameBranch, branchScoped, stampBranch, branchAllowed, toMin, cleanScope, isRestricted, allowedWards, inShift, admissionAllowed, filterRows, filterOne, wardOf };

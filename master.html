@@ -390,13 +390,13 @@ function edit(c){
   '<div><label>Admin Username</label><input class="inp" id="e-au" value="'+esc(c.admin_user)+'"></div>'+
   '<div><label>Admin Password (new)</label><input class="inp" id="e-ap" type="password" value="" autocomplete="new-password" placeholder="empty = keep the old one"></div>'+
   '<div><label>Plan</label><select class="inp" id="e-plan">'+planOpts(c.plan||"pro")+'</select></div>'+
-  '<div><label>License Expiry</label><input class="inp" type="date" id="e-exp" value="'+esc(c.expiry||"")+'"></div></div>'+
+  '<div><label>License Expiry</label><input class="inp" type="date" id="e-exp" value="'+esc(c.expiry||"")+'"></div><div><label>Branches allowed (1 = single branch)</label><input class="inp" type="number" min="1" max="200" id="e-mb" value="'+esc(c.max_branches||1)+'"></div></div>'+
   '<label style="margin-top:10px">Note</label><input class="inp" id="e-note" value="'+esc(c.note||"")+'">'+
   '<div class="acts" style="margin-top:14px"><button class="btn g" id="e-save">Save</button><button class="btn n" id="e-cancel">Cancel</button></div></div>';
   document.body.appendChild(m);
   $("#e-cancel",m).onclick=function(){m.remove()};
   $("#e-save",m).onclick=async function(){
-    try{await api("PUT","/api/master/clinics/"+c.code,{type:$("#e-type",m).value,name:$("#e-name",m).value,address:$("#e-addr",m).value,phone:$("#e-phone",m).value,adminUser:$("#e-au",m).value,adminPass:$("#e-ap",m).value,plan:$("#e-plan",m).value,expiry:$("#e-exp",m).value||null,note:$("#e-note",m).value});m.remove();toast("Save ho gaya ✔");reload()}
+    try{await api("PUT","/api/master/clinics/"+c.code,{type:$("#e-type",m).value,name:$("#e-name",m).value,address:$("#e-addr",m).value,phone:$("#e-phone",m).value,adminUser:$("#e-au",m).value,adminPass:$("#e-ap",m).value,plan:$("#e-plan",m).value,maxBranches:Number($("#e-mb",m).value||1),expiry:$("#e-exp",m).value||null,note:$("#e-note",m).value});m.remove();toast("Save ho gaya ✔");reload()}
     catch(e){toast(e.message)}};
 }
 (function(){var s=null;try{s=JSON.parse(sessionStorage.getItem("mo"))}catch(e){}
