@@ -955,6 +955,7 @@ const NAV=[
 {key:"mar",label:"Nursing Care (MAR, I/O, Care plan)",icon:"💉",perm:"nursing"},
 {key:"rxdispense",label:"Rx Dispensing",icon:"💊",perm:"inventory"},
 {key:"security",label:"Security Center (Owner)",icon:"🔐",perm:"users"},
+{key:"branches",label:"Branches",icon:"🏢",perm:"settings"},
 {key:"myaccount",label:"My Account & Sessions",icon:"👤",perm:"dashboard"},
 {key:"notes",label:"Clinical Notes (SOAP, Rounds)",icon:"📝",perm:"emr"},
 {key:"pharmctl",label:"Pharmacy Controls (Returns, Adjust)",icon:"🛡",perm:"inventory"},
@@ -1018,7 +1019,7 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
 
 /* ===== PLAN: trial / paid ka banner aur "Plan & Usage" page ===== */
 function planWA(txt){const m=String((app.plan&&app.plan.contact)||"").match(/0?3\d{9}/);const n=m?"92"+m[0].replace(/^0/,""):"923702906075";return "https://wa.me/"+n+"?text="+encodeURIComponent(txt)}
-function drawPlanBar(){try{zmPlanCard()}catch(e){}const el=document.getElementById("plan-bar");if(!el)return;const pl=app.plan;
+function drawPlanBar(){try{zmPlanCard()}catch(e){}try{brDraw()}catch(e){}const el=document.getElementById("plan-bar");if(!el)return;const pl=app.plan;
 if(!pl||pl.lifetime||(app.user&&app.user.role==="owner")){el.innerHTML="";return}
 const wa=planWA("Assalam o Alaikum, mujhe "+(CLINIC||"")+" ZainMed plan needs to be renewed / upgraded.");
 let h="";
@@ -1466,7 +1467,7 @@ opt=opt||{};
 if(!opt.force&&!netOK()){API_OK=false;const e=new Error("No internet — offline mode");e.net=true;throw e}
 let r;const ctl=new AbortController();const tm=setTimeout(()=>ctl.abort(),opt.timeout||12000);
 try{
-r=await fetch(API_BASE+path,{method:method,signal:ctl.signal,headers:Object.assign({"Content-Type":"application/json","X-Clinic":CLINIC||""},ownerCreds()?{"x-master-user":ownerCreds().u,"x-master-key":ownerCreds().k}:{},(AUTH_TOKEN&&!opt.noAuth&&!ownerCreds())?{"Authorization":"Bearer "+AUTH_TOKEN}:{}),body:body===undefined?undefined:JSON.stringify(body)});
+r=await fetch(API_BASE+path,{method:method,signal:ctl.signal,headers:Object.assign({"Content-Type":"application/json","X-Clinic":CLINIC||""},ownerCreds()?{"x-master-user":ownerCreds().u,"x-master-key":ownerCreds().k}:{},(AUTH_TOKEN&&!opt.noAuth&&!ownerCreds())?{"Authorization":"Bearer "+AUTH_TOKEN}:{},brHeader()),body:body===undefined?undefined:JSON.stringify(body)});
 }catch(e){
 clearTimeout(tm);API_OK=false;NET.offlineUntil=Date.now()+8000;setNetState();
 const er=new Error(e&&e.name==="AbortError"?"The server took too long to respond (timeout). Please try again.":"Could not connect to the server ("+(API_BASE||location.host)+"). You can keep working in offline mode.");er.net=true;throw er}
@@ -1553,13 +1554,33 @@ op.failed=e.message;op.tries=(op.tries||0)+1;await obSave(op);
 NET.retry=false;setNetState();return did})().finally(()=>{NET.flushing=null});
 return NET.flushing}
 /* ---- reads: pehle server, na mile to local copy ---- */
+/* ---- Branches: kaun si branch dekh rahe hain (activeBranch) — server har naye record par yehi branch lagata hai ---- */
+const BR_STORES=["visits","payments","appointments","labreports","usreports","expenses"];
+function brActive(){try{return (typeof app!=="undefined"&&app.activeBranch)||""}catch(e){return ""}}
+function brHeader(){const b=brActive();return b?{"X-Branch":b}:{}}
+function brKeep(store,r){const b=brActive();if(!b||!r)return true;const same=x=>String(x||"").trim().toLowerCase()===b.trim().toLowerCase();
+if(BR_STORES.indexOf(store)>=0)return same(r.branch);if(store==="hms"&&!r.admissionId)return same(r.branch);return true}
+function brView(store,arr){const b=brActive();if(!b||!Array.isArray(arr))return arr;
+if(store==="leads"){const ok=new Set(arr.filter(x=>x&&x._admWard===1&&String(x.branch||"").trim().toLowerCase()===b.trim().toLowerCase()).map(x=>String(x.id)));
+return arr.filter(x=>{if(!x)return false;if(x._admWard===1)return ok.has(String(x.id));if(x._admBed===1)return ok.has(String(x.wardId||""));if(x._adm===1)return ok.has(String(x.wardId||""));return true})}
+return arr.filter(r=>brKeep(store,r))}
+async function brLoad(){try{const r=await api("GET","/api/branches");app.branchMax=r.max||1;app.branches=(r.list||[]).filter(x=>x.active);app.branchAll=r.list||[]}catch(e){app.branchMax=app.branchMax||1;app.branches=app.branches||[];app.branchAll=app.branchAll||[]}
+const u=app.user;if(u&&u.role!=="owner"&&u.branch&&app.branchMax>1)app.activeBranch=u.branch;
+else if(app.branchMax<=1)app.activeBranch="";
+else{let s="";try{s=sessionStorage.getItem("zm_branch_"+(CLINIC||""))||""}catch(e){}app.activeBranch=(app.branches||[]).some(b=>b.name===s)?s:""}
+brDraw()}
+function brDraw(){const el=document.getElementById("br-slot");if(!el)return;const u=app.user||{};
+if((app.branchMax||1)<=1||!(app.branches||[]).length){el.innerHTML="";return}
+if(u.role!=="owner"&&u.branch){el.innerHTML='<span class="badge blue" title="Your branch" style="white-space:nowrap">🏢 '+esc(u.branch)+'</span>';return}
+el.innerHTML='<select class="inp" id="br-sel" title="Branch" style="width:auto;max-width:150px;padding:6px 8px"><option value="">All branches (new records unassigned)</option>'+app.branches.map(b=>'<option value="'+esc(b.name)+'" '+(b.name===app.activeBranch?"selected":"")+'>🏢 '+esc(b.name)+'</option>').join("")+'</select>';
+document.getElementById("br-sel").onchange=e=>{app.activeBranch=e.target.value;try{sessionStorage.setItem("zm_branch_"+(CLINIC||""),app.activeBranch)}catch(x){}try{location.reload()}catch(x){}}}
 async function qGetAll(store){
 if(netOK()){try{
 await flushOutbox();
 const t0=Date.now();const arr=await api("GET","/api/"+store);
 if(!CACHE_T[store]||t0-CACHE_T[store]>20000){CACHE_T[store]=t0;cReplace(store,arr,t0)}
-return overlay(store,arr)}catch(e){if(!e.net)throw e}}
-return overlay(store,await cGetAll(store))}
+return brView(store,overlay(store,arr))}catch(e){if(!e.net)throw e}}
+return brView(store,overlay(store,await cGetAll(store)))}
 async function qGet(store,key){
 if(netOK()){try{
 const v=await api("GET","/api/"+store+"/"+encodeURIComponent(key));
@@ -1572,14 +1593,17 @@ let msg="";
 if(pl.readOnly)msg="Your "+pl.name+" plan expired on "+pl.expiry+". You can only view data now. See 💳 Plan & Usage to renew.";
 else if(store==="patients"&&pl.limits&&pl.limits.patients!=null&&obj&&!(app.patients||[]).some(x=>x.id===obj.id)){const m=new Date().toLocaleDateString("en-CA").slice(0,7);const n=(app.patients||[]).filter(x=>String(x.createdAt||"").slice(0,7)===m).length;if(n>=pl.limits.patients)msg="The limit of "+pl.limits.patients+" new patients this month is reached ("+pl.name+" plan). See 💳 Plan & Usage to upgrade."}
 if(msg){try{toast(msg,"error")}catch(e){}const e=new Error(msg);e.plan=true;throw e}}
+/* apni likhi hui cheezein: pulse inhein "naya data" samajh kar page dobara na banaye */
+const OWNW={};function ownMark(st,k){try{OWNW[st+"/"+k]=Date.now()}catch(e){}}function ownIs(st,k){const t=OWNW[st+"/"+k];return !!t&&Date.now()-t<60000}
 async function qPut(store,obj){
-if(store!=="trash")planGuardWrite(store,obj);
+if(store!=="trash")planGuardWrite(store,obj);try{ownMark(store,recKey(obj))}catch(e){}
 if(!OB.length&&netOK()){try{const r=await api("PUT","/api/"+store,obj);await cPut(store,obj);return r}catch(e){if(!e.net)throw e}}
 await cPut(store,obj);await obAdd({op:"put",store:store,obj:obj});flushSoon();return obj}
-async function qBulk(store,arr){if(!arr||!arr.length)return {saved:0};planGuardWrite(store,null);
+async function qBulk(store,arr){if(!arr||!arr.length)return {saved:0};planGuardWrite(store,null);try{arr.forEach(o=>ownMark(store,recKey(o)))}catch(e){}
 if(!OB.length&&netOK()){try{const r=await api("POST","/api/"+store+"/bulk",arr,{timeout:90000});await cPutMany(store,arr);return r}catch(e){if(!e.net)throw e}}
 await cPutMany(store,arr);await obAdd({op:"bulk",store:store,arr:arr});flushSoon();return {saved:arr.length}}
 async function _qDelRaw(store,key){
+ownMark(store,String(key));
 if(!OB.length&&netOK()){try{const r=await api("DELETE","/api/"+store+"/"+encodeURIComponent(key));await cDel(store,key);return r}catch(e){if(!e.net)throw e}}
 await cDel(store,key);await obAdd({op:"del",store:store,key:String(key)});flushSoon();return {deleted:true}}
 /* Recycle Bin: delete se pehle record "trash" store mein chala jata hai (wahan se wapis aa sakta hai) */
@@ -1644,6 +1668,7 @@ try{qPut("audit",{id:id("log"),ts:new Date().toISOString(),user:user,action:acti
 return Promise.resolve();
 }
 async function loadData(){
+await brLoad();
 const planP=api("GET","/api/plan",undefined,{timeout:8000}).catch(()=>null);
 xrImgLoad();
 const [p,v,d,t,pay,ex,u,au,s,usr,lbr,stf,att,ld,apt,nur]=await Promise.all([
@@ -2032,11 +2057,11 @@ mount('<div class="login-wrap"><div class="login-card">'+
 '<div class="login-right"><div style="margin-bottom:20px" class="mob-brand"><h1 class="lg-cname" style="font-size:20px;font-weight:800">'+esc(cname)+"</h1>"+
 '<p class="lg-caddr" style="font-size:11px;color:var(--slate-500)">'+esc(caddr)+"</p></div>"+
 '<h2 style="font-size:24px;font-weight:800">'+loginTitle+'</h2><p style="font-size:13px;color:var(--slate-500);margin:6px 0 20px">Sign in with your username and password.</p>'+
-'<form id="login-form">'+clinicField+'<div class="field"><label>Language / زبان</label>'+zmLangSelect("zm-lang-l")+'</div><div class="field"><label>Login As</label><select class="inp" id="lg-role"><option value="admin">Admin</option><option value="reception">Receptionist</option><option value="doctor">Doctor</option><option value="medicalstore">Medical Store</option><option value="lab">Lab</option><option value="nurse">Nurse</option><option value="distributor">Distributor</option></select></div><div class="field"><label>Username <span class="req">*</span></label><input class="inp" id="lg-user" required autocomplete="username"></div>'+
+'<form id="login-form">'+clinicField+'<div class="field"><label>Language / زبان</label>'+zmLangSelect("zm-lang-l")+'</div><div class="field"><label>Login As</label><select class="inp" id="lg-role"><option value="admin">Admin</option><option value="reception">Receptionist</option><option value="doctor">Doctor</option><option value="medicalstore">Medical Store</option><option value="lab">Lab</option><option value="nurse">Nurse</option><option value="cashier">Cashier</option><option value="radiologist">Radiologist</option><option value="pharmacist">Pharmacist</option><option value="accountant">Accountant</option><option value="hr">HR</option><option value="storemanager">Store Manager</option><option value="labsupervisor">Lab Supervisor</option><option value="wardmanager">Ward Manager</option><option value="auditor">Auditor</option><option value="distributor">Distributor</option></select></div><div class="field"><label>Username <span class="req">*</span></label><input class="inp" id="lg-user" required autocomplete="username"></div>'+
 '<div class="field"><label>Password <span class="req">*</span></label><input class="inp" type="password" id="lg-pass" placeholder="••••••••" required></div>'+
 '<div id="lg-err" style="display:none;background:var(--red-bg);border:1px solid var(--red-bd);color:#9f1239;border-radius:8px;padding:9px 12px;font-size:13px;font-weight:600;margin-bottom:12px"></div>'+
 '<button class="btn btn-primary lg block" id="lg-btn">SIGN IN</button></form>'+
-'<div style="margin-top:18px;font-size:12px;color:var(--slate-500);text-align:center;line-height:1.7">Receptionist and Doctor accounts are created by the clinic Admin.<br>To log in, just enter your Username and Password.</div><div style="margin-top:10px;font-size:11px;color:var(--slate-400);text-align:center">Contact the clinic administrator for the Clinic ID / access link.</div></div></div></div>');
+'<div style="margin-top:18px;font-size:12px;color:var(--slate-500);text-align:center;line-height:1.7">All staff accounts are created by the clinic Admin.<br>To log in, just enter your Username and Password.</div><div style="margin-top:10px;font-size:11px;color:var(--slate-400);text-align:center">Contact the clinic administrator for the Clinic ID / access link.</div></div></div></div>');
 if(msg){const e0=$("#lg-err");e0.style.display="block";e0.textContent=msg}
 (function(){const lgc=$("#lg-clinic");let _t;const showName=async()=>{const c=lgc.value.trim().toLowerCase();if(c.length<2)return;try{const i=await api("GET","/api/clinic/"+encodeURIComponent(c));document.querySelectorAll(".lg-cname").forEach(e=>e.textContent=i.name);document.querySelectorAll(".lg-caddr").forEach(e=>e.textContent=i.address||"");document.title=i.name+" • ZainMed"}catch(e){}};lgc.addEventListener("input",()=>{clearTimeout(_t);_t=setTimeout(showName,500)});if(lgc.value)showName()})();
 $("#login-form").addEventListener("submit",async e=>{
@@ -2161,7 +2186,7 @@ mount('<aside class="sidebar hidden-m" id="sidebar">'+
 '<div class="main-wrap">'+
 '<header class="topbar"><button class="hamburger" id="hbtn">☰</button>'+
 '<div style="min-width:0;flex:1"><h1 id="page-title">Dashboard</h1><p class="sub">'+esc(s.clinicName)+" • "+esc(s.address)+"</p></div>"+
-zmLangSelect("zm-lang")+'<button class="net-pill on" id="net-pill" title="Sync status">● Online</button><div class="clock" id="clock"></div>'+(can("agent")?'<button class="btn btn-primary sm" id="ai-top" style="white-space:nowrap">🤖 AI Agent</button>':"")+
+zmLangSelect("zm-lang")+'<button class="net-pill on" id="net-pill" title="Sync status">● Online</button><span id="br-slot"></span><div class="clock" id="clock"></div>'+(can("agent")?'<button class="btn btn-primary sm" id="ai-top" style="white-space:nowrap">🤖 AI Agent</button>':"")+
 '<div class="user-chip">'+esc(app.user.fullName)+"<small>"+esc(app.user.role)+"</small></div>"+
 '<button class="icon-btn" id="bell-btn" title="Notifications" style="font-size:18px;position:relative">🔔</button>'+'<button class="icon-btn" id="refresh-btn" title="Refresh data" style="font-size:18px">🔄</button><button class="icon-btn" id="logout-btn" title="Logout">⏻</button></header>'+
 '<div id="plan-bar"></div><div id="banner-slot"></div><main class="content" id="page"></main>'+
@@ -2277,12 +2302,13 @@ if(app.user&&app.user.role==="distributor"&&!/^dist/.test(route))route="dist_das
 if(isDistAccount()&&!can((NAV.find(n=>n.key===route)||{}).perm||"dashboard"))route="dist_dash";
 app.route=route;
 if(!can((NAV.find(n=>n.key===route)||{}).perm||"dashboard")&&route!=="dashboard"){route="dashboard";app.route=route}
+try{if(app.user&&route!=="__maint")sessionStorage.setItem("zm_route_"+(CLINIC||""),route)}catch(e){}
 {const tn=NAV.find(n=>n.key===route);if(tn&&!subOK(tn)){const alt=NAV.find(n=>n.grp===tn.grp&&can(n.perm)&&subOK(n));route=alt?alt.key:"dashboard";app.route=route}}
 renderShell();
 const t=NAV.find(n=>n.key===route);
 $("#page-title").textContent=t?(t.grp==="ms"?"Medical Store • "+t.label:t.grp==="dist"?"Distributor • "+t.label:t.label):"Dashboard";
 const PAGES={dashboard:pageDashboard,newvisit:pageNewVisit,patients:pagePatients,appointments:pageAppointments,emr:pageEMR,doctors:pageDoctors,
-lab:()=>pageTestModule("lab"),ultrasound:()=>pageTestModule("ultrasound"),injection:()=>pageTestModule("injection"),billing:pageBilling,payments:pageCashier,delivery:pageDelivery,admission:pageAdmission,mlc:pageMLC,radiology:pageRadiology,discharge:pageDischarge,mar:pageMAR,rxdispense:pageRxDispense,integrations:pageIntegrations,departments:pageDepartments,notes:pageNotes,security:pageSecurity,myaccount:pageMyAccount,pharmctl:pagePharmCtl,distributor:()=>pageDistributor(),dist_order:()=>pageDistributor("book"),dist_dash:()=>dmsPage("dash"),dist_companies:()=>dmsPage("companies"),dist_products:()=>dmsPage("products"),dist_purchase:()=>dmsPage("purchase"),dist_recovery:()=>dmsPage("recovery"),dist_reports:()=>dmsPage("reports"),ms_dashboard:()=>{app.msTab="dashboard";pageMedicalStore()},ms_stock:()=>{app.msTab="stock";pageMedicalStore()},ms_purchase:()=>{app.msTab="purchase";pageMedicalStore()},ms_sale:()=>{app.msTab="sale";pageMedicalStore()},ms_customers:()=>{app.msTab="customers";pageMedicalStore()},ms_reports:()=>{app.msTab="reports";pageMedicalStore()},expenses:pageExpenses,
+lab:()=>pageTestModule("lab"),ultrasound:()=>pageTestModule("ultrasound"),injection:()=>pageTestModule("injection"),billing:pageBilling,payments:pageCashier,delivery:pageDelivery,admission:pageAdmission,mlc:pageMLC,radiology:pageRadiology,discharge:pageDischarge,mar:pageMAR,rxdispense:pageRxDispense,integrations:pageIntegrations,departments:pageDepartments,notes:pageNotes,security:pageSecurity,branches:pageBranches,myaccount:pageMyAccount,pharmctl:pagePharmCtl,distributor:()=>pageDistributor(),dist_order:()=>pageDistributor("book"),dist_dash:()=>dmsPage("dash"),dist_companies:()=>dmsPage("companies"),dist_products:()=>dmsPage("products"),dist_purchase:()=>dmsPage("purchase"),dist_recovery:()=>dmsPage("recovery"),dist_reports:()=>dmsPage("reports"),ms_dashboard:()=>{app.msTab="dashboard";pageMedicalStore()},ms_stock:()=>{app.msTab="stock";pageMedicalStore()},ms_purchase:()=>{app.msTab="purchase";pageMedicalStore()},ms_sale:()=>{app.msTab="sale";pageMedicalStore()},ms_customers:()=>{app.msTab="customers";pageMedicalStore()},ms_reports:()=>{app.msTab="reports";pageMedicalStore()},expenses:pageExpenses,
 reports:pageReports,agent:pageAgent,staff:pageStaff,users:pageUsers,settings:pageSettings,backup:pageBackup,trash:pageTrash,plan:pagePlan};
 (PAGES[route]||pageDashboard)();
 showBanner();
@@ -3411,6 +3437,21 @@ $("#page").innerHTML='<div class="card"><div class="card-h"><div><h2>👤 My Acc
 $("#ma-all").onclick=async()=>{if(!await confirmBox({title:"Log out everywhere",message:"All your sessions, including this one, will be signed out.",confirmText:"Log out all",danger:true}))return;
 try{await api("POST","/api/logout",{all:true})}catch(e){toast("Could not log out: "+(e.message||e),"error");return}
 app.user=null;setToken("");sessionStorage.removeItem("abraj_session_user");renderLogin()}}
+/* ===== Branches: list / add / on-off + purane records ko branch dena (Owner) ===== */
+async function pageBranches(){
+$("#page").innerHTML='<div class="card"><div class="card-b">Loading…</div></div>';
+await brLoad();
+const max=app.branchMax||1,all=app.branchAll||[],used=all.filter(b=>b.active).length,canEdit=isOwner()||can("settings");
+if(max<=1&&!all.length){$("#page").innerHTML='<div class="card"><div class="card-h"><h2>🏢 Branches</h2></div><div class="card-b">Your account is set up for a <b>single branch</b>, so everything works as before. To run several branches, ask the software provider to raise the branch limit for your account.</div></div>';return}
+$("#page").innerHTML='<div class="card"><div class="card-h"><div><h2>🏢 Branches</h2><div class="sub">'+used+' of '+max+' branch(es) in use</div></div>'+(canEdit&&used<max?'<button class="btn btn-success sm" id="bn-new">＋ Add branch</button>':"")+'</div><div class="card-b">'+
+'<p style="font-size:12px;margin-bottom:8px">Every new visit, payment, appointment, lab/radiology report and expense is stamped with the branch it was made in. Users limited to a branch only see their branch. Patients are shared by all branches. A branch name cannot be renamed later; switch it off instead.</p>'+
+'<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Branch</th><th>Status</th><th></th></tr></thead><tbody>'+(all.length?all.map(b=>'<tr><td><b>'+esc(b.name)+'</b></td><td>'+(b.active?'<span class="badge green">Active</span>':'<span class="badge slate">Off</span>')+'</td><td>'+(canEdit?'<button class="btn btn-outline sm" data-bt="'+esc(b.id)+'" data-on="'+(b.active?0:1)+'">'+(b.active?"Switch off":"Switch on")+'</button>':"")+'</td></tr>').join(""):'<tr class="empty-row"><td colspan="3">No branch yet. Add your first branch.</td></tr>')+'</tbody></table></div>'+
+(isOwner()&&all.length?'<div style="margin-top:14px;border:2px solid #d97706;border-radius:10px;padding:10px"><b>Move old records into a branch</b><div style="font-size:12px;margin:4px 0 8px">Records made before branches were added have no branch. Pick the branch they belong to. <b>Take a backup first</b> (Security &amp; Backups). This only fills records that have no branch yet.</div><div class="flex g8 fw"><select class="inp" id="bn-as" style="width:auto">'+all.filter(b=>b.active).map(b=>'<option>'+esc(b.name)+'</option>').join("")+'</select><button class="btn btn-warn sm" id="bn-go">Assign old records</button></div></div>':"")+'</div></div>';
+if($("#bn-new"))$("#bn-new").onclick=()=>{const ov=openModal("Add branch",'<div class="field"><label>Branch name *</label><input class="inp" id="bn-n" maxlength="60" placeholder="e.g. Main / Gulberg"></div><p style="font-size:12px">The name cannot be changed later.</p>','<button class="btn btn-success" id="bn-s">ADD</button> <button class="btn btn-neutral" id="bn-x">Cancel</button>');
+ov.querySelector("#bn-x").onclick=()=>ov.remove();ov.querySelector("#bn-s").onclick=async()=>{try{await api("POST","/api/branches",{name:ov.querySelector("#bn-n").value.trim()});try{await audit(app.user.username,"CREATE","branch","",ov.querySelector("#bn-n").value.trim())}catch(e){}ov.remove();toast("Branch added");pageBranches()}catch(e){toast(e.message||"Could not add","error")}}};
+$$("[data-bt]").forEach(b=>b.onclick=async()=>{try{await api("PUT","/api/branches/"+encodeURIComponent(b.dataset.bt),{active:b.dataset.on==="1"});try{await audit(app.user.username,"UPDATE","branch",b.dataset.bt,b.dataset.on==="1"?"on":"off")}catch(e){}pageBranches()}catch(e){toast(e.message||"Could not change","error")}});
+if($("#bn-go"))$("#bn-go").onclick=async()=>{const n=$("#bn-as").value;if(!await confirmBox({title:"Assign old records",message:"All visits, payments, appointments, lab/radiology reports and expenses that have no branch will be put in \""+n+"\". Continue?",confirmText:"ASSIGN"}))return;
+try{const r=await api("POST","/api/branches/assign-untagged",{branch:n});toast(r.updated+" record(s) updated");Object.keys(CACHE_T).forEach(k=>delete CACHE_T[k]);}catch(e){toast(e.message||"Failed","error")}}}
 function pageAdmission(){
 let q="",status="all",ward="all",tab="admissions",nurAdm="";const C=app.settings.currency||"Rs.";
 const draw=()=>{
@@ -3478,9 +3519,9 @@ const ov=openModal("Record Nursing Observations",'<div class="field"><label>Admi
 ov.querySelector('[data-close]').onclick=()=>ov.remove();
 ov.querySelector('#nv-save').onclick=async()=>{const a=active.find(x=>x.id===ov.querySelector('#nv-adm').value),val=id=>ov.querySelector('#'+id).value.trim(),numv=id=>val(id)===""?null:Number(val(id));if(!a||!val('nv-date')||!val('nv-time')){toast("Select a patient and observation date/time","error");return}const fields=[['nv-sys',0,300],['nv-dia',0,200],['nv-pulse',0,300],['nv-temp',25,45],['nv-resp',0,100],['nv-spo2',0,100],['nv-glucose',0,1000],['nv-pain',0,10]];for(const [k,min,max] of fields){const x=numv(k);if(x!==null&&(!Number.isFinite(x)||x<min||x>max)){toast("Check the entered vital values","error");return}}if((numv('nv-sys')===null)!==(numv('nv-dia')===null)){toast("Enter both systolic and diastolic BP, or leave both blank","error");return}const rec={id:id('nvo'),admissionId:a.id,admissionNo:a.admissionNo,patientId:a.patientId,patientName:a.patientName,wardName:a.wardName,bedNo:a.bedNo,date:val('nv-date'),time:val('nv-time'),systolic:numv('nv-sys'),diastolic:numv('nv-dia'),pulse:numv('nv-pulse'),tempC:numv('nv-temp'),respRate:numv('nv-resp'),spo2:numv('nv-spo2'),bloodSugar:numv('nv-glucose'),painScore:numv('nv-pain'),notes:val('nv-notes'),recordedBy:app.user.fullName||app.user.username,recordedAt:new Date().toISOString()};try{await saveRecord('nursing',rec);await audit(app.user.username,'NURSING_OBSERVATION','nursing',rec.id,a.admissionNo+' — vitals recorded');ov.remove();toast('Nursing observation saved');done()}catch(e){toast('Could not save observation: '+String(e.message||e),'error')}}
 }
-function brList(){const s=new Set();(app.leads||[]).forEach(x=>{if(x&&x._admWard===1&&x.branch)s.add(String(x.branch))});(app.users||[]).forEach(x=>{if(x&&x.branch)s.add(String(x.branch))});return Array.from(s).sort()}
+function brList(){const s=new Set((app.branches||[]).map(b=>b.name));(app.leads||[]).forEach(x=>{if(x&&x._admWard===1&&x.branch)s.add(String(x.branch))});(app.users||[]).forEach(x=>{if(x&&x.branch)s.add(String(x.branch))});return Array.from(s).sort()}
 const SHIFT_PRESETS=[["Morning","07:00","15:00"],["Evening","15:00","23:00"],["Night","23:00","07:00"]];
-function admWardModal(w0,done){const w=w0?Object.assign({},w0):{id:id("ward"),_admWard:1,name:"",type:"General",roomRate:0,active:true};const ov=openModal(w0?"Edit Ward":"Add Ward",'<div class="grid g2"><div class="field"><label>Ward Name *</label><input class="inp" id="aw-name" value="'+esc(w.name)+'"></div><div class="field"><label>Ward Type</label><select class="inp" id="aw-type">'+ADM_WARD_TYPES.map(x=>'<option '+(x===w.type?"selected":"")+'>'+x+'</option>').join("")+'</select></div><div class="field"><label>Room Rate / Day</label><input class="inp" id="aw-rate" type="number" min="0" step="0.01" value="'+Number(w.roomRate||0)+'"></div><div class="field"><label>Branch</label><input class="inp" id="aw-branch" list="aw-bl" placeholder="e.g. Main / Gulberg" value="'+esc(w.branch||"")+'"><datalist id="aw-bl">'+brList().map(b=>'<option value="'+esc(b)+'">').join("")+'</datalist></div></div>','<button class="btn btn-outline" data-close>Cancel</button><button class="btn btn-primary" id="aw-save" data-"+(w0?"edit":"add")+"="">SAVE WARD</button>');ov.querySelector('[data-close]').onclick=()=>ov.remove();ov.querySelector('#aw-save').onclick=async()=>{const name=ov.querySelector('#aw-name').value.trim(),rate=r2(num(ov.querySelector('#aw-rate').value));if(!name||rate<0){toast("Enter a valid ward name and rate","error");return}w.name=name;w.type=ov.querySelector('#aw-type').value;w.roomRate=rate;w.branch=ov.querySelector('#aw-branch').value.trim().slice(0,60);w.updatedAt=new Date().toISOString();try{await saveRecord("leads",w);await audit(app.user.username,w0?"UPDATE":"CREATE","admission_wards",w.id,w.name);ov.remove();toast("Ward saved");done()}catch(e){toast("Ward save failed: "+e.message,"error")}}}
+function admWardModal(w0,done){const w=w0?Object.assign({},w0):{id:id("ward"),_admWard:1,name:"",type:"General",roomRate:0,active:true};const ov=openModal(w0?"Edit Ward":"Add Ward",'<div class="grid g2"><div class="field"><label>Ward Name *</label><input class="inp" id="aw-name" value="'+esc(w.name)+'"></div><div class="field"><label>Ward Type</label><select class="inp" id="aw-type">'+ADM_WARD_TYPES.map(x=>'<option '+(x===w.type?"selected":"")+'>'+x+'</option>').join("")+'</select></div><div class="field"><label>Room Rate / Day</label><input class="inp" id="aw-rate" type="number" min="0" step="0.01" value="'+Number(w.roomRate||0)+'"></div>'+((app.branchMax||1)>1?'<div class="field"><label>Branch</label><input class="inp" id="aw-branch" list="aw-bl" placeholder="e.g. Main / Gulberg" value="'+esc(w.branch||"")+'"><datalist id="aw-bl">'+brList().map(b=>'<option value="'+esc(b)+'">').join("")+'</datalist></div>':"")+'</div>','<button class="btn btn-outline" data-close>Cancel</button><button class="btn btn-primary" id="aw-save" data-"+(w0?"edit":"add")+"="">SAVE WARD</button>');ov.querySelector('[data-close]').onclick=()=>ov.remove();ov.querySelector('#aw-save').onclick=async()=>{const name=ov.querySelector('#aw-name').value.trim(),rate=r2(num(ov.querySelector('#aw-rate').value));if(!name||rate<0){toast("Enter a valid ward name and rate","error");return}w.name=name;w.type=ov.querySelector('#aw-type').value;w.roomRate=rate;if(ov.querySelector('#aw-branch'))w.branch=ov.querySelector('#aw-branch').value.trim().slice(0,60);w.updatedAt=new Date().toISOString();try{await saveRecord("leads",w);await audit(app.user.username,w0?"UPDATE":"CREATE","admission_wards",w.id,w.name);ov.remove();toast("Ward saved");done()}catch(e){toast("Ward save failed: "+e.message,"error")}}}
 function admBedModal(b0,done){const b=b0?Object.assign({},b0):{id:id("bed"),_admBed:1,bedNo:"",wardId:"",type:"Standard",maintenance:false,active:true};const wards=admWards();const ov=openModal(b0?"Edit Bed":"Add Bed",'<div class="grid g2"><div class="field"><label>Bed Number *</label><input class="inp" id="ab-no" value="'+esc(b.bedNo)+'"></div><div class="field"><label>Ward *</label><select class="inp" id="ab-ward">'+wards.map(w=>'<option value="'+esc(w.id)+'" '+(w.id===b.wardId?"selected":"")+'>'+esc(w.name)+'</option>').join("")+'</select></div><div class="field"><label>Bed Type</label><input class="inp" id="ab-type" value="'+esc(b.type||"Standard")+'"></div><div class="field"><label>Bed Status</label><select class="inp" id="ab-state">'+[["","Available"],["Reserved","Reserved"],["Cleaning","Cleaning"],["Maintenance","Maintenance"]].map(s=>'<option value="'+s[0]+'" '+((b.maintenance?"Maintenance":(b.state||""))===s[0]?"selected":"")+'>'+s[1]+'</option>').join("")+'</select></div></div>','<button class="btn btn-outline" data-close>Cancel</button><button class="btn btn-primary" id="ab-save" >SAVE BED</button>');ov.querySelector('[data-close]').onclick=()=>ov.remove();ov.querySelector('#ab-save').onclick=async()=>{const no=ov.querySelector('#ab-no').value.trim(),wardId=ov.querySelector('#ab-ward').value;if(!no||!wardId){toast("Enter a bed number and select a ward","error");return}if(admBeds().some(x=>x.id!==b.id&&x.wardId===wardId&&x.bedNo.toLowerCase()===no.toLowerCase())){toast("This bed number already exists in the selected ward","error");return}if(admBedUse(b.id)&&wardId!==b.wardId){toast("An occupied bed cannot be moved to another ward; transfer the patient first","error");return}const st=ov.querySelector("#ab-state").value;if(admBedUse(b.id)&&st){toast("An occupied bed cannot be set to "+st+"; discharge or transfer the patient first","error");return}b.bedNo=no;b.wardId=wardId;b.type=ov.querySelector('#ab-type').value.trim()||"Standard";b.state=st;b.maintenance=st==="Maintenance";b.updatedAt=new Date().toISOString();try{await saveRecord("leads",b);await audit(app.user.username,b0?"UPDATE":"CREATE","admission_beds",b.id,no);ov.remove();toast("Bed saved");done()}catch(e){toast("Bed save failed: "+e.message,"error")}}}
 function admModal(a0,done){const editing=!!a0,a=a0?JSON.parse(JSON.stringify(a0)):{id:id("adm"),_adm:1,admissionNo:"",status:"Admitted",patientId:"",patientName:"",mobile:"",age:"",gender:"",wardId:"",bedId:"",admitDate:today(),admitTime:timeNow(),dischargeDate:"",dischargeTime:"",doctorName:"",diagnosis:"",attendantName:"",attendantPhone:"",roomRate:0,otherCharges:0,discount:0,notes:"",createdAt:new Date().toISOString(),createdBy:payBy()};const wards=admWards();let patient=null;const beds=admBedOptions(a.wardId,a.id);const ov=openModal(editing?"Edit Admission":"New Admission",'<div class="inp mb" style="display:flex;justify-content:space-between;align-items:center"><span><b>Patient:</b> <span id="am-patient">'+esc(a.patientName||"Not selected")+'</span><div class="mr" id="am-mr">'+esc(a.patientId||"")+'</div></span><button class="btn btn-outline sm" id="am-pick">SELECT PATIENT</button></div><div class="grid g2"><div class="field"><label>Ward *</label><select class="inp" id="am-ward"><option value="">Select Ward</option>'+wards.map(w=>'<option value="'+esc(w.id)+'" '+(w.id===a.wardId?"selected":"")+'>'+esc(w.name)+'</option>').join("")+'</select></div><div class="field"><label>Bed *</label><select class="inp" id="am-bed"><option value="">Select Available Bed</option>'+beds.map(b=>'<option value="'+esc(b.id)+'" '+(b.id===a.bedId?"selected":"")+'>'+esc(b.bedNo)+" ("+esc(b.type||"Standard")+")</option>").join("")+'</select></div><div class="field"><label>Admission Date *</label><input class="inp" type="date" id="am-date" value="'+esc(a.admitDate)+'"></div><div class="field"><label>Admission Time</label><input class="inp" type="time" id="am-time" value="'+esc(a.admitTime)+'"></div><div class="field"><label>Consultant / Doctor</label><select class="inp" id="am-doc"><option value="">Select Doctor</option>'+app.doctors.filter(d=>d.active!==false).map(d=>'<option '+(d.name===a.doctorName?"selected":"")+'>'+esc(d.name)+'</option>').join("")+'</select></div><div class="field"><label>Room Rate / Day</label><input class="inp" id="am-rate" type="number" min="0" step="0.01" value="'+Number(a.roomRate||0)+'"></div><div class="field"><label>Other Charges</label><input class="inp" id="am-other" type="number" min="0" step="0.01" value="'+Number(a.otherCharges||0)+'"></div><div class="field"><label>Discount</label><input class="inp" id="am-disc" type="number" min="0" step="0.01" value="'+Number(a.discount||0)+'"></div><div class="field" style="grid-column:span 2"><label>Diagnosis / Reason for Admission *</label><input class="inp" id="am-dx" value="'+esc(a.diagnosis||"")+'"></div><div class="field"><label>Attendant Name</label><input class="inp" id="am-att" value="'+esc(a.attendantName||"")+'"></div><div class="field"><label>Attendant Phone</label><input class="inp" id="am-phone" value="'+esc(a.attendantPhone||"")+'" inputmode="tel"></div><div class="field" style="grid-column:span 2"><label>Clinical / Admission Notes</label><textarea class="inp" id="am-notes" rows="2">'+esc(a.notes||"")+'</textarea></div></div><div class="sub">Room charge is calculated per calendar day (minimum one day). Current stay and bill are recalculated when the record is reopened.</div>','<button class="btn btn-outline" data-close>Cancel</button><button class="btn btn-primary" id="am-save" data-"+(editing?"edit":"add")+"="">SAVE ADMISSION</button>',true);ov.querySelector('[data-close]').onclick=()=>ov.remove();const $a=s=>ov.querySelector(s);const fillBeds=()=>{const wid=$a('#am-ward').value,avail=admBedOptions(wid,a.id);$a('#am-bed').innerHTML='<option value="">Select Available Bed</option>'+avail.map(b=>'<option value="'+esc(b.id)+'" '+(b.id===a.bedId?"selected":"")+'>'+esc(b.bedNo)+" ("+esc(b.type||"Standard")+")</option>").join("")};$a('#am-ward').onchange=()=>{const w=admWards().find(x=>x.id===$a('#am-ward').value);if(w)$a('#am-rate').value=w.roomRate||0;fillBeds()};$a('#am-pick').onclick=()=>patientPicker(p=>{patient=p;a.patientId=p.patientId;a.patientName=p.name;a.mobile=p.mobile||"";a.age=p.age||"";a.gender=p.gender||"";$a('#am-patient').textContent=p.name;$a('#am-mr').textContent=p.patientId||""});$a('#am-save').onclick=async()=>{const wid=$a('#am-ward').value,bid=$a('#am-bed').value,w=admWards().find(x=>x.id===wid),b=admBeds().find(x=>x.id===bid);if(!a.patientId){toast("Select an existing patient first","error");return}if(admAll().some(x=>x.id!==a.id&&x.patientId===a.patientId&&x.status==="Admitted")){toast("This patient already has an active admission","error");return}if(editing&&(wid!==a0.wardId||bid!==a0.bedId)){toast("Use the Transfer action to change an admitted patient's bed","error");return}if(!w||!b||b.wardId!==wid||b.maintenance||admBedState(b,a.id)!=="Available"&&b.id!==a.bedId){toast("Select an available bed in the selected ward","error");return}if(!$a('#am-date').value||!$a('#am-dx').value.trim()){toast("Admission date and diagnosis are required","error");return}const rate=r2(num($a('#am-rate').value)),other=r2(num($a('#am-other').value)),disc=r2(num($a('#am-disc').value));if(rate<0||other<0||disc<0){toast("Charges cannot be negative","error");return}Object.assign(a,{wardId:wid,wardName:w.name,bedId:bid,bedNo:b.bedNo,admitDate:$a('#am-date').value,admitTime:$a('#am-time').value,doctorName:$a('#am-doc').value,roomRate:rate,otherCharges:other,discount:disc,diagnosis:$a('#am-dx').value.trim(),attendantName:$a('#am-att').value.trim(),attendantPhone:$a('#am-phone').value.trim(),notes:$a('#am-notes').value.trim(),status:"Admitted",updatedAt:new Date().toISOString()});if(!a.admissionNo){const n=await nextSeq("admissionSeq",1);a.admissionNo="ADM-"+new Date(a.admitDate+"T00:00:00").getFullYear()+"-"+String(n).padStart(5,"0")}try{await saveRecord("leads",a);await audit(app.user.username,editing?"UPDATE":"CREATE","admissions",a.id,a.admissionNo+" — "+a.patientName);ov.remove();toast("Admission saved: "+a.admissionNo);done()}catch(e){toast("Admission could not be saved: "+String(e.message||e),"error")}}}
 function admView(a){if(!a)return;const tr=(a.transfers||[]).map((x,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(x.fromWard||'-')+' / '+esc(x.fromBed||'-')+'</td><td>'+esc(x.toWard||'-')+' / '+esc(x.toBed||'-')+'</td><td>'+fmtDate(x.date)+' '+fmtTime(x.time)+'</td><td>'+esc(x.reason||'')+'</td><td>'+esc(x.by||'')+'</td></tr>').join('');const ov=openModal('Admission Details — '+a.admissionNo,'<div class="grid g2"><div><b>Patient</b><p>'+esc(a.patientName)+'<br>'+esc(padMr(a.patientId||''))+' • '+esc(a.mobile||'')+'</p></div><div><b>Ward / Bed</b><p>'+esc(a.wardName||'-')+' / '+esc(a.bedNo||'-')+'<br>'+esc(a.status)+'</p></div><div><b>Admitted</b><p>'+fmtDate(a.admitDate)+' '+fmtTime(a.admitTime)+'</p></div><div><b>Discharged</b><p>'+(a.dischargeDate?fmtDate(a.dischargeDate)+' '+fmtTime(a.dischargeTime):'Currently Admitted')+'</p></div><div><b>Consultant</b><p>'+esc(a.doctorName||'-')+'</p></div><div><b>Diagnosis</b><p>'+esc(a.diagnosis||'-')+'</p></div><div><b>Attendant</b><p>'+esc(a.attendantName||'-')+' • '+esc(a.attendantPhone||'')+'</p></div><div><b>Current Bill</b><p>'+app.settings.currency+' '+fmtMoney(admCalc(a).total)+' • Due '+fmtMoney(admCalc(a).bal)+'</p></div></div><h4 style="margin:12px 0 6px">Transfer History</h4><div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>From</th><th>To</th><th>Date / Time</th><th>Reason</th><th>By</th></tr></thead><tbody>'+(tr||'<tr><td colspan="6">No transfers recorded</td></tr>')+'</tbody></table></div>'+(a.dischargeSummary?'<h4 style="margin:12px 0 6px">Discharge Summary</h4><p>'+esc(a.dischargeSummary)+'</p>':'')+(a.notes?'<h4 style="margin:12px 0 6px">Admission Notes</h4><p>'+esc(a.notes)+'</p>':''),'<button class="btn btn-neutral" data-close>Close</button><button class="btn btn-primary" id="adm-view-print">🖨 Print Bill</button>',true);ov.querySelector('[data-close]').onclick=()=>ov.remove();ov.querySelector('#adm-view-print').onclick=()=>{ov.remove();admPrintChoose(a)}}
@@ -3883,7 +3924,7 @@ if(!CLINIC||!app.user)return;
 const sig=()=>[app.patients.length,app.visits.length,(app.leads||[]).length,app.payments.length,app.expenses.length].join("-");
 const before=sig();
 try{if(OB.length)await flushOutbox();await loadData()}catch(e){if(manual)toast(e.message||"Refresh failed","error");return}
-const busy=document.querySelector(".modal-overlay")||/INPUT|SELECT|TEXTAREA/.test((document.activeElement||{}).tagName||"")||["newvisit","settings","users","backup","agent"].indexOf(app.route)>=0;
+const busy=document.querySelector(".modal-overlay")||(Date.now()-_lsLastAct<8000)||/INPUT|SELECT|TEXTAREA/.test((document.activeElement||{}).tagName||"")||["newvisit","settings","users","backup","agent"].indexOf(app.route)>=0;
 if(manual||(!busy&&sig()!==before)){const y=window.scrollY;go(app.route);window.scrollTo(0,y)}
 if(manual)toast("Data refreshed","success")}
 setInterval(()=>{if(!document.hidden&&netOK())zmRefresh(false)},25000);
@@ -3892,18 +3933,20 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&netOK())z
 let _lsSince=0,_lsSeen={},_lsBusy=false,_lsPending=false,_lsLastAct=Date.now(),_lsTimer=0,_lsFails=0;
 ["pointerdown","keydown","touchstart","scroll"].forEach(ev=>window.addEventListener(ev,()=>{_lsLastAct=Date.now()},{passive:true,capture:true}));
 function lsBusyNow(){return !!document.querySelector(".modal-overlay")||/INPUT|SELECT|TEXTAREA/.test((document.activeElement||{}).tagName||"")||["newvisit","settings","users","backup","agent"].indexOf(app.route)>=0}
+function lsQuiet(){return Date.now()-_lsLastAct>8000}
+const LS_NOISE=["audit","counters","radimgdata","login_log"];
 function lsRedraw(){const y=window.scrollY;try{go(app.route)}catch(e){}window.scrollTo(0,y)}
 async function lsTick(){
 if(_lsBusy||!CLINIC||!app.user||document.hidden||!netOK())return;
 _lsBusy=true;
 try{
-if(_lsPending&&!lsBusyNow()){_lsPending=false;lsRedraw()}
+if(_lsPending&&!lsBusyNow()&&lsQuiet()){_lsPending=false;lsRedraw()}
 const r=await api("GET","/api/sync/pulse?since="+_lsSince,undefined,{timeout:6000});
 _lsFails=0;
 if(!r||!r.now)return;
 const first=!_lsSince;_lsSince=r.now;
 if(first)return;
-const fresh=(r.changed||[]).filter(c=>{const k=c.s+"/"+c.i;if(_lsSeen[k]===c.u)return false;_lsSeen[k]=c.u;return true});
+const fresh=(r.changed||[]).filter(c=>{const k=c.s+"/"+c.i;if(_lsSeen[k]===c.u)return false;_lsSeen[k]=c.u;if(LS_NOISE.indexOf(c.s)>=0||ownIs(c.s,c.i))return false;return true});
 const ks=Object.keys(_lsSeen);if(ks.length>400)ks.slice(0,200).forEach(k=>delete _lsSeen[k]);
 if(!fresh.length)return;
 const LOCAL=["patients","visits","doctors","tests","payments","expenses","leads","appointments","staff","attendance"];
@@ -3913,7 +3956,7 @@ for(const c of fresh){
 if(LOCAL.indexOf(c.s)>=0){
 let rec=null;try{rec=await qGet(c.s,c.i)}catch(e){full=true;break}
 const arr=app[c.s]||[],old=arr.find(x=>String(recKey(x))===String(c.i));
-if(!rec){if(old){upsertLocal(c.s,{id:c.i},true);changed=true}}
+if(!rec||!brKeep(c.s,rec)){if(old){upsertLocal(c.s,{id:c.i},true);changed=true}}
 else if(!old||JSON.stringify(old)!==JSON.stringify(rec)){upsertLocal(c.s,rec);changed=true}
 }else if(c.s==="trash"||c.s==="usreports"||c.s==="labreports"||c.s==="settings"){full=true}
 else if(c.s==="nursing"){nurs=true}
@@ -3922,7 +3965,7 @@ else{changed=true}
 if(nurs&&!full){try{app.nursing=((await qGetAll("nursing"))||[]).sort((a,b)=>String(b.recordedAt||"").localeCompare(String(a.recordedAt||"")));changed=true}catch(e){full=true}}
 if(full){await loadData();changed=true}
 else if(changed){app.patients.sort((a,b)=>a.patientId<b.patientId?1:-1);app.visits.sort((a,b)=>a.createdAt<b.createdAt?1:-1);app.doctors.sort((a,b)=>a.name.localeCompare(b.name))}
-if(changed){if(lsBusyNow())_lsPending=true;else lsRedraw()}
+if(changed){if(lsBusyNow()||!lsQuiet())_lsPending=true;else lsRedraw()}
 }catch(e){_lsFails++}
 finally{_lsBusy=false}}
 function lsLoop(){clearTimeout(_lsTimer);const idle=Date.now()-_lsLastAct>90000;const d=_lsFails>2?30000:(idle?20000:5000);_lsTimer=setTimeout(async()=>{try{await lsTick()}catch(e){}lsLoop()},d)}
@@ -3947,10 +3990,11 @@ return '<tr><td style="font-weight:600"><div style="display:flex;align-items:cen
 '<td style="font-size:12px;white-space:nowrap">'+(d.commissionEnabled?'<b style="color:var(--violet)">'+s.currency+" "+fmtMoney(comm)+" ("+d.commissionPercent+'%)</b>':'<span style="color:var(--slate-400)">Disabled</span>')+"</td>"+
 '<td><span class="badge '+(d.active?"green":"slate")+'">'+(d.active?"Active":"Inactive")+"</span></td>"+
 '<td><span class="badge '+((d.leaveDates||[]).includes(today())?"red":d.active?"green":"slate")+'">'+((d.leaveDates||[]).includes(today())?"On Leave":d.active?"Active / Not on leave":"Inactive")+'</span></td>'+
-'<td><div class="flex g8"><button class="btn btn-outline sm" data-dhistory="'+d.id+'">HISTORY</button><button class="btn btn-neutral sm" data-edit="'+d.id+'">✏️</button><button class="btn '+(d.active?"btn-warn":"btn-success")+' sm" data-tog="'+d.id+'">'+(d.active?"OFF":"ON")+"</button>"+
+'<td><div class="flex g8"><button class="btn btn-outline sm" data-dhistory="'+d.id+'">HISTORY</button><button class="btn btn-neutral sm" data-edit="'+d.id+'">✏️</button><button class="btn btn-outline sm" title="ID card" data-idc="'+d.id+'">🪪</button><button class="btn '+(d.active?"btn-warn":"btn-success")+' sm" data-tog="'+d.id+'">'+(d.active?"OFF":"ON")+"</button>"+
 (can("delete")?'<button class="btn btn-danger sm" data-del="'+d.id+'">🗑</button>':"")+"</div></td></tr>"}).join("");
 $("#doc-rows").innerHTML=rows||'<tr class="empty-row"><td colspan="11">No doctors</td></tr>';
 $$("[data-edit]").forEach(b=>b.onclick=()=>doctorModal(app.doctors.find(x=>x.id===b.dataset.edit)));
+$$("[data-idc]").forEach(b=>b.onclick=()=>{const d=app.doctors.find(x=>x.id===b.dataset.idc);if(d)idCardModal([zmPersonCard("doctor",d)])});
 $$("[data-dhistory]").forEach(b=>b.onclick=()=>doctorHistoryModal(app.doctors.find(x=>x.id===b.dataset.dhistory)));
 $$("[data-fup]").forEach(b=>b.onclick=()=>{const v=app.visits.find(x=>x.id===b.dataset.fup);if(v){const p=app.patients.find(x=>x.patientId===v.patientId);go("emr");pageEMR(v.patientId)}});
 $$("[data-tog]").forEach(b=>b.onclick=async()=>{const d=app.doctors.find(x=>x.id===b.dataset.tog);
@@ -7865,7 +7909,7 @@ const wrap='width:85.6mm;height:54mm;border-radius:3mm;overflow:hidden;position:
 const card=st=>{
 const ph=st.photo?'<img src="'+st.photo+'" style="width:21mm;height:26mm;object-fit:cover;border-radius:2mm;border:.6mm solid #1e3a8a">':'<div style="width:21mm;height:26mm;border-radius:2mm;border:.6mm solid #1e3a8a;background:#e2e8f0;display:flex;align-items:center;justify-content:center;font-size:9mm;color:#64748b">'+E((st.name||"?").trim().charAt(0).toUpperCase())+'</div>';
 const front='<div style="'+wrap+';border:.3mm solid #1e3a8a;background:#fff">'+
-'<div style="background:linear-gradient(90deg,#1e3a8a,#0891b2);color:#fff;height:12mm;display:flex;align-items:center;gap:2mm;padding:0 3mm">'+logo+'<div style="min-width:0"><div style="font-size:3.6mm;font-weight:800;line-height:1.1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:62mm">'+E(s.clinicName||"")+'</div><div style="font-size:2.2mm;opacity:.9">STAFF IDENTITY CARD</div></div></div>'+
+'<div style="background:linear-gradient(90deg,#1e3a8a,#0891b2);color:#fff;height:12mm;display:flex;align-items:center;gap:2mm;padding:0 3mm">'+logo+'<div style="min-width:0"><div style="font-size:3.6mm;font-weight:800;line-height:1.1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:62mm">'+E(s.clinicName||"")+'</div><div style="font-size:2.2mm;opacity:.9">'+E(st.cardTitle||"STAFF IDENTITY CARD")+'</div></div></div>'+
 '<div style="display:flex;gap:3mm;padding:3mm"><div>'+ph+'</div><div style="font-size:2.9mm;line-height:1.55;min-width:0;color:#0f172a">'+
 '<div style="font-size:4mm;font-weight:800;color:#1e3a8a;line-height:1.15">'+E(st.name)+'</div>'+
 '<div style="font-weight:700;color:#0e7490">'+E(st.designation||"")+'</div>'+
@@ -7886,7 +7930,7 @@ const photo=st.photo?'<img src="'+st.photo+'" style="width:'+pw+'mm;height:'+ph+
 const line=(l,v)=>v?'<div style="margin:.4mm 0"><b>'+l+':</b> '+E(v)+'</div>':"";
 return '<div style="width:'+w+'mm;box-sizing:border-box;border:.4mm dashed #000;padding:2.2mm;margin:0 0 6mm;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:'+fs+'mm;line-height:1.3;font-weight:700;color:#000;page-break-inside:avoid">'+
 (s.logoDataUrl?'<img src="'+s.logoDataUrl+'" style="height:9mm;width:auto;max-width:100%;object-fit:contain;filter:grayscale(1) contrast(1.4)"><br>':"")+
-'<div style="font-size:'+(fs+.7)+'mm;font-weight:900">'+E(s.clinicName||"")+'</div><div style="font-size:'+(fs-.6)+'mm;letter-spacing:.3mm">STAFF IDENTITY CARD</div>'+
+'<div style="font-size:'+(fs+.7)+'mm;font-weight:900">'+E(s.clinicName||"")+'</div><div style="font-size:'+(fs-.6)+'mm;letter-spacing:.3mm">'+E(st.cardTitle||"STAFF IDENTITY CARD")+'</div>'+
 '<div style="border-top:.3mm dashed #000;margin:1.6mm 0"></div>'+photo+
 '<div style="font-size:'+(fs+1)+'mm;font-weight:900;margin-top:1.5mm;line-height:1.15">'+E(st.name)+'</div>'+
 '<div style="font-size:'+(fs+.2)+'mm">'+E(st.designation||"")+'</div>'+
@@ -7894,10 +7938,15 @@ return '<div style="width:'+w+'mm;box-sizing:border-box;border:.4mm dashed #000;
 '<div style="margin-top:1.5mm">'+zmQRsvg(zmCardCode(st),"width:"+qr+"mm;height:"+qr+"mm")+'</div>'+
 '<div style="font-size:'+(fs-.7)+'mm">Scan to verify</div>'+
 '<div style="border-top:.3mm dashed #000;margin:1.6mm 0"></div><div style="font-size:'+(fs-.7)+'mm">'+E(s.phone||"")+'</div></div>'}
+function zmPersonCard(kind,o){
+const roleLbl={admin:"Administrator",reception:"Reception",doctor:"Doctor",nurse:"Nurse",lab:"Lab",medicalstore:"Medical Store",distributor:"Distributor",cashier:"Cashier",radiologist:"Radiologist",pharmacist:"Pharmacist",accountant:"Accountant",hr:"HR",storemanager:"Store Manager",labsupervisor:"Lab Supervisor",wardmanager:"Ward Manager",auditor:"Auditor"};
+if(kind==="doctor")return{name:"Dr. "+String(o.name||"").replace(/^dr\.?\s*/i,""),designation:o.specialization||"Doctor",staffId:"DR-"+String(o.id||"").slice(-5).toUpperCase(),phone:o.mobile||"",photo:o.photo||"",joiningDate:String(o.createdAt||"").slice(0,10),cardTitle:"DOCTOR IDENTITY CARD"};
+const rl=roleLbl[o.role]||String(o.role||"User");
+return{name:o.fullName||o.username,designation:rl+(o.branch&&(app.branchMax||1)>1?" • "+o.branch:""),staffId:"USR-"+String(o.username||"").toUpperCase(),phone:"",photo:"",joiningDate:String(o.createdAt||"").slice(0,10),cardTitle:"STAFF / USER IDENTITY CARD"}}
 function idCardModal(list){
 if(!list||!list.length)return;
 let size="A4";
-const ov=openModal("🪪 ID Card — "+(list.length===1?list[0].name:list.length+" staff"),
+const ov=openModal("🪪 ID Card — "+(list.length===1?list[0].name:list.length+" cards"),
 '<div class="flex g8 fw mb" id="ic-sizes"></div><div id="ic-prev" style="background:#fff;border:1px solid var(--slate-300);border-radius:8px;padding:12px;overflow:auto;max-height:58vh"></div>'+
 '<p class="hint">The back of the card has a QR code — scan it with "📷 SCAN ID" on the Staff page to mark attendance. Choose 58 or 80 mm for a thermal printer.</p>',
 '<button class="btn btn-neutral" data-close>Close</button><button class="btn btn-dark" id="ic-print">🖨 PRINT</button>',true);
@@ -8115,13 +8164,14 @@ $("#us-rows").innerHTML=app.users.map(u=>
 '<td><span class="badge '+(u.role==="admin"?"violet":u.role==="doctor"?"blue":"slate")+'">'+u.role.toUpperCase()+"</span></td>"+
 '<td style="font-size:11px;color:var(--slate-600)">'+(u.role==="admin"&&!u.custom?"Full access to all modules":u.permissions.map(p=>PERM_LABELS[p]||p).join(", "))+"</td>"+
 '<td><span class="badge '+(u.active?"green":"red")+'">'+(u.active?"Active":"Disabled")+"</span></td>"+
-"<td>"+(u.id===ADMIN_ID?'<div class="flex g8 fw"><button class="btn btn-neutral sm" data-edit="'+u.id+'">✏️</button>'+(isOwner()?'<button class="btn btn-outline sm" title="Force logout (all devices)" data-fo="'+u.id+'">⏏</button><button class="btn btn-outline sm" title="Login & permission history" data-hist="'+u.id+'">📜</button>':"")+'</div>':
-'<div class="flex g8 fw"><button class="btn btn-neutral sm" data-edit="'+u.id+'">✏️</button><button class="btn '+(u.active?"btn-warn":"btn-success")+' sm" data-tog="'+u.id+'">'+(u.active?"OFF":"ON")+'</button>'+(isOwner()?'<button class="btn btn-outline sm" title="Force logout (all devices)" data-fo="'+u.id+'">⏏</button><button class="btn btn-outline sm" title="Login & permission history" data-hist="'+u.id+'">📜</button>':"")+'<button class="btn btn-danger sm" data-del="'+u.id+'">🗑</button></div>')+"</td></tr>").join("");
+"<td>"+(u.id===ADMIN_ID?'<div class="flex g8 fw"><button class="btn btn-neutral sm" data-edit="'+u.id+'">✏️</button><button class="btn btn-outline sm" title="ID card" data-idc="'+u.id+'">🪪</button>'+(isOwner()?'<button class="btn btn-outline sm" title="Force logout (all devices)" data-fo="'+u.id+'">⏏</button><button class="btn btn-outline sm" title="Login & permission history" data-hist="'+u.id+'">📜</button>':"")+'</div>':
+'<div class="flex g8 fw"><button class="btn btn-neutral sm" data-edit="'+u.id+'">✏️</button><button class="btn btn-outline sm" title="ID card" data-idc="'+u.id+'">🪪</button><button class="btn '+(u.active?"btn-warn":"btn-success")+' sm" data-tog="'+u.id+'">'+(u.active?"OFF":"ON")+'</button>'+(isOwner()?'<button class="btn btn-outline sm" title="Force logout (all devices)" data-fo="'+u.id+'">⏏</button><button class="btn btn-outline sm" title="Login & permission history" data-hist="'+u.id+'">📜</button>':"")+'<button class="btn btn-danger sm" data-del="'+u.id+'">🗑</button></div>')+"</td></tr>").join("");
 $$("[data-fo]").forEach(b=>b.onclick=async()=>{const u=app.users.find(x=>x.id===b.dataset.fo);if(!await confirmBox({title:"Force logout",message:u.username+" will be signed out on every device immediately.",confirmText:"FORCE LOGOUT"}))return;try{await api("POST","/api/users/"+encodeURIComponent(u.id)+"/revoke-sessions",{});toast("All sessions of "+u.username+" revoked")}catch(e){toast("Not done: "+(e.message||e),"error")}});
 $$("[data-hist]").forEach(b=>b.onclick=async()=>{const u=app.users.find(x=>x.id===b.dataset.hist);let lg=[];try{lg=await api("GET","/api/users/"+encodeURIComponent(u.id)+"/logins")}catch(e){toast("Could not load logins: "+(e.message||e),"error");return}
 let aud=[];try{aud=((await qGetAll("audit"))||[]).filter(a=>a.entity==="users"&&String(a.entityId)===String(u.id)).sort((x,y)=>String(y.ts).localeCompare(String(x.ts))).slice(0,40)}catch(e){}
 const ov=openModal("History — "+u.username,'<h3 class="mb">Permission & account changes</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>When</th><th>By</th><th>Action</th><th>Details</th></tr></thead><tbody>'+(aud.length?aud.map(a=>'<tr><td style="font-size:12px;white-space:nowrap">'+esc(String(a.ts).slice(0,16).replace("T"," "))+'</td><td>'+esc(a.user)+'</td><td>'+esc(a.action)+'</td><td style="font-size:12px">'+esc(a.details||"")+'</td></tr>').join(""):'<tr class="empty-row"><td colspan="4">No changes recorded yet</td></tr>')+'</tbody></table></div><h3 class="mt mb">Recent logins</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>When</th><th>Result</th><th>IP</th><th>Device</th></tr></thead><tbody>'+(lg.length?lg.map(l=>'<tr><td style="font-size:12px;white-space:nowrap">'+esc(l.ts)+'</td><td>'+(l.ok?'<span class="badge green">'+esc(l.reason||"ok")+'</span>':'<span class="badge red">'+esc(l.reason||"failed")+'</span>')+'</td><td>'+esc(l.ip)+'</td><td style="font-size:11px">'+esc(String(l.ua||"").slice(0,60))+'</td></tr>').join(""):'<tr class="empty-row"><td colspan="4">No logins</td></tr>')+'</tbody></table></div>','<button class="btn btn-neutral" data-close>Close</button>',true);ov.querySelector("[data-close]").onclick=()=>ov.remove()});
 $$("[data-edit]").forEach(b=>b.onclick=()=>userModal(app.users.find(x=>x.id===b.dataset.edit)));
+$$("[data-idc]").forEach(b=>b.onclick=()=>{const u=app.users.find(x=>x.id===b.dataset.idc);if(u)idCardModal([zmPersonCard("user",u)])});
 $$("[data-tog]").forEach(b=>b.onclick=async()=>{const u=app.users.find(x=>x.id===b.dataset.tog);await qPut("users",Object.assign({},u,{active:!u.active}));await loadData();pageUsers()});
 $$("[data-del]").forEach(b=>b.onclick=async()=>{const u=app.users.find(x=>x.id===b.dataset.del);
 if(u.id===app.user.id){toast("You cannot delete the account you are logged in with","error");return}
@@ -8210,11 +8260,11 @@ const drawScope=()=>{const ws=(app.leads||[]).filter(x=>x&&x._admWard===1&&x.act
 const vis=ws.filter(w=>!sc.branch||String(w.branch||"").toLowerCase()===sc.branch.toLowerCase());
 const preset=SHIFT_PRESETS.find(p=>p[1]===sc.shiftStart&&p[2]===sc.shiftEnd);
 $("#um-scope",ov).innerHTML='<div style="margin-top:12px;border:2px solid #0d9488;border-radius:10px;padding:10px"><b>🏥 Branch / Ward / Shift access</b><div style="font-size:12px;margin:4px 0 8px">Leave empty = no limit. The server hides other branches / wards from this user and blocks clinical entries outside the shift (30 min handover grace).</div>'+
-'<div class="grid g2"><div class="field"><label>Branch</label><input class="inp" id="um-br" list="um-brl" value="'+esc(sc.branch)+'" placeholder="All branches"><datalist id="um-brl">'+brList().map(b=>'<option value="'+esc(b)+'">').join("")+'</datalist></div>'+
+'<div class="grid g2">'+((app.branchMax||1)>1?'<div class="field"><label>Branch</label><input class="inp" id="um-br" list="um-brl" value="'+esc(sc.branch)+'" placeholder="All branches"><datalist id="um-brl">'+brList().map(b=>'<option value="'+esc(b)+'">').join("")+'</datalist></div>':"")+
 '<div class="field"><label>Shift</label><select class="inp" id="um-sh"><option value="">Any time</option>'+SHIFT_PRESETS.map(p=>'<option value="'+p[0]+'" '+(preset&&preset[0]===sc.shiftName?"selected":"")+'>'+p[0]+' ('+p[1]+'–'+p[2]+')</option>').join("")+'<option value="custom" '+(sc.shiftStart&&!preset?"selected":"")+'>Custom…</option></select></div></div>'+
 (sc.shiftStart&&!preset?'<div class="grid g2"><div class="field"><label>From</label><input class="inp" id="um-s1" type="time" value="'+esc(sc.shiftStart)+'"></div><div class="field"><label>To</label><input class="inp" id="um-s2" type="time" value="'+esc(sc.shiftEnd)+'"></div></div>':"")+
 '<div class="field"><label>Wards (tick = only these)</label>'+(vis.length?'<div style="display:flex;flex-wrap:wrap;gap:6px">'+vis.map(w=>'<label style="display:flex;gap:6px;align-items:center;border:1px solid var(--slate-200);border-radius:8px;padding:6px 10px;font-size:13px;cursor:pointer"><input type="checkbox" data-sw="'+esc(w.id)+'" '+(sc.wards.indexOf(w.id)>=0?"checked":"")+'> '+esc(w.name)+(w.branch?' <span style="font-size:11px">('+esc(w.branch)+')</span>':"")+'</label>').join("")+'</div>':'<span style="font-size:12px">No wards for this branch yet (add wards in Admission → Wards, with a branch name).</span>')+'</div></div>';
-$("#um-br",ov).onchange=e=>{sc.branch=e.target.value.trim();sc.wards=sc.wards.filter(id=>{const w=ws.find(x=>x.id===id);return w&&(!sc.branch||String(w.branch||"").toLowerCase()===sc.branch.toLowerCase())});drawScope()};
+if($("#um-br",ov))$("#um-br",ov).onchange=e=>{sc.branch=e.target.value.trim();sc.wards=sc.wards.filter(id=>{const w=ws.find(x=>x.id===id);return w&&(!sc.branch||String(w.branch||"").toLowerCase()===sc.branch.toLowerCase())});drawScope()};
 $("#um-sh",ov).onchange=e=>{const v=e.target.value,p=SHIFT_PRESETS.find(x=>x[0]===v);if(p){sc.shiftName=p[0];sc.shiftStart=p[1];sc.shiftEnd=p[2]}else if(v==="custom"){const cur=SHIFT_PRESETS.find(x=>x[1]===sc.shiftStart&&x[2]===sc.shiftEnd);sc.shiftName="Custom";if(cur||!sc.shiftStart){sc.shiftStart="08:00";sc.shiftEnd="16:00"}}else{sc.shiftName="";sc.shiftStart="";sc.shiftEnd=""}drawScope()};
 if($("#um-s1",ov)){$("#um-s1",ov).onchange=e=>{sc.shiftStart=e.target.value};$("#um-s2",ov).onchange=e=>{sc.shiftEnd=e.target.value}}
 $$("[data-sw]",ov).forEach(cb=>cb.onchange=()=>{sc.wards=sc.wards.filter(x=>x!==cb.dataset.sw);if(cb.checked)sc.wards.push(cb.dataset.sw)})};
@@ -8761,7 +8811,7 @@ if(parts[0]==="emr"&&parts[1]){go("emr");pageEMR(parts[1])}
 else if(NAV.some(n=>n.key===parts[0])||parts[0]==="medicalstore")go(parts[0]);
 };
 window.addEventListener("hashchange",()=>{if(app.user)applyHash()});
-if(app.user){go(zmLanding());applyHash()}
+if(app.user){let r0=zmLanding();try{const sv=sessionStorage.getItem("zm_route_"+(CLINIC||""));if(sv&&!location.hash&&NAV.some(n=>n.key===sv)&&sv!=="__maint")r0=sv}catch(e){}go(r0);applyHash()}
 else renderLogin();
 }catch(err){console.error(err);
 if(err&&err.auth){setToken("");renderLogin("Session expired. Please log in again.");return}

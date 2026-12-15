@@ -2,7 +2,7 @@
 
 Date: 2026-12-14. Environment: sandbox (Node only). No real MySQL/TiDB, no browser, no live Vercel.
 
-## PASSED (automated, `npm test` = 73 tests, 0 failed)
+## PASSED (automated, `npm test` = 76 tests, 0 failed)
 - Security: permissions (canUser/STORE_WRITE/STORE_READ), HMAC tokens, scrypt passwords, role checks
 - Plans/subscription logic
 - Ops: rate limiter, session revoke, password policy, encrypted backup (AES-256-GCM) round trip, per-clinic restore incl. webhooks table
@@ -21,6 +21,7 @@ Date: 2026-12-14. Environment: sandbox (Node only). No real MySQL/TiDB, no brows
 - Radiology study images (JPG/PNG/PDF): store permissions + upload payload rules
 - Branch / Ward / Shift scope: ward+branch resolution, overnight shifts, 30-min grace, row filtering, server write guards, history logging (logic + fake-DB tests); user-modal scope UI exercised in headless Chromium (branch→ward filtering, presets, custom shift)
 - Bootstrap endpoint /api/stores now respects store permissions (it previously returned every store to any logged-in user)
+- Multi-branch: per-clinic branch limit (Owner panel), branches API (limit, duplicates, no rename, permissions), branch stamping on new OPD/transaction records, branch-restricted users see/change only their branch, single-branch clinics untouched (server logic + fake-DB tests); client branch view filter logic tested
 - New roles: Auditor cannot write clinical/financial data; Lab Supervisor limited to lab
 - Syntax check: server.js and all 5 inline scripts of index.html compile; FEFO stock logic, vital flags, allergy warning, new reports and Excel export checked
 
@@ -53,5 +54,22 @@ Login → new visit → admission → vitals → MAR dose → radiology verify �
 - Server hides other wards'/branches' admissions, beds, nursing charts and hospital records from that user, and refuses writes for them (403).
 - Shift: clinical entries (nursing, MAR, I/O, care plan, notes) are refused outside the shift (+30 min handover). Reading is still allowed.
 - Time zone: default Pakistan (UTC+5). Other zones: set Vercel env `CLINIC_TZ_OFFSET_MIN` (e.g. 240 for UTC+4).
-- NOT covered yet: OPD data (patients list, visits, payments, lab) is clinic-wide, not split by branch. Only IPD/nursing data is scoped. Patients list stays visible to users who have the Patients permission.
+- Branch-wise now: visits, payments, appointments, lab reports, radiology (ultrasound) reports, expenses, and hospital records that are not tied to a ward (radiology, departments, pharmacy returns). IPD is split by ward → branch.
+- Shared by all branches (not split): patients list (one MR number), doctors, tests, staff, **pharmacy stock/sales (inventory)**.
 - Pending (needs live test): real MySQL query behaviour of the filtered endpoints; all screens in a real browser.
+
+## Multi-branch — how the Owner uses it
+1. Owner panel → clinic → Edit → **Branches allowed** (1 = single branch, nothing changes for that clinic). Save.
+2. In that clinic: sidebar **Branches** → Add branch (up to the limit). Names cannot be renamed; switch off instead.
+3. Admission → Wards: give each ward its Branch.
+4. Users → pick the user's Branch (and wards/shift). That user then sees only that branch; every record they create is stamped with it automatically.
+5. Owner/Admin: choose a branch in the top bar to work in it (new records get that branch). "All branches" = view everything; new records stay unassigned.
+6. Old records (made before branches): Branches page → "Assign old records" (Owner only). **Take a backup first.**
+- Database change: migration 7 adds `clinics.max_branches` (default 1). A backup is taken automatically before migrations (needs the backups table, which exists since Phase 1).
+- Pending live test: JSON_SET bulk update on real MySQL/TiDB; all screens in a real browser.
+
+## Fix: baar baar refresh / ID cards (v82)
+- Passed: apni likhi cheezein, audit noise aur 8 second ke andar touch par pulse page redraw nahi karta (ls_test.js)
+- Passed: current page refresh ke baad yaad rehta hai (sessionStorage)
+- Passed: Doctor / User ID card (A4, 58mm, 80mm) HTML check
+- Pending: asli iPhone par click-through
