@@ -2042,6 +2042,31 @@ app.post("/api/branches/assign-untagged", async (req, res) => {
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 
+/* Bill / visit ko doosri branch mein bhejna (transfer). Visit + uski payments ki branch badalti hai, history visit par likhi jati hai. */
+app.post("/api/visits/:id/transfer-branch", async (req, res) => {
+  try {
+    if (!req.owner && !SEC.canUser(req.user, "billing", req.clinicType)) return res.status(403).json({ error: "Billing permission is required." });
+    if ((req.maxBranches || 1) <= 1) return res.status(400).json({ error: "This clinic has a single branch." });
+    const name = String((req.body && req.body.branch) || "").trim(), note = String((req.body && req.body.note) || "").slice(0, 300);
+    const list = await loadBranches(req.clinic), br = list.find(b => b.active && SCOPE.sameBranch(b.name, name));
+    if (!br) return res.status(400).json({ error: "Choose an active branch." });
+    const id = String(req.params.id);
+    const [rows] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='visits' AND id=?", [req.clinic, id]);
+    if (!rows.length) return res.status(404).json({ error: "Visit not found." });
+    let rec; try { rec = JSON.parse(rows[0].data); } catch (_) { return res.status(500).json({ error: "Visit record is damaged." }); }
+    if (!req.owner && !SCOPE.branchAllowed(req.user, rec)) return res.status(403).json({ error: "This visit belongs to another branch." });
+    if (SCOPE.sameBranch(rec.branch, br.name)) return res.status(400).json({ error: "The visit is already in this branch." });
+    const who = req.owner ? "owner" : req.user.username, from = String(rec.branch || "");
+    rec.transfers = (Array.isArray(rec.transfers) ? rec.transfers : []).concat([{ at: new Date().toISOString(), by: who, type: "Branch", from: from, to: br.name, note: note }]);
+    rec.branch = br.name; rec.updatedAt = new Date().toISOString();
+    await pool.query("UPDATE records SET data=? WHERE clinic=? AND store='visits' AND id=?", [JSON.stringify(rec), req.clinic, id]);
+    const [m] = await pool.query("UPDATE records SET data=JSON_SET(data,'$.branch',?) WHERE clinic=? AND store='payments' AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.visitId'))=?", [br.name, req.clinic, id]);
+    const aid = "aud_tr_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    await pool.query("INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?)", [req.clinic, "audit", aid, JSON.stringify({ id: aid, ts: new Date().toISOString(), user: who, action: "TRANSFER", entity: "visits", entityId: id, details: "Visit moved from " + (from || "-") + " to " + br.name + " (" + (m.affectedRows || 0) + " payment records)" })]);
+    res.json({ ok: true, visit: rec, payments: m.affectedRows || 0 });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+
 /* Apna account: recent logins (device/IP) — har user sirf apni history dekh sakta hai. */
 app.get("/api/me/logins", async (req, res) => {
   if (req.owner || !req.user || !req.user.username) return res.json({ rows: [], note: "owner" });

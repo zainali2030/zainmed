@@ -73,3 +73,10 @@ Login → new visit → admission → vitals → MAR dose → radiology verify �
 - Passed: current page refresh ke baad yaad rehta hai (sessionStorage)
 - Passed: Doctor / User ID card (A4, 58mm, 80mm) HTML check
 - Pending: asli iPhone par click-through
+
+## Package total, Transfer, ID cards (v84)
+- Passed: Package / Fixed total (bill = likha hua amount; discount ya adjustment khud; clear karne par purana hisab) — ui_cards.js
+- Passed: Billing se Transfer: doctor / department (visit history), branch (server route, visit + payments, permissions, audit) — transfer.test.js
+- Passed: Ward transfer admission form ko patient bhar kar kholta hai (code check; asli click-through pending)
+- Passed: Role ke hisab se 6 card designs (doctor, nurse, lab, pharmacy, accounts, patient, baqi staff) — A4 portrait front/back + 58/80mm
+- Pending: asli iPhone/MySQL par click-through, photo upload, print
