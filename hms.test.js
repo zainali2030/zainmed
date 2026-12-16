@@ -251,7 +251,7 @@ test("My Account: device label parsing + self login history route sirf apni hist
  assert.equal(ctx.f("Mozilla/5.0 (Windows NT 10.0) Chrome/120 Safari/537"),"Windows • Chrome");
  assert.equal(ctx.f(""),"Unknown device • Browser");
  const s=fs.readFileSync(__dirname+"/server.js","utf8");
- const r=s.slice(s.indexOf('app.get("/api/me/logins"'),s.indexOf("/* Owner security summary"));
+ const r=s.slice(s.indexOf('app.get("/api/me/logins"'),Math.min(s.indexOf("/* Owner security summary"),s.indexOf("/* ---- MFA (apna)")));
  assert.match(r,/WHERE clinic=\? AND username=\?/);assert.match(r,/req\.user\.username/);assert.doesNotMatch(r,/req\.query|req\.params/);
 });
 

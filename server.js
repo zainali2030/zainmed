@@ -16,6 +16,7 @@ const zlib = require("zlib");
 const crypto = require("crypto");
 const SEC = require("./security");
 const OPS = require("./ops");
+const MFA = require("./mfa");
 const WH = require("./webhooks");
 const DEPT = require("./departments");
 const SCOPE = require("./scope");
@@ -1436,10 +1437,55 @@ app.post("/api/login", async (req, res) => {
       await pool.query("UPDATE records SET data=? WHERE clinic=? AND store='users' AND id=?", [JSON.stringify(u), code, String(u.id)]);
       dropUserCache(code);
     }
-    const token = SEC.signToken({ c: code, u: String(u.id), v: Number(u.tokenVersion) || 0, j: OPS.newTokenId() }, SESSION_SECRET, TOKEN_TTL_SEC);
+    if (mfaOn(u)) {                                  /* MFA wala user: password theek hai, ab authenticator ka code chahiye */
+      return res.json({ mfaRequired: true, mfaToken: SEC.signToken({ c: code, u: String(u.id), m: 1 }, SESSION_SECRET, 300) });
+    }
     await logLogin(req, code, un, true, "ok");
-    res.json({ token, expiresIn: TOKEN_TTL_SEC, user: SEC.publicUser(u),
-               clinic: { code: c.code, name: c.name, address: c.address, phone: c.phone, expiry: c.expiry, type: c.clinic_type || "clinic" } });
+    res.json(loginReply(c, u));
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+const mfaOn = u => !!(u && u.mfa && u.mfa.enabled && u.mfa.secret);
+function loginReply(c, u) {
+  const token = SEC.signToken({ c: c.code, u: String(u.id), v: Number(u.tokenVersion) || 0, j: OPS.newTokenId() }, SESSION_SECRET, TOKEN_TTL_SEC);
+  return { token, expiresIn: TOKEN_TTL_SEC, user: SEC.publicUser(u),
+           clinic: { code: c.code, name: c.name, address: c.address, phone: c.phone, expiry: c.expiry, type: c.clinic_type || "clinic" } };
+}
+async function freshUser(code, id) {
+  const [r] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='users' AND id=?", [code, String(id)]);
+  return r.length ? JSON.parse(r[0].data) : null;
+}
+async function saveUserRec(code, u) {
+  await pool.query("UPDATE records SET data=? WHERE clinic=? AND store='users' AND id=?", [JSON.stringify(u), code, String(u.id)]);
+  dropUserCache(code);
+}
+async function auditSrv(code, who, action, entityId, details) {
+  const aid = "aud_" + action.toLowerCase().slice(0, 4) + "_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  await pool.query("INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?)", [code, "audit", aid, JSON.stringify({ id: aid, ts: new Date().toISOString(), user: who, action, entity: "users", entityId: String(entityId), details })]);
+}
+/* Login ka doosra marhala: authenticator code (ya recovery code) */
+app.post("/api/login/mfa", async (req, res) => {
+  try {
+    if (!SECRET_OK) return res.status(503).json({ error: "Server security setup is incomplete." });
+    const b = req.body || {}, t = SEC.verifyToken(String(b.mfaToken || ""), SESSION_SECRET);
+    if (!t || !t.m || !t.c || !t.u) return res.status(401).json({ error: "Verification expired. Please log in again.", code: "MFA_EXPIRED" });
+    const code = t.c, c = await getClinic(code), prob = clinicProblem(c);
+    if (prob) return res.status(prob.status).json({ error: prob.msg });
+    const ak = "m|" + code + "|" + t.u, ik = "i|" + clientIp(req);
+    const wait = Math.max(await loginLimiter.blocked(ak), await ipLimiter.blocked(ik));
+    if (wait) return res.status(429).json({ error: "Too many wrong codes. Try again after " + Math.max(1, Math.ceil(wait / 60000)) + " minute(s)." });
+    const u = await freshUser(code, t.u);
+    if (!u || u.active === false || u.status === "Suspended" || u.status === "Archived") return res.status(403).json({ error: "This account is not active." });
+    if (!mfaOn(u)) return res.status(400).json({ error: "MFA is not enabled for this account." });
+    const secret = MFA.openSecret(u.mfa.secret, SESSION_SECRET), entered = String(b.code || "").trim();
+    let ok = false, viaRecovery = false;
+    const st = MFA.verifyTotp(secret, entered, Date.now(), u.mfa.lastStep);
+    if (st > 0) { u.mfa.lastStep = st; ok = true; }
+    else { const left = MFA.useRecovery(u.mfa.recovery, entered, SESSION_SECRET); if (left) { u.mfa.recovery = left; ok = true; viaRecovery = true; } }
+    if (!ok) { await loginLimiter.fail(ak); await ipLimiter.fail(ik); await logLogin(req, code, u.username, false, "mfa-bad"); return res.status(401).json({ error: "Wrong verification code." }); }
+    await loginLimiter.ok(ak);
+    await saveUserRec(code, u);
+    await logLogin(req, code, u.username, true, viaRecovery ? "ok-recovery" : "ok");
+    res.json(Object.assign(loginReply(c, u), viaRecovery ? { recoveryLeft: u.mfa.recovery.length } : {}));
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 
@@ -1467,12 +1513,14 @@ app.use("/api", async (req, res, next) => {
       if (!SECRET_OK) return res.status(503).json({ error: "Server security setup is incomplete (sessionSecret / masterKey)." });
       const m = /^Bearer\s+(.+)$/i.exec(String(req.get("authorization") || ""));
       const t = m ? SEC.verifyToken(m[1].trim(), SESSION_SECRET) : null;
-      if (!t || t.c !== code) return res.status(401).json({ error: "Login required. Please log in again.", code: "AUTH" });
+      if (!t || t.c !== code || t.m) return res.status(401).json({ error: "Login required. Please log in again.", code: "AUTH" });
       const u = await getUserCached(code, t.u);
       if (!u || u.active === false) return res.status(401).json({ error: "Account is deactivated or does not exist. Please log in again.", code: "AUTH" });
       if (OPS.sessionRevoked(u, t)) return res.status(401).json({ error: "Session ended. Please log in again.", code: "AUTH" });
       req.user = (req.maxBranches > 1 || !u.branch) ? u : Object.assign({}, u, { branch: "" });   /* ek branch wali clinic mein branch ki pabandi nahi */
       req.tokenPayload = t;
+      /* Owner ne MFA zaroori kiya hai magar abhi set nahi: pehle MFA set karwayen */
+      if (u.mfaRequired === true && !mfaOn(u) && !/^\/(me\/(password|mfa\/[a-z]+)|logout)$/.test(req.path)) return res.status(403).json({ error: "Your administrator requires two-step verification (MFA). Set it up first.", code: "MFASETUP" });
       /* Temporary password: pehle apna password badlein, uske baghair koi aur API nahi chalti */
       if (u.mustChange === true && !/^\/(me\/password|logout)$/.test(req.path)) return res.status(403).json({ error: "You must change your temporary password first.", code: "MUSTCHANGE" });
     }
@@ -1880,12 +1928,14 @@ async function prepUser(code, u) {
     u.tokenVersion = old ? Number(old.tokenVersion) || 0 : 0;           /* browser yeh fields khud nahi badal sakta */
     u.rev = old && Array.isArray(old.rev) ? old.rev : [];
   }
+  if (old && old.mfa) u.mfa = old.mfa; else delete u.mfa;   /* MFA secret browser se nahi badalta; reset sirf Owner ke route se */
+  delete u.mfaEnabled;
   Object.assign(u, SCOPE.cleanScope(u));   /* branch / wards / shift saaf */
   Object.defineProperty(u, "__old", { value: old, enumerable: false });   /* sirf permission-change history ke liye; save nahi hota */
   return u;
 }
 /* Permission / role / account-status tabdeeli ka server-side record (kisne, kab, kya badla). audit store append-only hai. */
-const PERM_FIELDS = ["role", "permissions", "denied", "subAllow", "setAllow", "active", "custom", "branch", "wards", "shiftName", "shiftStart", "shiftEnd"];
+const PERM_FIELDS = ["role", "permissions", "denied", "subAllow", "setAllow", "active", "custom", "branch", "wards", "shiftName", "shiftStart", "shiftEnd", "mfaRequired"];
 function permDiff(old, nu) {
   const out = [];
   PERM_FIELDS.forEach(f => {
@@ -2104,6 +2154,94 @@ app.post("/api/me/password", async (req, res) => {
     await pool.query("INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?)", [req.clinic, "audit", aid, JSON.stringify({ id: aid, ts: new Date().toISOString(), user: u.username, action: "PASSWORD_CHANGE", entity: "users", entityId: String(u.id), details: "Password changed by the user" })]);
     const token = SEC.signToken({ c: req.clinic, u: String(u.id), v: Number(u.tokenVersion) || 0, j: OPS.newTokenId() }, SESSION_SECRET, TOKEN_TTL_SEC);
     res.json({ ok: true, token, expiresIn: TOKEN_TTL_SEC, user: SEC.publicUser(u) });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+/* ---- MFA (apna) : setup -> enable -> disable ---- */
+async function mfaSelf(req, res) {
+  if (req.owner || !req.user || !req.user.id) { res.status(403).json({ error: "MFA is set up by each clinic user from My Account." }); return null; }
+  const u = await freshUser(req.clinic, req.user.id);
+  if (!u) { res.status(404).json({ error: "Account not found." }); return null; }
+  return u;
+}
+async function mfaCheckPassword(req, res, u, pw, tag) {
+  const lk = tag + "|" + req.clinic + "|" + String(u.username).toLowerCase(), wait = await loginLimiter.blocked(lk);
+  if (wait) { res.status(429).json({ error: "Too many wrong attempts. Try again after " + Math.max(1, Math.ceil(wait / 60000)) + " minute(s)." }); return false; }
+  if (!u.password || !(await SEC.verifyPassword(String(pw == null ? "" : pw), u.password))) { await loginLimiter.fail(lk); res.status(400).json({ error: "Password is wrong." }); return false; }
+  await loginLimiter.ok(lk); return true;
+}
+/* code (totp ya recovery) theek ho to true; u.mfa update hota hai (caller save karta hai) */
+function mfaCheckCode(u, entered) {
+  const secret = MFA.openSecret(u.mfa.secret, SESSION_SECRET), st = MFA.verifyTotp(secret, entered, Date.now(), u.mfa.lastStep);
+  if (st > 0) { u.mfa.lastStep = st; return true; }
+  const left = MFA.useRecovery(u.mfa.recovery, entered, SESSION_SECRET);
+  if (left) { u.mfa.recovery = left; return true; }
+  return false;
+}
+app.post("/api/me/mfa/setup", async (req, res) => {
+  try {
+    const u = await mfaSelf(req, res); if (!u) return;
+    if (!(await mfaCheckPassword(req, res, u, (req.body || {}).password, "mfapw"))) return;
+    if (mfaOn(u)) return res.status(400).json({ error: "MFA is already on. Turn it off first to set it up again." });
+    const secret = MFA.genSecret();
+    u.mfa = { pending: MFA.sealSecret(secret, SESSION_SECRET) };
+    await saveUserRec(req.clinic, u);
+    res.json({ secret, url: MFA.otpauthUrl("ZainMed", u.username + "@" + req.clinic, secret) });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.post("/api/me/mfa/enable", async (req, res) => {
+  try {
+    const u = await mfaSelf(req, res); if (!u) return;
+    if (mfaOn(u)) return res.status(400).json({ error: "MFA is already on." });
+    if (!u.mfa || !u.mfa.pending) return res.status(400).json({ error: "Start the setup first." });
+    const lk = "mfaen|" + req.clinic + "|" + String(u.username).toLowerCase(), wait = await loginLimiter.blocked(lk);
+    if (wait) return res.status(429).json({ error: "Too many wrong codes. Try again later." });
+    const secret = MFA.openSecret(u.mfa.pending, SESSION_SECRET), st = MFA.verifyTotp(secret, (req.body || {}).code, Date.now(), 0);
+    if (st < 0) { await loginLimiter.fail(lk); return res.status(400).json({ error: "That code is not correct. Check the phone clock and try the newest code." }); }
+    await loginLimiter.ok(lk);
+    const codes = MFA.newRecoveryCodes(8);
+    u.mfa = { enabled: true, secret: MFA.sealSecret(secret, SESSION_SECRET), recovery: codes.map(c => MFA.hashRecovery(c, SESSION_SECRET)), lastStep: st, enrolledAt: new Date().toISOString() };
+    await saveUserRec(req.clinic, u);
+    await auditSrv(req.clinic, u.username, "MFA_ENABLE", u.id, "Two-step verification turned on");
+    res.json({ ok: true, recovery: codes });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.post("/api/me/mfa/disable", async (req, res) => {
+  try {
+    const u = await mfaSelf(req, res); if (!u) return;
+    if (!mfaOn(u)) return res.status(400).json({ error: "MFA is not on." });
+    if (u.mfaRequired === true) return res.status(400).json({ error: "Your administrator requires MFA for your account." });
+    const b = req.body || {};
+    if (!(await mfaCheckPassword(req, res, u, b.password, "mfapw"))) return;
+    if (!mfaCheckCode(u, String(b.code || ""))) return res.status(400).json({ error: "Verification code is wrong." });
+    delete u.mfa;
+    await saveUserRec(req.clinic, u);
+    await auditSrv(req.clinic, u.username, "MFA_DISABLE", u.id, "Two-step verification turned off by the user");
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.post("/api/me/mfa/recovery", async (req, res) => {
+  try {
+    const u = await mfaSelf(req, res); if (!u) return;
+    if (!mfaOn(u)) return res.status(400).json({ error: "MFA is not on." });
+    const b = req.body || {};
+    if (!(await mfaCheckPassword(req, res, u, b.password, "mfapw"))) return;
+    if (!mfaCheckCode(u, String(b.code || ""))) return res.status(400).json({ error: "Verification code is wrong." });
+    const codes = MFA.newRecoveryCodes(8); u.mfa.recovery = codes.map(c => MFA.hashRecovery(c, SESSION_SECRET));
+    await saveUserRec(req.clinic, u);
+    await auditSrv(req.clinic, u.username, "MFA_RECOVERY", u.id, "New recovery codes generated");
+    res.json({ ok: true, recovery: codes });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+/* Owner: phone kho gaya to user ka MFA reset (purane sessions bhi band) */
+app.post("/api/users/:id/mfa-reset", async (req, res) => {
+  if (!req.owner) return res.status(403).json({ error: "Only the Owner can reset a user's MFA." });
+  try {
+    const u = await freshUser(req.clinic, req.params.id);
+    if (!u) return res.status(404).json({ error: "User not found." });
+    delete u.mfa; u.tokenVersion = (Number(u.tokenVersion) || 0) + 1; u.rev = [];
+    await saveUserRec(req.clinic, u);
+    await auditSrv(req.clinic, req.user.username || "owner", "MFA_RESET", u.id, "MFA reset for " + u.username);
+    res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 /* Users page: har user ka aakhri successful login */

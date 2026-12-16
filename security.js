@@ -177,7 +177,7 @@ function canWriteStore(user, store, clinicType) {
 /* Password / hash browser ko kabhi nahi jata */
 function publicUser(u) {
   if (!u) return u;
-  const o = Object.assign({}, u); delete o.password; delete o.pw; delete o.passwordHash; return o;
+  const o = Object.assign({}, u); delete o.password; delete o.pw; delete o.passwordHash; o.mfaEnabled = !!(u.mfa && u.mfa.enabled); delete o.mfa; return o;
 }
 
 /* ---- Per-action permissions (server-side): user.denied = ["add:lab","edit:billing","delete:patients","refund:billing","discount:billing"] ----
