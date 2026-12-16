@@ -954,6 +954,7 @@ const NAV=[
 {key:"discharge",label:"Discharge Summary",icon:"📄",perm:"emr"},
 {key:"mar",label:"Nursing Care (MAR, I/O, Care plan)",icon:"💉",perm:"nursing"},
 {key:"rxdispense",label:"Rx Dispensing",icon:"💊",perm:"inventory"},
+{key:"ownerdash",label:"Owner Dashboard",icon:"🏛️",perm:"users"},
 {key:"security",label:"Security Center (Owner)",icon:"🔐",perm:"users"},
 {key:"branches",label:"Branches",icon:"🏢",perm:"settings"},
 {key:"myaccount",label:"My Account & Sessions",icon:"👤",perm:"dashboard"},
@@ -2313,7 +2314,7 @@ renderShell();
 const t=NAV.find(n=>n.key===route);
 $("#page-title").textContent=t?(t.grp==="ms"?"Medical Store • "+t.label:t.grp==="dist"?"Distributor • "+t.label:t.label):"Dashboard";
 const PAGES={dashboard:pageDashboard,newvisit:pageNewVisit,patients:pagePatients,appointments:pageAppointments,emr:pageEMR,doctors:pageDoctors,
-lab:()=>pageTestModule("lab"),ultrasound:()=>pageTestModule("ultrasound"),injection:()=>pageTestModule("injection"),billing:pageBilling,payments:pageCashier,delivery:pageDelivery,admission:pageAdmission,mlc:pageMLC,radiology:pageRadiology,discharge:pageDischarge,mar:pageMAR,rxdispense:pageRxDispense,integrations:pageIntegrations,departments:pageDepartments,notes:pageNotes,security:pageSecurity,branches:pageBranches,myaccount:pageMyAccount,pharmctl:pagePharmCtl,distributor:()=>pageDistributor(),dist_order:()=>pageDistributor("book"),dist_dash:()=>dmsPage("dash"),dist_companies:()=>dmsPage("companies"),dist_products:()=>dmsPage("products"),dist_purchase:()=>dmsPage("purchase"),dist_recovery:()=>dmsPage("recovery"),dist_reports:()=>dmsPage("reports"),ms_dashboard:()=>{app.msTab="dashboard";pageMedicalStore()},ms_stock:()=>{app.msTab="stock";pageMedicalStore()},ms_purchase:()=>{app.msTab="purchase";pageMedicalStore()},ms_sale:()=>{app.msTab="sale";pageMedicalStore()},ms_customers:()=>{app.msTab="customers";pageMedicalStore()},ms_reports:()=>{app.msTab="reports";pageMedicalStore()},expenses:pageExpenses,
+lab:()=>pageTestModule("lab"),ultrasound:()=>pageTestModule("ultrasound"),injection:()=>pageTestModule("injection"),billing:pageBilling,payments:pageCashier,delivery:pageDelivery,admission:pageAdmission,mlc:pageMLC,radiology:pageRadiology,discharge:pageDischarge,mar:pageMAR,rxdispense:pageRxDispense,integrations:pageIntegrations,departments:pageDepartments,notes:pageNotes,security:pageSecurity,ownerdash:pageOwnerDash,branches:pageBranches,myaccount:pageMyAccount,pharmctl:pagePharmCtl,distributor:()=>pageDistributor(),dist_order:()=>pageDistributor("book"),dist_dash:()=>dmsPage("dash"),dist_companies:()=>dmsPage("companies"),dist_products:()=>dmsPage("products"),dist_purchase:()=>dmsPage("purchase"),dist_recovery:()=>dmsPage("recovery"),dist_reports:()=>dmsPage("reports"),ms_dashboard:()=>{app.msTab="dashboard";pageMedicalStore()},ms_stock:()=>{app.msTab="stock";pageMedicalStore()},ms_purchase:()=>{app.msTab="purchase";pageMedicalStore()},ms_sale:()=>{app.msTab="sale";pageMedicalStore()},ms_customers:()=>{app.msTab="customers";pageMedicalStore()},ms_reports:()=>{app.msTab="reports";pageMedicalStore()},expenses:pageExpenses,
 reports:pageReports,agent:pageAgent,staff:pageStaff,users:pageUsers,settings:pageSettings,backup:pageBackup,trash:pageTrash,plan:pagePlan};
 (PAGES[route]||pageDashboard)();
 showBanner();
@@ -3420,6 +3421,46 @@ $$("[data-ctl]").forEach(cb=>cb.onchange=async()=>{const p=prods.find(x=>x.id===
 $("#cd-csv").onclick=()=>downloadCSV("controlled-drug-register.csv",["Date","Type","Bill","Medicine","Qty","Customer/Reason","Doctor","Rx no"],reg.map(r=>[r.d,r.t,r.ref,r.m,r.q,r.who,r.dr,r.rx]))}
 }
 /* ===== Security Center (Owner only): alerts, login activity, permission changes, deletions, backup status ===== */
+/* ===== Hospital Owner Dashboard: sirf apne hospital ka overview (maujooda data se) ===== */
+async function pageOwnerDash(){
+if(!(isOwner()||(app.user&&app.user.role==="admin"))){$("#page").innerHTML='<div class="card"><div class="card-b">Ye page sirf Owner / Admin ke liye hai.</div></div>';return}
+const C=app.settings.currency||"Rs.",rg=app._odRange||"today",td=today();
+const days=rg==="today"?0:rg==="7"?6:29,from=(()=>{const d=new Date(td+"T00:00:00");d.setDate(d.getDate()-days);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")})();
+const st=calcPeriod(app.visits||[],app.expenses||[],app.payments||[],from,td);
+const adm=typeof admAll==="function"?admAll():[];
+const nowIn=adm.filter(a=>a.status==="Admitted"),admP=adm.filter(a=>inRange(a.admitDate,from,td)),disP=adm.filter(a=>a.status==="Discharged"&&inRange(a.dischargeDate,from,td));
+const beds=typeof admBeds==="function"?admBeds().filter(b=>!b.maintenance):[],occ=beds.filter(b=>admBedUse(b.id)).length;
+const opdV=(app.visits||[]).filter(v=>v.status!=="Cancelled"&&inRange(v.date,from,td));
+const byDoc={};opdV.forEach(v=>{const n=v.doctorName||"—";byDoc[n]=(byDoc[n]||0)+1});
+const docRows=Object.entries(byDoc).sort((a,b)=>b[1]-a[1]).slice(0,8);
+const byNurse={};(app.nursing||[]).filter(r=>inRange(String(r.recordedAt||r.createdAt||"").slice(0,10),from,td)).forEach(r=>{const n=r.recordedBy||r.by||r.createdBy||r.nurse||"—";byNurse[n]=(byNurse[n]||0)+1});
+const nurRows=Object.entries(byNurse).sort((a,b)=>b[1]-a[1]).slice(0,8);
+const byDept={};opdV.forEach(v=>{const n=v.department||v.dept||"OPD";byDept[n]=(byDept[n]||0)+(Number(v.total)||0)});
+const deptRows=Object.entries(byDept).sort((a,b)=>b[1]-a[1]).slice(0,8);
+const labPend=(app.labreports||[]).filter(r=>r.sampleStatus!=="Rejected"&&r.verificationStatus!=="Verified").length;
+let inv=[];try{inv=(await qGetAll("inventory")||[]).filter(x=>x.kind==="product")}catch(e){}
+const s90=new Date(Date.now()+90*864e5).toISOString().slice(0,10);
+const low=inv.filter(p=>Number(p.stock||0)<=Number(p.reorderLevel||5)).length,expd=inv.filter(p=>p.expiry&&p.expiry<td&&Number(p.stock||0)>0).length,soon=inv.filter(p=>p.expiry&&p.expiry>=td&&p.expiry<=s90).length;
+const outstanding=(app.visits||[]).filter(v=>v.status!=="Cancelled").reduce((t,v)=>t+(Number(v.due)||0),0);
+const attT=(app.attendance||[]).filter(a=>a&&a.staffId&&a.date===td),present=attT.filter(a=>a.status==="P"||a.status==="H").length,staffN=(app.staff||[]).filter(x=>x.active!==false).length;
+const us=app.users||[],usAct=us.filter(u=>u.active!==false&&u.status!=="Archived"&&u.status!=="Suspended").length;
+const tile=(l,v,sub,c)=>'<div class="info-tile" style="border-left:4px solid '+(c||"#2563eb")+'"><div class="lbl">'+esc(l)+'</div><div class="val" style="font-size:20px;font-weight:800">'+v+'</div>'+(sub?'<div class="hint">'+sub+'</div>':'')+'</div>';
+const tbl=(h,rows)=>'<table class="tbl"><thead><tr><th>'+h[0]+'</th><th style="text-align:right">'+h[1]+'</th></tr></thead><tbody>'+(rows.length?rows.map(r=>'<tr><td>'+esc(r[0])+'</td><td style="text-align:right">'+r[1]+'</td></tr>').join(""):'<tr class="empty-row"><td colspan="2">Koi record nahi</td></tr>')+'</tbody></table>';
+$("#page").innerHTML='<div class="card"><div class="card-h"><div><h2>🏛️ Owner Dashboard</h2><div class="sub">'+esc(app.settings.clinicName||"")+' — '+(rg==="today"?"Aaj":rg==="7"?"Aakhri 7 din":"Aakhri 30 din")+' ('+esc(from)+' → '+esc(td)+')</div></div>'+
+'<div class="flex g8 fw"><select class="inp" id="od-rg" style="width:auto"><option value="today">Aaj</option><option value="7">7 din</option><option value="30">30 din</option></select><button class="btn btn-outline sm" id="od-csv">⬇ CSV</button></div></div><div class="card-b">'+
+'<h3 class="mb">Mareez</h3><div class="grid g3 mb">'+tile("OPD visits",st.count)+tile("Abhi admitted (IPD)",nowIn.length,"Nai admission: "+admP.length,"#7c3aed")+tile("Discharge",disP.length,"",'#0d9488')+tile("Bed occupancy",beds.length?occ+" / "+beds.length+" ("+Math.round(occ*100/beds.length)+"%)":"—","Khali: "+Math.max(0,beds.length-occ),"#ea580c")+'</div>'+
+'<h3 class="mb">Paisa</h3><div class="grid g3 mb">'+tile("Collection",C+" "+fmtMoney(st.received),"Gross bill: "+C+" "+fmtMoney(st.gross),"#16a34a")+tile("Expenses",C+" "+fmtMoney(st.expenses),"","#dc2626")+tile("Net",C+" "+fmtMoney(st.net),"Collection − Expenses",st.net>=0?"#16a34a":"#dc2626")+tile("Outstanding (baqaya)",C+" "+fmtMoney(outstanding),"Tamam khule bills ka","#d97706")+tile("Discount",C+" "+fmtMoney(st.discount),"")+'</div>'+
+'<h3 class="mb">Lab, Pharmacy, Staff</h3><div class="grid g3 mb">'+tile("Lab reports pending verify",labPend,"","#7c3aed")+tile("Pharmacy: kam stock",low,"Expired: "+expd+" • 90 din mein expiry: "+soon,expd?"#dc2626":"#d97706")+tile("Attendance aaj",staffN?present+" / "+staffN:"—","Hazir / kul staff")+tile("Users",usAct+" active",us.length+" kul","#2563eb")+'</div>'+
+'<div class="grid g2 mb"><div><h3 class="mb">Doctor activity (visits)</h3>'+tbl(["Doctor","Visits"],docRows)+'</div><div><h3 class="mb">Nursing activity (records)</h3>'+tbl(["Nurse / User","Records"],nurRows)+'</div></div>'+
+'<div class="grid g2 mb"><div><h3 class="mb">Department-wise bill</h3>'+tbl(["Department",C],deptRows.map(r=>[r[0],fmtMoney(r[1])]))+'</div><div id="od-sec"><h3 class="mb">Security &amp; Backup</h3><div class="hint">Loading…</div></div></div>'+
+'<h3 class="mb">Audit history (taza)</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>When</th><th>User</th><th>Action</th><th>Details</th></tr></thead><tbody>'+((app.audit||[]).slice(0,12).map(a=>'<tr><td style="font-size:12px;white-space:nowrap">'+esc(String(a.ts||"").replace("T"," ").slice(0,16))+'</td><td>'+esc(a.user||"")+'</td><td>'+esc(a.action||"")+'</td><td style="font-size:12px">'+esc(a.details||"")+'</td></tr>').join("")||'<tr class="empty-row"><td colspan="4">Koi record nahi</td></tr>')+'</tbody></table></div></div></div>';
+$("#od-rg").value=rg;$("#od-rg").onchange=e=>{app._odRange=e.target.value;pageOwnerDash()};
+$("#od-csv").onclick=()=>downloadCSV("owner_dashboard_"+td+".csv",["Metric","Value"],[["From",from],["To",td],["OPD visits",st.count],["Admitted now",nowIn.length],["Admissions",admP.length],["Discharges",disP.length],["Beds total",beds.length],["Beds occupied",occ],["Collection",st.received],["Gross",st.gross],["Expenses",st.expenses],["Net",st.net],["Outstanding",outstanding],["Discount",st.discount],["Lab pending",labPend],["Low stock",low],["Expired",expd],["Expiring 90d",soon],["Present today",present],["Staff",staffN]]);
+const box=$("#od-sec");
+if(isOwner()){try{const r=await api("GET","/api/security/summary"),b=r.backup||{};
+box.innerHTML='<h3 class="mb">Security &amp; Backup</h3><div class="info-tile mb"><div class="lbl">Aakhri successful backup</div><div class="val">'+esc(b.lastOkAt||"Abhi tak nahi")+(b.ageHours!=null?' <span class="hint">('+b.ageHours+' ghante pehle)</span>':'')+(b.lastFailed?' <span class="badge red">Aakhri backup fail</span>':'')+'</div></div><div class="info-tile mb"><div class="lbl">Login (24 ghante)</div><div class="val">'+r.logins.ok24+' ok • '+r.logins.fail24+' fail</div></div><div class="info-tile"><div class="lbl">Security alerts</div><div class="val">'+((r.alerts||[]).length?'<span class="badge red">'+r.alerts.length+'</span> <a href="#security">Security Center</a>':'<span class="badge green">none</span>')+'</div></div>'}
+catch(e){box.innerHTML='<h3 class="mb">Security &amp; Backup</h3><div class="hint">Load nahi hua: '+esc(e.message||e)+'</div>'}}
+else box.innerHTML='<h3 class="mb">Security &amp; Backup</h3><div class="hint">Security aur backup ki tafseel sirf Owner ko nazar aati hai.</div>'}
 async function pageSecurity(){
 $("#page").innerHTML='<div class="card"><div class="card-b">Loading…</div></div>';
 let d;try{d=await api("GET","/api/security/summary")}catch(e){$("#page").innerHTML='<div class="card"><div class="card-b">Could not load: '+esc(e.message||e)+'</div></div>';return}

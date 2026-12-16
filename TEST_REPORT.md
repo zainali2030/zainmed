@@ -93,3 +93,7 @@ Login → new visit → admission → vitals → MAR dose → radiology verify �
 ## v86 — Two-step verification (MFA / TOTP)
 Passed (automated, 87 unit tests + Chromium UI): RFC 6238 vectors, +-1 step window, replay rejection, secret sealed (AES-256-GCM), recovery codes hashed and single-use, login step 2 only accepts an `m` token (never usable as a session), wrong code logged as `mfa-bad`, rate limit, owner MFA reset (revokes sessions), MFASETUP gate for "MFA required" users, user record never exposes `mfa` (only `mfaEnabled`), client cannot overwrite `mfa` via /users, offline login refused for MFA users, UI: login prompt, setup (QR + key), recovery codes, forced setup not dismissable.
 Pending (needs real environment): live Vercel/TiDB run, real Authenticator app scan on iPhone, phone clock drift case.
+
+## v87 — Owner Dashboard
+Passed (Chromium, sample data): OPD/IPD counts, bed occupancy, collection/expenses/net/outstanding, doctor and nursing activity, department bill, lab pending, pharmacy low/expired, attendance, backup + login status (Owner only), range switch, CSV button, no page errors.
+Note: all figures come from data already loaded in the app for this hospital only (no cross-hospital data). Pending: real-data check on the live site.
