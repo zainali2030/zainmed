@@ -80,3 +80,12 @@ Login → new visit → admission → vitals → MAR dose → radiology verify �
 - Passed: Ward transfer admission form ko patient bhar kar kholta hai (code check; asli click-through pending)
 - Passed: Role ke hisab se 6 card designs (doctor, nurse, lab, pharmacy, accounts, patient, baqi staff) — A4 portrait front/back + 58/80mm
 - Pending: asli iPhone/MySQL par click-through, photo upload, print
+
+## User Management upgrade + temporary password + hygiene (v85)
+- Passed: Users page dashboard (Total/Active/Disabled/Suspended/Archived, role-wise, department-wise, recent logins, security alerts), 8 filters, Staff ID / photo / designation / department / ward / shift / last login columns, Export CSV, Profile view (ui_users.js, Chromium)
+- Passed: Suspend, Reactivate, Disable, Archive; fixed admin / own account / last active admin cannot be disabled (ui_users.js)
+- Passed: Reset password (temporary password), edit keeps old fields (photo, wards, shift), validation of email / CNIC / mobile / duplicate Staff ID
+- Passed: Temporary password -> forced change screen, server blocks every other API until changed (account.test.js), old sessions revoked, wrong-password rate limit, audit entry
+- Passed: Suspended / Archived accounts cannot log in (login check)
+- Passed: config.json removed from vercel.json includeFiles, added to .gitignore
+- Pending: MFA / 2FA, per-device session list, Hospital Owner dashboard, custom role templates, approve / verify / print / export permission actions, real MySQL + iPhone click-through

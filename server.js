@@ -1429,7 +1429,7 @@ app.post("/api/login", async (req, res) => {
       return res.status(401).json({ error: "Username ya password galat hai" });
     }
     await loginLimiter.ok(ak);
-    if (u.active === false) { await logLogin(req, code, un, false, "disabled"); return res.status(403).json({ error: "This account is disabled" }); }
+    if (u.active === false || u.status === "Suspended" || u.status === "Archived") { await logLogin(req, code, un, false, "disabled"); return res.status(403).json({ error: u.status === "Suspended" ? "This account is suspended. Contact the administrator." : u.status === "Archived" ? "This account is archived." : "This account is disabled" }); }
     if (b.role && u.role !== b.role) { await logLogin(req, code, un, false, "wrong-role"); return res.status(400).json({ error: "You selected the wrong Login As. The account type of this username: " + u.role }); }
     if (!SEC.isHashed(u.password)) {                 /* purana plain-text password pehle login par hi hash ho jata hai */
       u.password = await SEC.hashPassword(pw);
@@ -1473,6 +1473,8 @@ app.use("/api", async (req, res, next) => {
       if (OPS.sessionRevoked(u, t)) return res.status(401).json({ error: "Session ended. Please log in again.", code: "AUTH" });
       req.user = (req.maxBranches > 1 || !u.branch) ? u : Object.assign({}, u, { branch: "" });   /* ek branch wali clinic mein branch ki pabandi nahi */
       req.tokenPayload = t;
+      /* Temporary password: pehle apna password badlein, uske baghair koi aur API nahi chalti */
+      if (u.mustChange === true && !/^\/(me\/password|logout)$/.test(req.path)) return res.status(403).json({ error: "You must change your temporary password first.", code: "MUSTCHANGE" });
     }
     /* Users: sirf Owner (plan ki limit owner ke haath mein). Settings: Admin (ya jis user ko "settings" ki ijazat ho) bhi badal sakta hai,
        yani owner aur admin ek hi settings dekhte aur badalte hain; ijazat ka asal check storeWriteOk() mein hota hai. */
@@ -2075,6 +2077,42 @@ app.get("/api/me/logins", async (req, res) => {
     const mine = String(req.get("user-agent") || "").slice(0, 200);
     let marked = false;
     res.json({ rows: rows.map(r => { const cur = !marked && Number(r.ok) === 1 && r.reason === "ok" && r.ua === mine; if (cur) marked = true; return Object.assign({}, r, { thisDevice: cur }); }) });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+/* Apna password badalna (temporary password ke baad zaroori). Purane sessions band, naya token wapis. */
+app.post("/api/me/password", async (req, res) => {
+  if (req.owner || !req.user || !req.user.id) return res.status(403).json({ error: "Owner password is changed from the Owner panel." });
+  try {
+    const b = req.body || {}, cur = String(b.current == null ? "" : b.current), nxt = String(b.next == null ? "" : b.next);
+    const lk = "pw|" + req.clinic + "|" + String(req.user.username).toLowerCase();
+    const wait = await loginLimiter.blocked(lk);
+    if (wait) return res.status(429).json({ error: "Too many wrong attempts. Try again after " + Math.max(1, Math.ceil(wait / 60000)) + " minute(s)." });
+    const [rows] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='users' AND id=?", [req.clinic, String(req.user.id)]);
+    if (!rows.length) return res.status(404).json({ error: "Account not found." });
+    const u = JSON.parse(rows[0].data);
+    if (!(await SEC.verifyPassword(cur, u.password || DUMMY_HASH)) || !u.password) { await loginLimiter.fail(lk); return res.status(400).json({ error: "Current password is wrong." }); }
+    const bad = OPS.passwordProblem(nxt, u.username);
+    if (bad) return res.status(400).json({ error: bad });
+    if (nxt === cur) return res.status(400).json({ error: "The new password must be different from the old one." });
+    if (!WEAK_MASTER && nxt === String(MASTER_KEY)) return res.status(400).json({ error: "Use a different password." });
+    await loginLimiter.ok(lk);
+    u.password = await SEC.hashPassword(nxt);
+    u.tokenVersion = (Number(u.tokenVersion) || 0) + 1; u.rev = []; u.mustChange = false; u.pwChangedAt = new Date().toISOString();
+    await pool.query("UPDATE records SET data=? WHERE clinic=? AND store='users' AND id=?", [JSON.stringify(u), req.clinic, String(u.id)]);
+    dropUserCache(req.clinic);
+    const aid = "aud_pw_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    await pool.query("INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?)", [req.clinic, "audit", aid, JSON.stringify({ id: aid, ts: new Date().toISOString(), user: u.username, action: "PASSWORD_CHANGE", entity: "users", entityId: String(u.id), details: "Password changed by the user" })]);
+    const token = SEC.signToken({ c: req.clinic, u: String(u.id), v: Number(u.tokenVersion) || 0, j: OPS.newTokenId() }, SESSION_SECRET, TOKEN_TTL_SEC);
+    res.json({ ok: true, token, expiresIn: TOKEN_TTL_SEC, user: SEC.publicUser(u) });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+/* Users page: har user ka aakhri successful login */
+app.get("/api/users/last-logins", async (req, res) => {
+  if (!req.owner && !SEC.canUser(req.user, "users", req.clinicType)) return res.status(403).json({ error: "Not allowed." });
+  try {
+    const [rows] = await pool.query("SELECT username, DATE_FORMAT(MAX(ts),'%Y-%m-%d %H:%i') AS ts FROM login_log WHERE clinic=? AND ok=1 GROUP BY username", [req.clinic]);
+    const out = {}; rows.forEach(r => { out[String(r.username).toLowerCase()] = r.ts; });
+    res.json(out);
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 /* Owner security summary: login activity, alerts, permission changes, backup status (is clinic ke liye). */

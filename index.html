@@ -1472,8 +1472,9 @@ r=await fetch(API_BASE+path,{method:method,signal:ctl.signal,headers:Object.assi
 clearTimeout(tm);API_OK=false;NET.offlineUntil=Date.now()+8000;setNetState();
 const er=new Error(e&&e.name==="AbortError"?"The server took too long to respond (timeout). Please try again.":"Could not connect to the server ("+(API_BASE||location.host)+"). You can keep working in offline mode.");er.net=true;throw er}
 clearTimeout(tm);API_OK=true;NET.offlineUntil=0;
-if(!r.ok){let msg="HTTP "+r.status;try{const j=await r.json();if(j&&j.error)msg=j.error}catch(e){}
+if(!r.ok){let msg="HTTP "+r.status,ecode="";try{const j=await r.json();if(j&&j.error)msg=j.error;if(j&&j.code)ecode=j.code}catch(e){}
 const er=new Error(msg);er.status=r.status;
+if(ecode==="MUSTCHANGE"){er.mustChange=true;setTimeout(()=>zmPwModal({forced:true}),0)}
 if(r.status===402){er.plan=true}
 if(r.status===401&&!opt.noAuth&&!ownerCreds()){er.auth=true;authLost()}
 if(r.status===502||r.status===503||r.status===504){er.net=true;NET.offlineUntil=Date.now()+8000;setNetState()}
@@ -2083,6 +2084,7 @@ if(!ou)return fail("No internet. Offline login only works on a device where you 
 setToken("");app.user=ou;sessionStorage.setItem("abraj_session_user",ou.id);await loadData();toast("Offline mode: internet aane par data khud sync ho jayega","warn");go(zmLanding());return}
 throw ex}
 setToken(res.token);const u=res.user;app.user=u;sessionStorage.setItem("abraj_session_user",u.id);
+if(u.mustChange===true){zmPwModal({forced:true,current:pw});return}
 saveOfflineCred(code,u,pw);
 try{await seed()}catch(se){console.warn("seed skipped:",se&&se.message)}
 await loadData();
@@ -3433,13 +3435,34 @@ $("#page").innerHTML=
 $("#sc-r").onclick=pageSecurity}
 /* ===== My Account & Sessions: apni recent logins / devices + "log out everywhere" ===== */
 function uaLabel(ua){ua=String(ua||"");const os=/iPhone/.test(ua)?"iPhone":/iPad/.test(ua)?"iPad":/Android/.test(ua)?"Android":/Windows/.test(ua)?"Windows":/Mac OS X|Macintosh/.test(ua)?"Mac":/Linux/.test(ua)?"Linux":"Unknown device";const br=/Edg\//.test(ua)?"Edge":/OPR\/|Opera/.test(ua)?"Opera":/Chrome|CriOS/.test(ua)?"Chrome":/Firefox|FxiOS/.test(ua)?"Firefox":/Safari/.test(ua)?"Safari":"Browser";return os+" • "+br}
+/* ===== Apna password badalna (temporary password ke baad zaroori) ===== */
+let _zmPwOpen=false;
+function zmPwModal(o){o=o||{};if(_zmPwOpen)return;_zmPwOpen=true;
+const forced=!!o.forced;
+const ov=openModal(forced?"🔐 Naya password set karein":"🔑 Password badlein",
+(forced?'<p class="mb" style="background:var(--amber-bg);border:1px solid var(--amber-bd);border-radius:8px;padding:10px;font-size:13px">Aap ko admin ne temporary password diya hai. Aage jane se pehle apna naya password banayein.</p>':"")+
+'<div class="field"><label>Abhi ka (temporary) password</label><input class="inp" id="pw-cur" type="password" autocomplete="current-password" value="'+esc(o.current||"")+'"></div>'+
+'<div class="field"><label>Naya password</label><input class="inp" id="pw-new" type="password" autocomplete="new-password"><div class="hint">Kam az kam 8 haroof, letters aur numbers.</div></div>'+
+'<div class="field"><label>Naya password dobara</label><input class="inp" id="pw-new2" type="password" autocomplete="new-password"></div><div id="pw-err" style="color:#be123c;font-size:13px;min-height:18px"></div>',
+(forced?'<button class="btn btn-neutral" id="pw-out">Logout</button>':'<button class="btn btn-neutral" data-close>Cancel</button>')+'<button class="btn btn-success" id="pw-go">💾 PASSWORD SAVE KAREIN</button>');
+const done=()=>{_zmPwOpen=false;ov.remove()};
+if(forced){const x=ov.querySelector(".modal-x");if(x)x.style.display="none";ov.addEventListener("click",e=>{if(e.target===ov)e.stopImmediatePropagation()},true);
+ov.querySelector("#pw-out").onclick=()=>{done();try{setToken("");sessionStorage.removeItem("abraj_session_user")}catch(e){}app.user=null;renderLogin()}}
+else{ov.querySelector(".modal-x").onclick=done;ov.querySelector("[data-close]").onclick=done}
+const err=m=>{ov.querySelector("#pw-err").textContent=m||""};
+ov.querySelector("#pw-go").onclick=async()=>{
+const cur=ov.querySelector("#pw-cur").value,n1=ov.querySelector("#pw-new").value,n2=ov.querySelector("#pw-new2").value;
+if(!cur||!n1)return err("Dono password likhein");if(n1!==n2)return err("Naya password dono jagah ek jaisa likhein");
+try{const r=await api("POST","/api/me/password",{current:cur,next:n1});setToken(r.token);if(r.user){app.user=r.user;try{sessionStorage.setItem("abraj_session_user",r.user.id)}catch(e){}}
+_zmPwOpen=false;ov.remove();toast("Password badal gaya");if(forced)location.reload()}catch(e){err(e.message||String(e))}}}
 async function pageMyAccount(){
 $("#page").innerHTML='<div class="card"><div class="card-b">Loading…</div></div>';
 if(isOwner()){$("#page").innerHTML='<div class="card"><div class="card-h"><h2>👤 My Account</h2></div><div class="card-b">You are signed in as the Owner. Use the Owner panel (master page) for owner sessions, and the Security Center for this clinic.</div></div>';return}
 let d;try{d=await api("GET","/api/me/logins")}catch(e){$("#page").innerHTML='<div class="card"><div class="card-b">Could not load: '+esc(e.message||e)+'</div></div>';return}
 const rows=d.rows||[];
-$("#page").innerHTML='<div class="card"><div class="card-h"><div><h2>👤 My Account &amp; Sessions</h2><div class="sub">'+esc(app.user.fullName||app.user.username)+' • '+esc(app.user.role)+(app.user.branch?' • Branch: '+esc(app.user.branch):'')+((app.user.wards||[]).length?' • Wards: '+esc((app.user.wards||[]).map(id=>{const w=(app.leads||[]).find(x=>x.id===id);return w?w.name:id}).join(', ')):'')+(app.user.shiftStart?' • Shift: '+esc((app.user.shiftName||'')+' '+app.user.shiftStart+'–'+app.user.shiftEnd):'')+'</div></div><button class="btn btn-warn sm" id="ma-all">Log out from ALL devices</button></div><div class="card-b"><p style="font-size:12px;margin-bottom:8px">If you see a login you do not recognise, log out from all devices and ask the Owner to change your password.</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Time</th><th>Device</th><th>IP</th><th>Result</th></tr></thead><tbody>'+
+$("#page").innerHTML='<div class="card"><div class="card-h"><div><h2>👤 My Account &amp; Sessions</h2><div class="sub">'+esc(app.user.fullName||app.user.username)+' • '+esc(app.user.role)+(app.user.branch?' • Branch: '+esc(app.user.branch):'')+((app.user.wards||[]).length?' • Wards: '+esc((app.user.wards||[]).map(id=>{const w=(app.leads||[]).find(x=>x.id===id);return w?w.name:id}).join(', ')):'')+(app.user.shiftStart?' • Shift: '+esc((app.user.shiftName||'')+' '+app.user.shiftStart+'–'+app.user.shiftEnd):'')+'</div></div><div class="flex g8 fw"><button class="btn btn-outline sm" id="ma-pw">🔑 Change password</button><button class="btn btn-warn sm" id="ma-all">Log out from ALL devices</button></div></div><div class="card-b"><p style="font-size:12px;margin-bottom:8px">If you see a login you do not recognise, log out from all devices and ask the Owner to change your password.</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Time</th><th>Device</th><th>IP</th><th>Result</th></tr></thead><tbody>'+
 (rows.length?rows.map(r=>'<tr><td style="font-size:12px;white-space:nowrap">'+esc(r.ts)+'</td><td style="font-size:12px">'+esc(uaLabel(r.ua))+(r.thisDevice?' <span class="badge blue">This device</span>':"")+'</td><td style="font-size:12px">'+esc(r.ip)+'</td><td>'+(Number(r.ok)?'<span class="badge green">'+(r.reason==="ok"?"Login":esc(r.reason||"OK"))+'</span>':'<span class="badge red">Failed</span> <span style="font-size:11px">'+esc(r.reason||"")+'</span>')+'</td></tr>').join(""):'<tr class="empty-row"><td colspan="4">No history yet</td></tr>')+'</tbody></table></div></div></div>';
+$("#ma-pw").onclick=()=>zmPwModal({});
 $("#ma-all").onclick=async()=>{if(!await confirmBox({title:"Log out everywhere",message:"All your sessions, including this one, will be signed out.",confirmText:"Log out all",danger:true}))return;
 try{await api("POST","/api/logout",{all:true})}catch(e){toast("Could not log out: "+(e.message||e),"error");return}
 app.user=null;setToken("");sessionStorage.removeItem("abraj_session_user");renderLogin()}}
@@ -8220,37 +8243,99 @@ if(!any)hide(box);
 if(!allSetKeys().some(setOK))hide(document.getElementById("st-save"))}
 function pageUsers(){
 const PERM_LABELS={nursing:"Nursing Observations",distributor:"Distributor Portal",dashboard:"Dashboard",newvisit:"New Visit",patients:"Patients",emr:"EMR",doctors:"Doctors",lab:"Lab",ultrasound:"Ultrasound",injection:"Injections / Drips",billing:"Billing",expenses:"Expenses",reports:"Reports",agent:"AI Agent",appointments:"Appointments",leads:"WhatsApp Leads",inventory:"Inventory",staff:"Staff & Payroll",users:"Users",settings:"Settings",backup:"Backup",delete:"Delete Records (dangerous)"};
-const draw=()=>{
-$("#us-rows").innerHTML=app.users.map(u=>
-'<tr><td style="font-family:ui-monospace,monospace;font-weight:700;color:var(--blue-800)">'+esc(u.username)+'</td><td style="font-weight:600">'+esc(u.fullName)+"</td>"+
-'<td><span class="badge '+(u.role==="admin"?"violet":u.role==="doctor"?"blue":"slate")+'">'+u.role.toUpperCase()+"</span></td>"+
-'<td style="font-size:11px;color:var(--slate-600)">'+(u.role==="admin"&&!u.custom?"Full access to all modules":u.permissions.map(p=>PERM_LABELS[p]||p).join(", "))+"</td>"+
-'<td><span class="badge '+(u.active?"green":"red")+'">'+(u.active?"Active":"Disabled")+"</span></td>"+
-"<td>"+(u.id===ADMIN_ID?'<div class="flex g8 fw"><button class="btn btn-neutral sm" data-edit="'+u.id+'">✏️</button><button class="btn btn-outline sm" title="ID card" data-idc="'+u.id+'">🪪</button>'+(isOwner()?'<button class="btn btn-outline sm" title="Force logout (all devices)" data-fo="'+u.id+'">⏏</button><button class="btn btn-outline sm" title="Login & permission history" data-hist="'+u.id+'">📜</button>':"")+'</div>':
-'<div class="flex g8 fw"><button class="btn btn-neutral sm" data-edit="'+u.id+'">✏️</button><button class="btn btn-outline sm" title="ID card" data-idc="'+u.id+'">🪪</button><button class="btn '+(u.active?"btn-warn":"btn-success")+' sm" data-tog="'+u.id+'">'+(u.active?"OFF":"ON")+'</button>'+(isOwner()?'<button class="btn btn-outline sm" title="Force logout (all devices)" data-fo="'+u.id+'">⏏</button><button class="btn btn-outline sm" title="Login & permission history" data-hist="'+u.id+'">📜</button>':"")+'<button class="btn btn-danger sm" data-del="'+u.id+'">🗑</button></div>')+"</td></tr>").join("");
-$$("[data-fo]").forEach(b=>b.onclick=async()=>{const u=app.users.find(x=>x.id===b.dataset.fo);if(!await confirmBox({title:"Force logout",message:u.username+" will be signed out on every device immediately.",confirmText:"FORCE LOGOUT"}))return;try{await api("POST","/api/users/"+encodeURIComponent(u.id)+"/revoke-sessions",{});toast("All sessions of "+u.username+" revoked")}catch(e){toast("Not done: "+(e.message||e),"error")}});
-$$("[data-hist]").forEach(b=>b.onclick=async()=>{const u=app.users.find(x=>x.id===b.dataset.hist);let lg=[];try{lg=await api("GET","/api/users/"+encodeURIComponent(u.id)+"/logins")}catch(e){toast("Could not load logins: "+(e.message||e),"error");return}
+const wardsAll=(app.leads||[]).filter(x=>x&&x._admWard===1);
+const uStatus=u=>u.status==="Archived"?"Archived":u.status==="Suspended"?"Suspended":u.active===false?"Disabled":"Active";
+const F=app._uf||(app._uf={q:"",dept:"",role:"",st:"",br:"",ward:"",shift:"",arch:false});
+let LL={};
+const list=()=>app.users.filter(u=>{const st=uStatus(u);if(st==="Archived"&&!F.arch&&F.st!=="Archived")return false;const q=F.q.toLowerCase();
+return(!q||[u.username,u.fullName,u.staffId,u.designation,u.mobile,u.department].some(x=>String(x||"").toLowerCase().includes(q)))&&(!F.dept||u.department===F.dept)&&(!F.role||u.role===F.role)&&(!F.st||st===F.st)&&(!F.br||(u.branch||"")===F.br)&&(!F.ward||(u.wards||[]).indexOf(F.ward)>=0)&&(!F.shift||(u.shiftName||"")===F.shift)});
+const cnt=(arr,f)=>{const m={};arr.forEach(x=>{const k=f(x)||"—";m[k]=(m[k]||0)+1});return Object.keys(m).sort().map(k=>[k,m[k]])};
+const chips=a=>a.map(x=>'<span class="badge slate" style="margin:2px">'+esc(x[0])+': <b>'+x[1]+'</b></span>').join("")||"—";
+const drawTiles=()=>{const all=app.users,c=st=>all.filter(u=>uStatus(u)===st).length;
+const live=all.filter(u=>uStatus(u)!=="Archived");
+$("#us-tiles").innerHTML=[["Total Users",live.length,"var(--blue-50)","#1e3a8a"],["Active",c("Active"),"var(--green-bg)","#065f46"],["Disabled",c("Disabled"),"var(--red-bg)","#9f1239"],["Suspended",c("Suspended"),"var(--amber-bg)","#92400e"],["Archived",c("Archived"),"var(--slate-100)","#475569"]]
+.map(x=>'<div class="mini-stat" style="background:'+x[2]+';color:'+x[3]+'"><div class="lbl">'+x[0]+'</div><div class="val">'+x[1]+'</div></div>').join("");
+$("#us-brk").innerHTML='<div style="font-size:12px"><b>Role-wise:</b> '+chips(cnt(live,u=>u.role))+'</div><div style="font-size:12px;margin-top:4px"><b>Department-wise:</b> '+chips(cnt(live,u=>u.department))+'</div>'+
+'<div style="font-size:12px;margin-top:4px"><b>Recent logins:</b> '+(Object.keys(LL).sort((a,b)=>String(LL[b]).localeCompare(String(LL[a]))).slice(0,5).map(k=>'<span class="badge blue" style="margin:2px">'+esc(k)+' • '+esc(String(LL[k]).slice(5))+'</span>').join("")||"—")+'</div>'+
+'<div style="font-size:12px;margin-top:4px" id="us-alerts"></div>'};
+const jh=(l)=>'<option value="">'+l+'</option>';
+const fillFilters=()=>{const dep=Array.from(new Set(app.users.map(u=>u.department).filter(Boolean))).sort(),rl=Array.from(new Set(app.users.map(u=>u.role).filter(Boolean))).sort(),sh=Array.from(new Set(app.users.map(u=>u.shiftName).filter(Boolean))).sort(),brs=Array.from(new Set(app.users.map(u=>u.branch).filter(Boolean))).sort();
+const set=(id,html,v)=>{const e=$(id);e.innerHTML=html;e.value=v||""};
+set("#uf-dept",jh("All departments")+dep.map(x=>'<option>'+esc(x)+'</option>').join(""),F.dept);set("#uf-role",jh("All roles")+rl.map(x=>'<option>'+esc(x)+'</option>').join(""),F.role);
+set("#uf-st",jh("All status")+["Active","Disabled","Suspended","Archived"].map(x=>'<option>'+x+'</option>').join(""),F.st);set("#uf-shift",jh("All shifts")+sh.map(x=>'<option>'+esc(x)+'</option>').join(""),F.shift);
+set("#uf-ward",jh("All wards")+wardsAll.map(w=>'<option value="'+esc(w.id)+'">'+esc(w.name)+'</option>').join(""),F.ward);
+if($("#uf-br"))set("#uf-br",jh("All branches")+brs.map(x=>'<option>'+esc(x)+'</option>').join(""),F.br)};
+const uHistory=async u=>{let lg=[];try{lg=await api("GET","/api/users/"+encodeURIComponent(u.id)+"/logins")}catch(e){toast("Could not load logins: "+(e.message||e),"error");return}
 let aud=[];try{aud=((await qGetAll("audit"))||[]).filter(a=>a.entity==="users"&&String(a.entityId)===String(u.id)).sort((x,y)=>String(y.ts).localeCompare(String(x.ts))).slice(0,40)}catch(e){}
-const ov=openModal("History — "+u.username,'<h3 class="mb">Permission & account changes</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>When</th><th>By</th><th>Action</th><th>Details</th></tr></thead><tbody>'+(aud.length?aud.map(a=>'<tr><td style="font-size:12px;white-space:nowrap">'+esc(String(a.ts).slice(0,16).replace("T"," "))+'</td><td>'+esc(a.user)+'</td><td>'+esc(a.action)+'</td><td style="font-size:12px">'+esc(a.details||"")+'</td></tr>').join(""):'<tr class="empty-row"><td colspan="4">No changes recorded yet</td></tr>')+'</tbody></table></div><h3 class="mt mb">Recent logins</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>When</th><th>Result</th><th>IP</th><th>Device</th></tr></thead><tbody>'+(lg.length?lg.map(l=>'<tr><td style="font-size:12px;white-space:nowrap">'+esc(l.ts)+'</td><td>'+(l.ok?'<span class="badge green">'+esc(l.reason||"ok")+'</span>':'<span class="badge red">'+esc(l.reason||"failed")+'</span>')+'</td><td>'+esc(l.ip)+'</td><td style="font-size:11px">'+esc(String(l.ua||"").slice(0,60))+'</td></tr>').join(""):'<tr class="empty-row"><td colspan="4">No logins</td></tr>')+'</tbody></table></div>','<button class="btn btn-neutral" data-close>Close</button>',true);ov.querySelector("[data-close]").onclick=()=>ov.remove()});
+const ov=openModal("History — "+u.username,'<h3 class="mb">Permission & account changes</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>When</th><th>By</th><th>Action</th><th>Details</th></tr></thead><tbody>'+(aud.length?aud.map(a=>'<tr><td style="font-size:12px;white-space:nowrap">'+esc(String(a.ts).slice(0,16).replace("T"," "))+'</td><td>'+esc(a.user)+'</td><td>'+esc(a.action)+'</td><td style="font-size:12px">'+esc(a.details||"")+'</td></tr>').join(""):'<tr class="empty-row"><td colspan="4">No changes recorded yet</td></tr>')+'</tbody></table></div><h3 class="mt mb">Recent logins</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>When</th><th>Result</th><th>IP</th><th>Device</th></tr></thead><tbody>'+(lg.length?lg.map(l=>'<tr><td style="font-size:12px;white-space:nowrap">'+esc(l.ts)+'</td><td>'+(l.ok?'<span class="badge green">'+esc(l.reason||"ok")+'</span>':'<span class="badge red">'+esc(l.reason||"failed")+'</span>')+'</td><td>'+esc(l.ip)+'</td><td style="font-size:11px">'+esc(String(l.ua||"").slice(0,60))+'</td></tr>').join(""):'<tr class="empty-row"><td colspan="4">No logins</td></tr>')+'</tbody></table></div>','<button class="btn btn-neutral" data-close>Close</button>',true);ov.querySelector("[data-close]").onclick=()=>ov.remove()};
+const uForce=async u=>{if(!await confirmBox({title:"Force logout",message:u.username+" will be signed out on every device immediately.",confirmText:"FORCE LOGOUT"}))return;try{await api("POST","/api/users/"+encodeURIComponent(u.id)+"/revoke-sessions",{});toast("All sessions of "+u.username+" revoked")}catch(e){toast("Not done: "+(e.message||e),"error")}};
+const protectedUser=u=>u.id===ADMIN_ID||u.id===app.user.id;
+const lastAdmin=u=>u.role==="admin"&&app.users.filter(x=>x.role==="admin"&&uStatus(x)==="Active").length<=1;
+const uSetStatus=async(u,st,why)=>{if(protectedUser(u)&&st!=="Active"){toast("This account cannot be "+st.toLowerCase()+" (fixed admin or the account you are using)","error");return}
+if(st!=="Active"&&lastAdmin(u)){toast("At least one active administrator must remain","error");return}
+const nowI=new Date().toISOString(),patch=st==="Active"?{status:"Active",active:true,suspendReason:"",reactivatedAt:nowI}:st==="Suspended"?{status:"Suspended",active:false,suspendReason:why||"",suspendedAt:nowI}:st==="Archived"?{status:"Archived",active:false,archivedAt:nowI}:{status:"Disabled",active:false};
+try{await qPut("users",Object.assign({},u,patch));await audit(app.user.username,"STATUS","users",u.id,u.username+" → "+st+(why?" ("+why+")":""));await loadData();toast(u.username+": "+st);pageUsers()}catch(e){toast("Not saved: "+(e.message||e),"error")}};
+const uDelete=async u=>{if(protectedUser(u)){toast("This account cannot be deleted","error");return}if(lastAdmin(u)){toast("At least one administrator account must remain","error");return}
+if(!await confirmBox({title:"Delete User Account (permanent)",message:'Normal tareeqa Archive hai (history aur billing ka naam mehfooz rehta hai). Phir bhi "'+u.username+'" ko hamesha ke liye delete karna hai?',danger:true,confirmText:"DELETE USER",requireText:"DELETE"}))return;
+await removeRecord("users",u.id);await audit(app.user.username,"DELETE","users",u.id,u.username);toast("User deleted","info");pageUsers()};
+const tmpPw=()=>{const a="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";let o="";crypto.getRandomValues(new Uint32Array(10)).forEach(x=>o+=a[x%a.length]);return o+"7"};
+const uReset=u=>{const t=tmpPw();const ov=openModal("🔑 Reset password — "+u.username,'<div class="field"><label>Temporary password</label><input class="inp" id="rp-pw" value="'+esc(t)+'" style="font-family:ui-monospace,monospace;font-weight:700"><div class="hint">Ye sirf ek dafa dikhta hai. User ko bata dein; pehle login par wo apna password khud banayega. Purane sessions band ho jayenge.</div></div><label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="rp-must" checked> Pehle login par password badalna lazmi</label>','<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-outline" id="rp-copy">📋 Copy</button><button class="btn btn-success" id="rp-go">✅ RESET</button>');
+ov.querySelector("[data-close]").onclick=()=>ov.remove();ov.querySelector("#rp-copy").onclick=()=>{try{navigator.clipboard.writeText(ov.querySelector("#rp-pw").value);toast("Copied")}catch(e){toast("Copy nahi hua","error")}};
+ov.querySelector("#rp-go").onclick=async()=>{const pw=ov.querySelector("#rp-pw").value.trim();if(pw.length<ZC.sec.minPass||(ZC.sec.needNum&&!(/[A-Za-z]/.test(pw)&&/\d/.test(pw)))){toast("Password must be at least "+ZC.sec.minPass+" characters"+(ZC.sec.needNum?" with letters and numbers":""),"error");return}
+try{await qPut("users",Object.assign({},u,{password:pw,mustChange:ov.querySelector("#rp-must").checked}));await audit(app.user.username,"RESET_PASSWORD","users",u.id,u.username);toast("Password reset: "+u.username);ov.remove();await loadData();pageUsers()}catch(e){toast("Not saved: "+(e.message||e),"error")}}};
+const uProfile=u=>{if(!u)return;const rows=[["Staff ID",u.staffId],["Full name",u.fullName],["Username",u.username],["Designation",u.designation],["Department",u.department],["Role",u.role],["Branch",u.branch||"All"],["Wards",(u.wards||[]).map(id=>(wardsAll.find(w=>w.id===id)||{}).name).filter(Boolean).join(", ")],["Shift",u.shiftName?u.shiftName+" "+(u.shiftStart||"")+(u.shiftEnd?"–"+u.shiftEnd:""):"Any time"],["Mobile",u.mobile],["Email",u.email],["CNIC",u.cnic],["Joining date",u.joiningDate?fmtDate(u.joiningDate):""],["Reporting manager",u.reportingManager],["Registration No (PMDC etc.)",u.regNo],["Status",uStatus(u)+(u.suspendReason?" — "+u.suspendReason:"")],["Last login",LL[String(u.username||"").toLowerCase()]||""],["Created",String(u.createdAt||"").slice(0,10)]];
+const ov=openModal("👁 Profile — "+(u.fullName||u.username),'<div class="grid g2">'+rows.map(r=>'<div class="info-tile"><div class="lbl">'+esc(r[0])+'</div><div class="val">'+esc(r[1]||"—")+'</div></div>').join("")+'</div>','<button class="btn btn-neutral" data-close>Close</button><button class="btn btn-outline" id="pv-id">🪪 ID Card</button>'+(isOwner()?'<button class="btn btn-primary" id="pv-edit">✏️ Edit</button>':""),true);
+ov.querySelector("[data-close]").onclick=()=>ov.remove();ov.querySelector("#pv-id").onclick=()=>{ov.remove();idCardModal([zmPersonCard("user",u)])};const pe=ov.querySelector("#pv-edit");if(pe)pe.onclick=()=>{ov.remove();userModal(u)}};
+const uMore=u=>{if(!u)return;const own=isOwner(),st=uStatus(u);
+const B=(id,t,c)=>'<button class="btn '+(c||"btn-outline")+' block" style="margin-bottom:8px;text-align:left" data-um="'+id+'">'+t+'</button>';
+const ov=openModal("⋯ "+(u.fullName||u.username),(own?B("reset","🔑 Reset password")+B("force","⏏ Force logout (all devices)")+B("hist","📜 Login & activity history")+
+(st==="Active"?B("susp","⏸ Suspend (temporary)","btn-warn")+B("dis","⛔ Disable account","btn-warn")+B("arch","📦 Archive (hide, keep history)","btn-warn"):B("react","▶ Reactivate account","btn-success")+(st!=="Archived"?B("arch","📦 Archive (hide, keep history)","btn-warn"):""))+B("del","🗑 Delete permanently","btn-danger"):
+B("hist","📜 Login & activity history"))+'<div class="hint">Account badalne ke kaam sirf Owner kar sakta hai.</div>','<button class="btn btn-neutral" data-close>Close</button>');
+ov.querySelector("[data-close]").onclick=()=>ov.remove();
+ov.querySelectorAll("[data-um]").forEach(b=>b.onclick=async()=>{const k=b.dataset.um;ov.remove();
+if(k==="reset")uReset(u);else if(k==="force")uForce(u);else if(k==="hist")uHistory(u);else if(k==="del")uDelete(u);
+else if(k==="react")uSetStatus(u,"Active");else if(k==="dis")uSetStatus(u,"Disabled");
+else if(k==="susp"){const w=prompt("Suspend karne ki wajah (optional):","");if(w===null)return;uSetStatus(u,"Suspended",w.trim())}
+else if(k==="arch"){if(await confirmBox({title:"Archive user",message:u.username+" ka login band ho jayega aur list se hat jayega. Purana clinical aur billing record us ke naam par mehfooz rehta hai.",confirmText:"ARCHIVE"}))uSetStatus(u,"Archived")}})};
+const uExport=()=>{const L=list();downloadCSV("users_"+today()+".csv",["Staff ID","Full Name","Username","Designation","Department","Role","Branch","Wards","Shift","Status","Mobile","Email","Joining Date","Last Login"],
+L.map(u=>[u.staffId||"",u.fullName||"",u.username||"",u.designation||"",u.department||"",u.role||"",u.branch||"",(u.wards||[]).map(id=>(wardsAll.find(w=>w.id===id)||{}).name).filter(Boolean).join("; "),u.shiftName||"",uStatus(u),u.mobile||"",u.email||"",u.joiningDate||"",LL[String(u.username||"").toLowerCase()]||""]))};
+const draw=()=>{drawTiles();
+const L=list();
+$("#us-rows").innerHTML=L.length?L.map(u=>{const st=uStatus(u),wn=(u.wards||[]).map(id=>(wardsAll.find(w=>w.id===id)||{}).name).filter(Boolean).join(", ");
+const av=u.photo?'<img src="'+u.photo+'" style="width:30px;height:30px;border-radius:50%;object-fit:cover">':'<div style="width:30px;height:30px;border-radius:50%;background:var(--blue-100);color:var(--blue-800);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px">'+esc(String(u.fullName||u.username||"?").trim().charAt(0).toUpperCase())+'</div>';
+return '<tr><td style="font-size:11px;font-weight:700;white-space:nowrap">'+esc(u.staffId||"—")+'</td><td>'+av+'</td>'+
+'<td><b>'+esc(u.fullName||u.username)+'</b><div style="font-family:ui-monospace,monospace;font-size:11px;color:var(--blue-800)">'+esc(u.username)+'</div></td>'+
+'<td style="font-size:12px">'+esc(u.designation||"—")+'</td><td style="font-size:12px">'+esc(u.department||"—")+'</td>'+
+'<td><span class="badge '+(u.role==="admin"?"violet":u.role==="doctor"?"blue":"slate")+'">'+esc(String(u.role||"").toUpperCase())+'</span></td>'+
+((app.branchMax||1)>1?'<td style="font-size:12px">'+esc(u.branch||"All")+'</td>':"")+
+'<td style="font-size:11px;max-width:140px">'+esc(wn||"—")+'</td><td style="font-size:11px;white-space:nowrap">'+esc(u.shiftName?u.shiftName+(u.shiftStart?" "+u.shiftStart+"–"+u.shiftEnd:""):"Any")+'</td>'+
+'<td><span class="badge '+(st==="Active"?"green":st==="Suspended"?"amber":st==="Archived"?"slate":"red")+'">'+st+'</span>'+(u.mustChange?'<div style="font-size:10px;color:#92400e">temp password</div>':"")+'</td>'+
+'<td style="font-size:11px;white-space:nowrap">'+esc(LL[String(u.username||"").toLowerCase()]||"—")+'</td>'+
+'<td><div class="flex g8"><button class="btn btn-neutral sm" title="Edit" data-edit="'+u.id+'">✏️</button><button class="btn btn-outline sm" title="Profile" data-uview="'+u.id+'">👁</button><button class="btn btn-outline sm" title="ID card" data-idc="'+u.id+'">🪪</button><button class="btn btn-outline sm" title="More actions" data-umore="'+u.id+'">⋯</button></div></td></tr>'}).join(""):'<tr class="empty-row"><td colspan="13">No users match</td></tr>';
+$$("[data-uview]").forEach(b=>b.onclick=()=>uProfile(app.users.find(x=>x.id===b.dataset.uview)));
+$$("[data-umore]").forEach(b=>b.onclick=()=>uMore(app.users.find(x=>x.id===b.dataset.umore)));
 $$("[data-edit]").forEach(b=>b.onclick=()=>userModal(app.users.find(x=>x.id===b.dataset.edit)));
 $$("[data-idc]").forEach(b=>b.onclick=()=>{const u=app.users.find(x=>x.id===b.dataset.idc);if(u)idCardModal([zmPersonCard("user",u)],{onPhoto:can("users")?async(ph)=>{const rec=Object.assign({},u,{photo:ph,password:""});await qPut("users",rec);upsertLocal("users",Object.assign({},u,{photo:ph}));u.photo=ph}:null})});
-$$("[data-tog]").forEach(b=>b.onclick=async()=>{const u=app.users.find(x=>x.id===b.dataset.tog);await qPut("users",Object.assign({},u,{active:!u.active}));await loadData();pageUsers()});
-$$("[data-del]").forEach(b=>b.onclick=async()=>{const u=app.users.find(x=>x.id===b.dataset.del);
-if(u.id===app.user.id){toast("You cannot delete the account you are logged in with","error");return}
-if(u.role==="admin"&&app.users.filter(x=>x.role==="admin").length<=1){toast("At least one administrator account must remain","error");return}
-if(!await confirmBox({title:"Delete User Account",message:'Permanently delete the user "'+u.username+'"? Their past activity records will remain in the audit log.',danger:true,confirmText:"DELETE USER",requireText:"DELETE"}))return;
-await removeRecord("users",u.id);await audit(app.user.username,"DELETE","users",u.id,u.username);toast("User deleted","info");pageUsers()});
 };
-$("#page").innerHTML='<div class="card"><div class="card-h"><div><h2>User Accounts & Permissions</h2><div class="sub">Accounts are stored in the server database</div></div><button class="btn btn-success sm" id="us-add">➕ ADD USER</button></div>'+
-'<div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Username</th><th>Full Name</th><th>Role</th><th>Modules Allowed</th><th>Status</th><th>Actions</th></tr></thead><tbody id="us-rows"></tbody></table></div></div></div>'+
+$("#page").innerHTML='<div class="grid mb" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr))" id="us-tiles"></div><div class="card mb"><div class="card-b" id="us-brk"></div></div>'+
+'<div class="card"><div class="card-h"><div><h2>User Management</h2><div class="sub">Accounts are stored in the server database. Delete ki jagah Archive use karein.</div></div><div class="flex g8 fw"><button class="btn btn-outline sm" id="us-exp">⬇ EXPORT</button><button class="btn btn-success sm" id="us-add">➕ ADD USER</button></div></div>'+
+'<div class="card-b"><div class="grid g4 mb"><input class="inp" id="uf-q" placeholder="🔍 Name / username / staff ID / mobile" value="'+esc(F.q)+'"><select class="inp" id="uf-dept"></select><select class="inp" id="uf-role"></select><select class="inp" id="uf-st"></select>'+
+((app.branchMax||1)>1?'<select class="inp" id="uf-br"></select>':"")+'<select class="inp" id="uf-ward"></select><select class="inp" id="uf-shift"></select><label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="uf-arch" '+(F.arch?"checked":"")+'> Archived bhi dikhayen</label></div>'+
+'<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Staff ID</th><th></th><th>Name</th><th>Designation</th><th>Department</th><th>Role</th>'+((app.branchMax||1)>1?'<th>Branch</th>':"")+'<th>Ward</th><th>Shift</th><th>Status</th><th>Last Login</th><th>Actions</th></tr></thead><tbody id="us-rows"></tbody></table></div></div></div>'+
 '<div class="card"><div class="card-h"><h2>Recent Activity (Audit Log)</h2><div class="sub">Every important action is recorded in the database</div></div><div class="card-b">'+
 '<div style="max-height:320px;overflow:auto"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date / Time</th><th>User</th><th>Action</th><th>Module</th><th>Reference</th><th>Details</th></tr></thead><tbody>'+
 (app.audit.length?app.audit.slice(0,150).map(a=>
 '<tr><td style="font-size:12px;white-space:nowrap">'+new Date(a.ts).toLocaleString()+'</td><td style="font-size:12px;font-weight:600">'+esc(a.user)+"</td>"+
 '<td><span class="badge '+(a.action==="DELETE"?"red":a.action==="CREATE"?"green":"blue")+'">'+esc(a.action)+'</span></td><td style="font-size:12px">'+esc(a.entity)+'</td><td style="font-family:ui-monospace,monospace;font-size:11px">'+esc(a.entityId)+'</td><td style="font-size:12px;color:var(--slate-600)">'+esc(a.details)+"</td></tr>").join(""):
 '<tr class="empty-row"><td colspan="6">No activity yet</td></tr>')+"</tbody></table></div></div></div></div>";
-$("#us-add").onclick=()=>userModal({id:"",username:"",password:"",fullName:"",role:"reception",permissions:RECEPTION_PERMS.slice(),active:true});
+$("#us-add").onclick=()=>userModal({id:"",username:"",password:"",fullName:"",role:"reception",permissions:RECEPTION_PERMS.slice(),active:true,status:"Active",mustChange:true});
+$("#us-exp").onclick=uExport;
+fillFilters();
+[["#uf-dept","dept"],["#uf-role","role"],["#uf-st","st"],["#uf-br","br"],["#uf-ward","ward"],["#uf-shift","shift"]].forEach(x=>{const e=$(x[0]);if(e)e.onchange=()=>{F[x[1]]=e.value;draw()}});
+$("#uf-q").oninput=e=>{F.q=e.target.value;draw()};$("#uf-arch").onchange=e=>{F.arch=e.target.checked;draw()};
 draw();
+api("GET","/api/users/last-logins").then(m=>{LL=m||{};draw()}).catch(()=>{});
+if(isOwner())api("GET","/api/security/summary").then(r=>{const n=(r&&r.alerts||[]).length,el=$("#us-alerts");if(el)el.innerHTML="<b>Security alerts:</b> "+(n?'<span class="badge red">'+n+'</span> <a href="#security" style="font-size:12px">Security Center kholein</a>':'<span class="badge green">none</span>')}).catch(()=>{});
 function userModal(u){
 const ov=openModal(u.id?"Edit User — "+u.username:"Add New User",
 '<div class="grid g2">'+
@@ -8258,6 +8343,18 @@ const ov=openModal(u.id?"Edit User — "+u.username:"Add New User",
 '<div class="field"><label>Password '+(u.id?'<span style="font-weight:500;color:var(--slate-500)">(leave empty = keep the old one)</span>':'<span class="req">*</span>')+'</label><input class="inp" id="um-pass" type="password" value="" placeholder="'+(u.id?'••••••••  (enter only if you want to change it)':'New password')+'" autocomplete="new-password'+(u.id===ADMIN_ID?'" readonly title="Username/password are controlled from the clinic setup':'')+'"></div>'+
 '<div class="field"><label>Full Name</label><input class="inp" id="um-name" value="'+esc(u.fullName)+'"></div>'+
 '<div class="field"><label>Role</label><select class="inp" id="um-role"'+(u.id===ADMIN_ID?' disabled':'')+'><option value="admin" '+(u.role==="admin"?"selected":"")+">Admin — full access</option><option value=\"reception\" "+(u.role==="reception"?"selected":"")+">Reception — counter operations</option><option value=\"doctor\" "+(u.role==="doctor"?"selected":"")+">Doctor — patient records</option><option value=\"medicalstore\" "+(u.role==="medicalstore"?"selected":"")+">Medical Store — Medical Store only</option><option value=\"lab\" "+(u.role==="lab"?"selected":"")+">Lab — Lab module only</option><option value=\"nurse\" "+(u.role==="nurse"?"selected":"")+">Nurse — Nursing observations</option><option value=\"distributor\" "+(u.role==="distributor"?"selected":"")+">Distributor — Distributor Portal only</option>"+[["cashier","Cashier — billing and payments"],["radiologist","Radiologist — ultrasound / imaging"],["pharmacist","Pharmacist — medicine stock"],["accountant","Accountant — billing, expenses, reports"],["hr","HR — staff and attendance"],["storemanager","Store Manager — stock and reports"],["labsupervisor","Lab Supervisor — lab, verification, reports"],["wardmanager","Ward Manager — nursing, wards, reports"],["auditor","Auditor — view reports only"]].map(r=>"<option value=\""+r[0]+"\" "+(u.role===r[0]?"selected":"")+">"+r[1]+"</option>").join("")+"</select></div></div>"+
+'<div style="margin:6px 0 12px;border:2px solid #2563eb;border-radius:10px;padding:10px"><b>🧑‍⚕️ Staff profile</b><div class="grid g2" style="margin-top:8px">'+
+'<div class="field"><label>Staff ID</label><input class="inp" id="um-sid" value="'+esc(u.staffId||"")+'" placeholder="Khali = khud ban jayega"></div>'+
+'<div class="field"><label>Designation</label><input class="inp" id="um-des" value="'+esc(u.designation||"")+'" placeholder="Staff Nurse, Consultant…"></div>'+
+'<div class="field"><label>Department</label><input class="inp" id="um-dep" list="um-depl" value="'+esc(u.department||"")+'"><datalist id="um-depl">'+["OPD","IPD","Emergency","Laboratory","Radiology","Pharmacy","Accounts","HR","Administration","Nursing","OT","ICU"].map(x=>'<option value="'+x+'">').join("")+'</datalist></div>'+
+'<div class="field"><label>Mobile</label><input class="inp" id="um-mob" inputmode="tel" value="'+esc(u.mobile||"")+'"></div>'+
+'<div class="field"><label>Email</label><input class="inp" id="um-mail" type="email" value="'+esc(u.email||"")+'"></div>'+
+'<div class="field"><label>CNIC</label><input class="inp" id="um-cnic" inputmode="numeric" placeholder="35202-1234567-1" value="'+esc(u.cnic||"")+'"></div>'+
+'<div class="field"><label>Joining date</label><input class="inp" id="um-join" type="date" value="'+esc(u.joiningDate||"")+'"></div>'+
+'<div class="field"><label>Reporting manager</label><input class="inp" id="um-mgr" value="'+esc(u.reportingManager||"")+'"></div>'+
+'<div class="field"><label>Registration No (PMDC / PNC …)</label><input class="inp" id="um-reg" value="'+esc(u.regNo||"")+'"></div>'+
+'<div class="field"><label>Photo</label><div style="display:flex;gap:8px;align-items:center"><img id="um-pic" src="'+(u.photo||"")+'" style="width:40px;height:40px;border-radius:50%;object-fit:cover;background:var(--slate-100);'+(u.photo?"":"visibility:hidden")+'"><input type="file" id="um-file" accept="image/*" class="inp"></div></div></div>'+
+'<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:6px"><input type="checkbox" id="um-must" '+(u.id?(u.mustChange?"checked":""):"checked")+'> Naya / badla hua password temporary ho — pehle login par user se naya password banwayein</label></div>'+
 '<div><p style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--slate-600);margin-bottom:8px">Module Permissions</p><div id="um-perms"></div></div><div id="um-scope"></div>',
 '<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="um-save">💾 SAVE USER</button>');
 let role=u.role,perms=(u.id===ADMIN_ID&&!u.custom?ALL_PERMS.slice():u.permissions.slice()),denied=(u.denied||[]).slice();
@@ -8300,21 +8397,30 @@ $("#um-role",ov).addEventListener("change",e=>{role=e.target.value;
 perms=role==="admin"?ALL_PERMS.slice():role==="doctor"?DOCTOR_PERMS.slice():role==="nurse"?NURSE_PERMS.slice():role==="medicalstore"?MEDICAL_STORE_PERMS.slice():role==="lab"?LAB_PERMS.slice():role==="distributor"?["distributor"]:ROLE_PRESETS[role]?ROLE_PRESETS[role].slice():RECEPTION_PERMS.slice();drawPerms()});
 ov.querySelector("[data-close]").onclick=()=>ov.remove();
 ov.querySelector("#um-save").onclick=async()=>{
-if(u.id===ADMIN_ID){const ao=Object.assign({},u,{permissions:perms.slice(),denied:keepDen(),subAllow:subSave(),custom:true,setAllow:setAllow.slice(),fullName:$("#um-name",ov).value.trim()||u.fullName});await qPut("users",ao);await audit(app.user.username,"UPDATE","users",ao.id,u.username+" (admin permissions)");await loadData();toast("Administrator access updated");ov.remove();pageUsers();return}
+const pf=(()=>{const v=id=>$(id,ov).value.trim();const o={staffId:v("#um-sid"),designation:v("#um-des"),department:v("#um-dep"),mobile:v("#um-mob"),email:v("#um-mail"),cnic:v("#um-cnic"),joiningDate:v("#um-join"),reportingManager:v("#um-mgr"),regNo:v("#um-reg")};
+if(o.email&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(o.email)){toast("Email is not valid","error");return null}
+if(o.cnic&&!/^\d{5}-?\d{7}-?\d$/.test(o.cnic)){toast("CNIC must be 13 digits (35202-1234567-1)","error");return null}
+if(o.mobile&&!/^[+\d][\d\s-]{6,16}$/.test(o.mobile)){toast("Mobile number is not valid","error");return null}
+if(!o.staffId){if(u.staffId)o.staffId=u.staffId;else{const mx=app.users.map(x=>parseInt(String(x.staffId||"").replace(/\D/g,""),10)||0).reduce((a,b)=>Math.max(a,b),0);o.staffId="ST-"+String(mx+1).padStart(4,"0")}}
+if(app.users.some(x=>x.id!==u.id&&String(x.staffId||"").toLowerCase()===o.staffId.toLowerCase())){toast("That Staff ID is already used","error");return null}
+o.photo=ov._photo!==undefined?ov._photo:(u.photo||"");return o})();
+if(!pf)return;
+if(u.id===ADMIN_ID){const ao=Object.assign({},u,pf,{permissions:perms.slice(),denied:keepDen(),subAllow:subSave(),custom:true,setAllow:setAllow.slice(),fullName:$("#um-name",ov).value.trim()||u.fullName});await qPut("users",ao);await audit(app.user.username,"UPDATE","users",ao.id,u.username+" (admin permissions)");await loadData();toast("Administrator access updated");ov.remove();pageUsers();return}
 const un=$("#um-user",ov).value.trim(),pw=$("#um-pass",ov).value.trim();
 if(un.toLowerCase()===ADMIN_USER.toLowerCase()){toast("That username is reserved for the fixed administrator account","error");return}
 if(!un){toast("Username is required","error");return}
 if(!pw&&!u.id){toast("Password is required","error");return}
 if(pw&&(pw.length<ZC.sec.minPass||(ZC.sec.needNum&&!(/[A-Za-z]/.test(pw)&&/\d/.test(pw))))){toast("Password must be at least "+ZC.sec.minPass+" characters"+(ZC.sec.needNum?" with letters and numbers":""),"error");return}
 if(app.users.some(x=>x.username.toLowerCase()===un.toLowerCase()&&x.id!==u.id)){toast("That username already exists","error");return}
-const obj={id:u.id||id("usr"),username:un,password:pw,fullName:$("#um-name",ov).value.trim()||un,role:role,
-denied:(role==="admin"?[]:keepDen()),subAllow:(role==="admin"?null:subSave()),permissions:role==="admin"?ALL_PERMS.slice():role==="medicalstore"?MEDICAL_STORE_PERMS.slice():role==="lab"?LAB_PERMS.slice():perms,active:u.active!==undefined?u.active:true,createdAt:u.createdAt||new Date().toISOString()};
+const obj=Object.assign({},u,pf,{id:u.id||id("usr"),username:un,password:pw,fullName:$("#um-name",ov).value.trim()||un,role:role,
+denied:(role==="admin"?[]:keepDen()),subAllow:(role==="admin"?null:subSave()),permissions:role==="admin"?ALL_PERMS.slice():role==="medicalstore"?MEDICAL_STORE_PERMS.slice():role==="lab"?LAB_PERMS.slice():perms,active:u.active!==undefined?u.active:true,status:u.status||"Active",mustChange:pw?$("#um-must",ov).checked:(u.mustChange===true),createdAt:u.createdAt||new Date().toISOString()});
 if(ov._scope){const sc=ov._scope;if(sc.shiftStart&&!sc.shiftEnd){toast("Set the shift end time","error");return}obj.branch=sc.branch;obj.wards=sc.wards.slice();obj.shiftName=sc.shiftName;obj.shiftStart=sc.shiftStart;obj.shiftEnd=sc.shiftEnd}
 if(role!=="admin"&&perms.indexOf("settings")>=0)obj.setAllow=setAllow.slice();
 await qPut("users",obj);await audit(app.user.username,u.id?"UPDATE":"CREATE","users",obj.id,un+" ("+role+")");
 await loadData();toast(u.id?"User updated":"User created");ov.remove();pageUsers();
 };
 drawPerms();
+$("#um-file",ov).onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const ph=await zmPhotoSquare(f,240);ov._photo=ph;const im=$("#um-pic",ov);im.src=ph;im.style.visibility="visible"}catch(x){toast("Photo could not be used: "+(x.message||x),"error")}};
 /* Branch / Ward / Shift access — server enforce karta hai (scope.js) */
 if(u.id!==ADMIN_ID){const sc={branch:u.branch||"",wards:(u.wards||[]).slice(),shiftName:u.shiftName||"",shiftStart:u.shiftStart||"",shiftEnd:u.shiftEnd||""};
 ov._scope=sc;
