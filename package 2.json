@@ -1,0 +1,18 @@
+{
+  "name": "zainmed",
+  "version": "1.0.0",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "security:secrets": "node generate-secrets.js",
+    "test": "node --test security.test.js plans.test.js ops.test.js hms.test.js webhooks.test.js scope.test.js scope.server.test.js transfer.test.js account.test.js mfa.test.js mfa.server.test.js fin.test.js"
+  },
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "mysql2": "^3.11.0"
+  }
+}

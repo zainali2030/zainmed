@@ -2524,6 +2524,29 @@ async function labPrepare(req, res, id, b) {
   if (old && old.doctorApprovalStatus !== "Approved" && b.doctorApprovalStatus !== "Approved" && old.criticalNotifiedTo && !b.criticalNotifiedTo && Array.isArray(b.criticalValues) && b.criticalValues.length) b.criticalNotifiedTo = old.criticalNotifiedTo;
   return b;
 }
+/* ---- Ek naam = ek record: Lab / Ultrasound / Injection tests aur dawai ka naam dobara save nahi hota (server par, browser bypass nahi kar sakta) ---- */
+const nameKey = s => String(s == null ? "" : s).toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, "");
+function uniqKind(store, o) { return store === "tests" ? "tests" : (store === "inventory" && o && o.kind === "product") ? "product" : null; }
+function uniqKey(kind, o) { return kind === "tests" ? String(o.type || "lab") + "|" + nameKey(o.name) : nameKey(o.name) + "|" + nameKey(o.company); }
+async function uniqLoad(req, kind) {
+  const sql = kind === "tests"
+    ? "SELECT id, JSON_UNQUOTE(JSON_EXTRACT(data,'$.name')) AS n, JSON_UNQUOTE(JSON_EXTRACT(data,'$.type')) AS t FROM records WHERE clinic=? AND store='tests'"
+    : "SELECT id, JSON_UNQUOTE(JSON_EXTRACT(data,'$.name')) AS n, JSON_UNQUOTE(JSON_EXTRACT(data,'$.company')) AS c FROM records WHERE clinic=? AND store='inventory' AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.kind'))='product'";
+  const [rows] = await pool.query(sql, [req.clinic]);
+  const m = new Map();
+  for (const r of rows) { const k = uniqKey(kind, kind === "tests" ? { type: r.t || "lab", name: r.n } : { name: r.n, company: r.c == null || r.c === "null" ? "" : r.c }); if (!m.has(k)) m.set(k, String(r.id)); }
+  return m;
+}
+async function uniqGuard(req, store, obj, id) {
+  const kind = uniqKind(store, obj); if (!kind || !obj || typeof obj !== "object") return null;
+  if (!nameKey(obj.name)) return kind === "tests" ? "Test name is required." : "Medicine name is required.";
+  const key = uniqKey(kind, obj);
+  const [r] = await pool.query("SELECT data FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, store, String(id)]);
+  if (r.length) { try { const old = JSON.parse(r[0].data); if ((old.kind === "product" || kind === "tests") && uniqKey(kind, old) === key) return null; } catch (_) {} }
+  const m = await uniqLoad(req, kind), hit = m.get(key);
+  if (hit && hit !== String(id)) return "'" + String(obj.name).trim() + "' is already in the list — the same name cannot be added again.";
+  return null;
+}
 app.put("/api/:store", async (req, res) => {
   if (!okStore(req, res) || !storeWriteOk(req, res, req.params.store)) return;
   const id = recId(req.body);
@@ -2542,6 +2565,7 @@ app.put("/api/:store", async (req, res) => {
     }
     const gErr = await actGuard(req, req.params.store, req.body); if (gErr) return res.status(403).json({ error: gErr });
     if (req.params.store === "inventory") { const iErr = await invGuard(req, req.body); if (iErr) return res.status(iErr.code || 400).json({ error: iErr.msg }); }
+    { const uErr = await uniqGuard(req, req.params.store, req.body, id); if (uErr) return res.status(409).json({ error: uErr, code: "DUPLICATE" }); }
     let body = req.params.store === "users" ? await prepUser(req.clinic, req.body) : req.body;
     let oldRec = null;
     const branchStore = req.maxBranches > 1 && (SCOPE.BRANCH_STORES.indexOf(req.params.store) >= 0 || (req.params.store === "hms" && body && !body.admissionId));
@@ -2595,7 +2619,8 @@ app.post("/api/:store/bulk", async (req, res) => {
   if (req.params.store === "nursing" && !req.owner) return res.status(403).json({ error: "Nursing observations must be created one at a time and cannot be bulk edited." });
   try {
     /* ek ek record ki jagah chhote chhote batch mein (tez + database par kam load) */
-    let chunk = [], bytes = 0, saved = 0;
+    let chunk = [], bytes = 0, saved = 0, skipped = 0;
+    let uMap = null, uKind = null;   /* tests / dawai: same naam wale record chup-chaap skip (seed, import, common-tests ke liye) */
     const flush = async () => {
       if (!chunk.length) return;
       const sql = "INSERT " + (["audit","nursing"].includes(req.params.store) ? "IGNORE " : "") + "INTO records (clinic,store,id,data) VALUES " + chunk.map(() => "(?,?,?,?)").join(",") + (["audit","nursing"].includes(req.params.store) ? "" : " ON DUPLICATE KEY UPDATE data=VALUES(data)");
@@ -2607,6 +2632,14 @@ app.post("/api/:store/bulk", async (req, res) => {
     const bulkNames = bulkBranch ? (await loadBranches(req.clinic)).filter(b => b.active).map(b => b.name) : [];
     for (let obj of arr) {
       const id = recId(obj); if (!id) continue;
+      { const k0 = uniqKind(req.params.store, obj);
+        if (k0) {
+          if (!uMap || uKind !== k0) { uKind = k0; uMap = await uniqLoad(req, k0); }
+          if (!nameKey(obj.name)) { skipped++; continue; }
+          const k = uniqKey(k0, obj), hit = uMap.get(k);
+          if (hit && hit !== String(id)) { skipped++; continue; }
+          uMap.set(k, String(id));
+        } }
       if (bulkBranch && obj && typeof obj === "object" && !String(obj.branch || "").trim()) obj.branch = SCOPE.stampBranch(req.owner ? { role: "owner" } : req.user, req.get("x-branch"), bulkNames, null);
       { const gErr = await actGuard(req, req.params.store, obj); if (gErr) return res.status(403).json({ error: gErr }); }
       if (req.params.store === "inventory") { const iErr = await invGuard(req, obj); if (iErr) return res.status(iErr.code || 400).json({ error: iErr.msg }); }
@@ -2618,7 +2651,7 @@ app.post("/api/:store/bulk", async (req, res) => {
     }
     await flush();
     if (req.params.store === "users") dropUserCache(req.clinic);
-    res.json({ saved });
+    res.json({ saved, skipped });
   } catch (e) { res.status(e.status || 500).json({ error: errMsg(e) }); }
 });
 app.delete("/api/:store/:id", async (req, res) => {

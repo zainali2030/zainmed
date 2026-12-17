@@ -955,6 +955,7 @@ const NAV=[
 {key:"mar",label:"Nursing Care (MAR, I/O, Care plan)",icon:"💉",perm:"nursing"},
 {key:"rxdispense",label:"Rx Dispensing",icon:"💊",perm:"inventory"},
 {key:"ownerdash",label:"Owner Dashboard",icon:"🏛️",perm:"users"},
+{key:"finance",label:"Finance & Accounts",icon:"💹",perm:"reports"},
 {key:"security",label:"Security Center (Owner)",icon:"🔐",perm:"users"},
 {key:"branches",label:"Branches",icon:"🏢",perm:"settings"},
 {key:"myaccount",label:"My Account & Sessions",icon:"👤",perm:"dashboard"},
@@ -1092,7 +1093,7 @@ try{await api("POST","/api/master/notices",{title:m.querySelector("#om-t").value
 document.addEventListener("click",function(e){const b=e.target&&e.target.closest?e.target.closest("button,.btn"):null;if(!b||b.classList.contains("test-chip")||b.hasAttribute("data-tc")||b.dataset.noonce!==undefined)return;
 const lbl=((b.id||"")+" "+(b.textContent||"")).toLowerCase();if(!/save|print|submit|add |\badd\b|create|bhej|record|approve|deliver|confirm|renew|paid|pay\b/.test(lbl)||b.closest("[data-noonce]"))return;
 if(/qty|plus|minus/.test(lbl)||(b.textContent||"").trim().length<2)return;
-const now=Date.now();if(b._zmT&&now-b._zmT<1800){e.stopImmediatePropagation();e.preventDefault();if(typeof toast==="function"&&now-(window._zmDT||0)>1500){window._zmDT=now;toast("Already done — no need to click again","info")}return}
+const now=Date.now();if(b._zmT&&(now-b._zmT<1800||(window._zmInfl>0&&now-b._zmT<20000))){e.stopImmediatePropagation();e.preventDefault();if(typeof toast==="function"&&now-(window._zmDT||0)>1500){window._zmDT=now;toast("Already done — no need to click again","info")}return}
 b._zmT=now},true);
 /* ===== PAYMENT REQUEST (Easypaisa/JazzCash/bank transfer ka saboot) + 🔔 NOTIFICATION BELL ===== */
 function zmShrink(file,max,cb){const fr=new FileReader();fr.onload=()=>{const im=new Image();im.onload=()=>{const k=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);cb(c.toDataURL("image/jpeg",.7))};im.onerror=()=>cb("");im.src=fr.result};fr.onerror=()=>cb("");fr.readAsDataURL(file)}
@@ -1379,6 +1380,8 @@ const SEED_INJ=[
 ["Drip N/S + Inj. Metoclopramide + Inj. Ranitidine","Drip (Formula)"],
 ["Drip N/S + Inj. Vitamin B-Complex + Inj. Vitamin C","Drip (Formula)"],
 ["Drip N/S + Inj. Diclofenac + Inj. Ranitidine","Drip (Formula)"]];
+/* naam ka "chabi" (key): chhote-bade huroof, space, dots, dash sab nazarandaz — "C.B.C" aur "cbc" ek hi hain */
+const zmNameKey=s=>String(s==null?"":s).toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g,"");
 const SEED_TESTS=[
 ["CBC (Complete Blood Count)","Haematology","lab",500],["ESR","Haematology","lab",250],["Hb (Haemoglobin)","Haematology","lab",200],
 ["Blood Group","Haematology","lab",300],["Malaria Parasite (MP)","Microbiology","lab",400],["Typhidot (Typhoid)","Serology","lab",900],
@@ -1463,7 +1466,8 @@ function isOwner(){return !!(app.user&&app.user.role==="owner")}
    ============================================================ */
 const NET={offlineUntil:0,flushing:null,state:"",retry:false};
 function netOK(){return navigator.onLine!==false&&Date.now()>=NET.offlineUntil}
-async function api(method,path,body,opt){
+async function api(method,path,body,opt){const w=!!method&&String(method).toUpperCase()!=="GET";if(w)window._zmInfl=(window._zmInfl||0)+1;try{return await _apiCore(method,path,body,opt)}finally{if(w)window._zmInfl=Math.max(0,(window._zmInfl||1)-1)}}
+async function _apiCore(method,path,body,opt){
 opt=opt||{};
 if(!opt.force&&!netOK()){API_OK=false;const e=new Error("No internet — offline mode");e.net=true;throw e}
 let r;const ctl=new AbortController();const tm=setTimeout(()=>ctl.abort(),opt.timeout||12000);
@@ -1703,7 +1707,7 @@ await qPut("settings",Object.assign({},DEFAULT_SETTINGS,ci.name?{clinicName:ci.n
 if(!(await qGetAll("doctors")).length)
 await qBulk("doctors",SEED_DOCTORS.map(d=>Object.assign({id:id("doc"),createdAt:new Date().toISOString()},d)));
 if(!(await qGetAll("tests")).length)
-await qBulk("tests",SEED_TESTS.map(t=>({id:id("tst"),name:t[0],category:t[1],type:t[2],price:t[3],active:true,createdAt:new Date().toISOString()})));
+await qBulk("tests",(()=>{const sk={};return SEED_TESTS.filter(t=>{const k=t[2]+"|"+zmNameKey(t[0]);if(sk[k])return false;sk[k]=1;return true})})().map(t=>({id:id("tst"),name:t[0],category:t[1],type:t[2],price:t[3],active:true,createdAt:new Date().toISOString()})));
 try{const fk="zm_inj_seeded_"+CLINIC;
 if(!localStorage.getItem(fk)){
 if(!(await qGetAll("tests")).some(t=>t.type==="injection"))
@@ -2314,7 +2318,7 @@ renderShell();
 const t=NAV.find(n=>n.key===route);
 $("#page-title").textContent=t?(t.grp==="ms"?"Medical Store • "+t.label:t.grp==="dist"?"Distributor • "+t.label:t.label):"Dashboard";
 const PAGES={dashboard:pageDashboard,newvisit:pageNewVisit,patients:pagePatients,appointments:pageAppointments,emr:pageEMR,doctors:pageDoctors,
-lab:()=>pageTestModule("lab"),ultrasound:()=>pageTestModule("ultrasound"),injection:()=>pageTestModule("injection"),billing:pageBilling,payments:pageCashier,delivery:pageDelivery,admission:pageAdmission,mlc:pageMLC,radiology:pageRadiology,discharge:pageDischarge,mar:pageMAR,rxdispense:pageRxDispense,integrations:pageIntegrations,departments:pageDepartments,notes:pageNotes,security:pageSecurity,ownerdash:pageOwnerDash,branches:pageBranches,myaccount:pageMyAccount,pharmctl:pagePharmCtl,distributor:()=>pageDistributor(),dist_order:()=>pageDistributor("book"),dist_dash:()=>dmsPage("dash"),dist_companies:()=>dmsPage("companies"),dist_products:()=>dmsPage("products"),dist_purchase:()=>dmsPage("purchase"),dist_recovery:()=>dmsPage("recovery"),dist_reports:()=>dmsPage("reports"),ms_dashboard:()=>{app.msTab="dashboard";pageMedicalStore()},ms_stock:()=>{app.msTab="stock";pageMedicalStore()},ms_purchase:()=>{app.msTab="purchase";pageMedicalStore()},ms_sale:()=>{app.msTab="sale";pageMedicalStore()},ms_customers:()=>{app.msTab="customers";pageMedicalStore()},ms_reports:()=>{app.msTab="reports";pageMedicalStore()},expenses:pageExpenses,
+lab:()=>pageTestModule("lab"),ultrasound:()=>pageTestModule("ultrasound"),injection:()=>pageTestModule("injection"),billing:pageBilling,payments:pageCashier,delivery:pageDelivery,admission:pageAdmission,mlc:pageMLC,radiology:pageRadiology,discharge:pageDischarge,mar:pageMAR,rxdispense:pageRxDispense,integrations:pageIntegrations,departments:pageDepartments,notes:pageNotes,security:pageSecurity,ownerdash:pageOwnerDash,finance:pageFinance,branches:pageBranches,myaccount:pageMyAccount,pharmctl:pagePharmCtl,distributor:()=>pageDistributor(),dist_order:()=>pageDistributor("book"),dist_dash:()=>dmsPage("dash"),dist_companies:()=>dmsPage("companies"),dist_products:()=>dmsPage("products"),dist_purchase:()=>dmsPage("purchase"),dist_recovery:()=>dmsPage("recovery"),dist_reports:()=>dmsPage("reports"),ms_dashboard:()=>{app.msTab="dashboard";pageMedicalStore()},ms_stock:()=>{app.msTab="stock";pageMedicalStore()},ms_purchase:()=>{app.msTab="purchase";pageMedicalStore()},ms_sale:()=>{app.msTab="sale";pageMedicalStore()},ms_customers:()=>{app.msTab="customers";pageMedicalStore()},ms_reports:()=>{app.msTab="reports";pageMedicalStore()},expenses:pageExpenses,
 reports:pageReports,agent:pageAgent,staff:pageStaff,users:pageUsers,settings:pageSettings,backup:pageBackup,trash:pageTrash,plan:pagePlan};
 (PAGES[route]||pageDashboard)();
 showBanner();
@@ -3421,6 +3425,94 @@ $$("[data-ctl]").forEach(cb=>cb.onchange=async()=>{const p=prods.find(x=>x.id===
 $("#cd-csv").onclick=()=>downloadCSV("controlled-drug-register.csv",["Date","Type","Bill","Medicine","Qty","Customer/Reason","Doctor","Rx no"],reg.map(r=>[r.d,r.t,r.ref,r.m,r.q,r.who,r.dr,r.rx]))}
 }
 /* ===== Security Center (Owner only): alerts, login activity, permission changes, deletions, backup status ===== */
+/* ===== FINANCE & ACCOUNTS: P&L, Supplier ledger (AP), Receivables (AR), Purchase Orders, Cash book ===== */
+const FIN={tab:"pl",range:"30"};
+function finCanApprove(){return isOwner()||(app.user&&app.user.role==="admin"&&!app.user.custom)}
+async function pageFinance(){
+const C=app.settings.currency||"Rs.",td=today();
+let inv=[];try{inv=await qGetAll("inventory")||[]}catch(e){}
+const purchases=inv.filter(x=>x&&x.kind==="purchase"),spay=inv.filter(x=>x&&x.kind==="supplierpay"&&x.status!=="Cancelled"),pos=inv.filter(x=>x&&x.kind==="po").sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
+const n=x=>Number(x)||0,M=x=>C+" "+fmtMoney(x),sk=x=>String(x||"").trim().toLowerCase();
+const days=FIN.range==="all"?9999:Number(FIN.range),from=FIN.range==="all"?"0000-00-00":(()=>{const d=new Date(td+"T00:00:00");d.setDate(d.getDate()-days);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")})();
+const tabs=[["pl","📈 Profit & Loss"],["ap","🏭 Supplier Ledger (AP)"],["ar","🧾 Receivables (AR)"],["po","📝 Purchase Orders"],["cb","📒 Cash Book"]];
+const head='<div class="card mb"><div class="card-h"><div><h2>💹 Finance &amp; Accounts</h2><div class="sub">Hospital ka hisab: nafa-nuqsan, supplier ka baqaya, mareezon ka baqaya, purchase orders</div></div><select class="inp" id="fn-rg" style="width:auto"><option value="7">7 din</option><option value="30">30 din</option><option value="90">90 din</option><option value="365">1 saal</option><option value="all">Sab</option></select></div><div class="card-b"><div class="flex g8 fw">'+tabs.map(t=>'<button class="btn '+(FIN.tab===t[0]?"btn-success":"btn-outline")+' sm" data-ft="'+t[0]+'">'+t[1]+'</button>').join("")+'</div></div></div><div id="fn-body"></div>';
+$("#page").innerHTML=head;$("#fn-rg").value=FIN.range;$("#fn-rg").onchange=e=>{FIN.range=e.target.value;pageFinance()};
+document.querySelectorAll("[data-ft]").forEach(b=>b.onclick=()=>{FIN.tab=b.dataset.ft;pageFinance()});
+const body=$("#fn-body"),T=(h,rows,empty)=>'<div class="tbl-wrap"><table class="tbl"><thead><tr>'+h.map(x=>'<th>'+x+'</th>').join("")+'</tr></thead><tbody>'+(rows.length?rows.join(""):'<tr class="empty-row"><td colspan="'+h.length+'">'+(empty||"Koi record nahi")+'</td></tr>')+'</tbody></table></div>';
+const supplierRows=()=>{const m={};purchases.forEach(x=>{const k=sk(x.supplier);if(!k)return;const r=m[k]||(m[k]={name:x.supplier,bought:0,paidAtBuy:0,paidLater:0,last:""});r.bought+=n(x.total);r.paidAtBuy+=n(x.paid);if((x.date||"")>r.last)r.last=x.date});
+spay.forEach(x=>{const k=sk(x.supplier);if(!k)return;const r=m[k]||(m[k]={name:x.supplier,bought:0,paidAtBuy:0,paidLater:0,last:""});r.paidLater+=n(x.amount)});
+return Object.values(m).map(r=>Object.assign(r,{due:r.bought-r.paidAtBuy-r.paidLater})).sort((a,b)=>b.due-a.due)};
+if(FIN.tab==="pl"){
+const st=calcPeriod(app.visits||[],app.expenses||[],app.payments||[],from,td);
+const pur=purchases.filter(x=>(x.date||"")>=from&&(x.date||"")<=td),purTot=pur.reduce((t,x)=>t+n(x.total),0),purPaid=pur.reduce((t,x)=>t+n(x.paid),0)+spay.filter(x=>x.date>=from&&x.date<=td).reduce((t,x)=>t+n(x.amount),0);
+const accr=st.gross-st.expenses-purTot,cash=st.received-st.expenses-purPaid;
+const byDept={};(app.visits||[]).filter(v=>v.status!=="Cancelled"&&v.date>=from&&v.date<=td).forEach(v=>{const d=v.department||v.dept||"OPD";const r=byDept[d]||(byDept[d]={bill:0,recv:0,due:0,count:0});r.bill+=n(v.total);r.recv+=n(v.received);r.due+=n(v.due);r.count++});
+const byCat={};(app.expenses||[]).filter(e=>e.date>=from&&e.date<=td).forEach(e=>{const c=e.category||e.type||"General";byCat[c]=(byCat[c]||0)+n(e.amount)});
+const tile=(l,v,c)=>'<div class="info-tile" style="border-left:4px solid '+c+'"><div class="lbl">'+l+'</div><div class="val" style="font-size:19px;font-weight:800">'+v+'</div></div>';
+body.innerHTML='<div class="card mb"><div class="card-b"><div class="grid g3 mb">'+tile("Aamdani (bill)",M(st.gross),"#2563eb")+tile("Wasool (cash aaya)",M(st.received),"#16a34a")+tile("Mareezon ka baqaya",M(st.due),"#d97706")+tile("Expenses",M(st.expenses),"#dc2626")+tile("Dawa/stock khareed",M(purTot),"#7c3aed")+tile("Discount",M(st.discount),"#64748b")+'</div>'+
+'<div class="grid g2"><div class="info-tile" style="border-left:4px solid '+(accr>=0?"#16a34a":"#dc2626")+'"><div class="lbl">Nafa (bill − expenses − khareed)</div><div class="val" style="font-size:22px;font-weight:800">'+M(accr)+'</div><div class="hint">Bill ke hisab se, baqaya shamil</div></div><div class="info-tile" style="border-left:4px solid '+(cash>=0?"#16a34a":"#dc2626")+'"><div class="lbl">Cash nafa (wasool − expenses − supplier ko di rakam)</div><div class="val" style="font-size:22px;font-weight:800">'+M(cash)+'</div><div class="hint">Sirf asli aaya/gaya paisa</div></div></div></div></div>'+
+'<div class="grid g2"><div class="card"><div class="card-h"><h3>Department-wise nafa-aamdani</h3></div><div class="card-b">'+T(["Department","Visits","Bill","Wasool","Baqaya"],Object.entries(byDept).sort((a,b)=>b[1].bill-a[1].bill).map(([d,r])=>'<tr><td>'+esc(d)+'</td><td>'+r.count+'</td><td>'+fmtMoney(r.bill)+'</td><td>'+fmtMoney(r.recv)+'</td><td>'+fmtMoney(r.due)+'</td></tr>'))+'<div class="hint">Department ka kharcha alag record nahi hota, isliye yahan sirf aamdani hai.</div></div></div>'+
+'<div class="card"><div class="card-h"><h3>Expenses (category-wise)</h3></div><div class="card-b">'+T(["Category","Rakam"],Object.entries(byCat).sort((a,b)=>b[1]-a[1]).map(([c,v])=>'<tr><td>'+esc(c)+'</td><td>'+fmtMoney(v)+'</td></tr>'))+'</div></div></div>'+
+'<div style="margin-top:10px"><button class="btn btn-outline sm" id="fn-csv">⬇ CSV</button></div>';
+$("#fn-csv").onclick=()=>downloadCSV("profit_loss_"+td+".csv",["Item","Amount"],[["From",from],["To",td],["Billed",st.gross],["Received",st.received],["Receivable",st.due],["Expenses",st.expenses],["Purchases",purTot],["Discount",st.discount],["Accrual profit",accr],["Cash profit",cash]]);
+}
+else if(FIN.tab==="ap"){
+const R=supplierRows(),totDue=R.reduce((t,r)=>t+Math.max(0,r.due),0);
+body.innerHTML='<div class="card"><div class="card-h"><div><h3>Supplier Ledger — hum ne kitna dena hai</h3><div class="sub">Kul baqaya: <b>'+M(totDue)+'</b></div></div><button class="btn btn-success sm" id="fn-sp">+ Supplier ko payment</button></div><div class="card-b">'+
+T(["Supplier","Kul khareed","Di hui rakam","Baqaya","Aakhri khareed",""],R.map(r=>'<tr><td><b>'+esc(r.name)+'</b></td><td>'+fmtMoney(r.bought)+'</td><td>'+fmtMoney(r.paidAtBuy+r.paidLater)+'</td><td style="font-weight:800;color:'+(r.due>0?"#be123c":"#16a34a")+'">'+fmtMoney(r.due)+'</td><td>'+esc(r.last?fmtDate(r.last):"—")+'</td><td><button class="btn btn-outline sm" data-sl="'+esc(r.name)+'">Ledger</button></td></tr>'),"Abhi koi supplier purchase nahi (Medical Store → Purchase se khareed likhein)")+'</div></div>';
+const payModal=pre=>{const ov=openModal("Supplier ko payment",'<div class="field"><label>Supplier *</label><input class="inp" id="sp-s" list="sp-l" value="'+esc(pre||"")+'"><datalist id="sp-l">'+R.map(r=>'<option value="'+esc(r.name)+'">').join("")+'</datalist></div><div class="grid g2"><div class="field"><label>Rakam *</label><input class="inp" id="sp-a" type="number" min="0" step="any"></div><div class="field"><label>Date</label><input class="inp" id="sp-d" type="date" value="'+td+'"></div></div><div class="field"><label>Tareeqa</label><select class="inp" id="sp-m"><option>Cash</option><option>Bank</option><option>Easypaisa/JazzCash</option><option>Cheque</option></select></div><div class="field"><label>Note / reference</label><input class="inp" id="sp-n"></div>','<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="sp-ok">💾 SAVE</button>');
+ov.querySelector(".modal-x").onclick=()=>ov.remove();ov.querySelector("[data-close]").onclick=()=>ov.remove();
+ov.querySelector("#sp-ok").onclick=async()=>{const s=ov.querySelector("#sp-s").value.trim(),a=n(ov.querySelector("#sp-a").value);if(!s||a<=0){toast("Supplier aur sahi rakam likhein","error");return}
+const sig=[sk(s),a,ov.querySelector("#sp-d").value||td,ov.querySelector("#sp-m").value,ov.querySelector("#sp-n").value.trim().toLowerCase()].join("|");
+if(spay.some(x=>[sk(x.supplier),n(x.amount),x.date,x.method,String(x.note||"").trim().toLowerCase()].join("|")===sig&&Date.now()-new Date(x.createdAt||0).getTime()<6e5)){toast("Ye payment abhi abhi save ho chuki hai (same supplier, rakam, date). Dobara nahi likhi.","error");ov.remove();pageFinance();return}
+const okb=ov.querySelector("#sp-ok");okb.disabled=true;
+const rec={id:id("spy"),kind:"supplierpay",status:"Active",supplier:s,amount:a,date:ov.querySelector("#sp-d").value||td,method:ov.querySelector("#sp-m").value,note:ov.querySelector("#sp-n").value.trim(),createdAt:new Date().toISOString(),createdBy:payBy()};
+try{await qPut("inventory",rec);await audit(app.user.username,"CREATE","inventory",rec.id,"Supplier payment "+s+" "+a);ov.remove();toast("Payment save ho gayi");pageFinance()}catch(e){okb.disabled=false;toast("Save nahi hui: "+(e.message||e),"error")}}};
+$("#fn-sp").onclick=()=>payModal("");
+body.querySelectorAll("[data-sl]").forEach(b=>b.onclick=()=>{const nm=b.dataset.sl,k=sk(nm);const L=[].concat(purchases.filter(x=>sk(x.supplier)===k).map(x=>({d:x.date,t:"Khareed "+(x.invoice||""),dr:n(x.total),cr:n(x.paid)})),spay.filter(x=>sk(x.supplier)===k).map(x=>({d:x.date,t:"Payment ("+(x.method||"")+")"+(x.note?" "+x.note:""),dr:0,cr:n(x.amount)}))).sort((a,b)=>String(a.d).localeCompare(String(b.d)));let bal=0;
+const ov=openModal("Ledger — "+nm,T(["Date","Detail","Khareed","Paid","Baqaya"],L.map(r=>{bal+=r.dr-r.cr;return '<tr><td>'+esc(fmtDate(r.d))+'</td><td>'+esc(r.t)+'</td><td>'+fmtMoney(r.dr)+'</td><td>'+fmtMoney(r.cr)+'</td><td><b>'+fmtMoney(bal)+'</b></td></tr>'})),'<button class="btn btn-outline" id="sl-pay">+ Payment</button><button class="btn btn-neutral" data-close>Close</button>',true);
+ov.querySelector(".modal-x").onclick=()=>ov.remove();ov.querySelector("[data-close]").onclick=()=>ov.remove();ov.querySelector("#sl-pay").onclick=()=>{ov.remove();payModal(nm)}})}
+else if(FIN.tab==="ar"){
+const open=(app.visits||[]).filter(v=>v.status!=="Cancelled"&&n(v.due)>0),age=v=>Math.max(0,Math.floor((new Date(td+"T00:00:00")-new Date((v.date||td)+"T00:00:00"))/864e5));
+const bk=[0,0,0,0];open.forEach(v=>{const a=age(v);bk[a<=7?0:a<=30?1:a<=90?2:3]+=n(v.due)});
+const tot=bk.reduce((a,b)=>a+b,0);
+body.innerHTML='<div class="card"><div class="card-h"><div><h3>Mareezon ka baqaya — humein kitna milna hai</h3><div class="sub">Kul: <b>'+M(tot)+'</b> ('+open.length+' bills)</div></div><button class="btn btn-outline sm" id="fn-arcsv">⬇ CSV</button></div><div class="card-b"><div class="grid g3 mb">'+["0–7 din","8–30 din","31–90 din","90+ din"].map((l,i)=>'<div class="info-tile"><div class="lbl">'+l+'</div><div class="val" style="font-weight:800">'+M(bk[i])+'</div></div>').join("")+'</div>'+
+T(["Date","Mareez","Mobile","Bill","Baqaya","Din"],open.sort((a,b)=>age(b)-age(a)).slice(0,300).map(v=>'<tr><td>'+esc(fmtDate(v.date))+'</td><td>'+esc(v.patientName||"")+'</td><td>'+esc(v.mobile||"")+'</td><td>'+fmtMoney(n(v.total))+'</td><td style="font-weight:800;color:#be123c">'+fmtMoney(n(v.due))+'</td><td>'+age(v)+'</td></tr>'),"Koi baqaya nahi 🎉")+'<div class="hint">Sirf OPD/visit bills. Admission (IPD) ka baqaya Admission page par dekhein.</div></div></div>';
+$("#fn-arcsv").onclick=()=>downloadCSV("receivables_"+td+".csv",["Date","Patient","Mobile","Bill","Due","Days"],open.map(v=>[v.date,v.patientName||"",v.mobile||"",n(v.total),n(v.due),age(v)]))}
+else if(FIN.tab==="po"){
+const canA=finCanApprove(),badge=s=>'<span class="badge '+({Draft:"gray",Approved:"blue",Received:"green",Cancelled:"red"}[s]||"gray")+'">'+esc(s)+'</span>';
+body.innerHTML='<div class="card"><div class="card-h"><div><h3>Purchase Orders</h3><div class="sub">Supplier ko order. Approve / Received / Cancel sirf Admin ya Owner kar sakta hai (server par bhi).</div></div><button class="btn btn-success sm" id="po-new">+ Naya PO</button></div><div class="card-b">'+
+T(["PO #","Date","Supplier","Items","Kul","Status","Action"],pos.map(o=>'<tr><td>'+esc(o.poNo||o.id)+'</td><td>'+esc(fmtDate(o.date))+'</td><td>'+esc(o.supplier)+'</td><td>'+(o.items||[]).length+'</td><td>'+fmtMoney(n(o.total))+'</td><td>'+badge(o.status)+(o.approvedBy?'<div class="hint">'+esc(o.approvedBy)+'</div>':'')+'</td><td><div class="flex g8 fw"><button class="btn btn-neutral sm" data-pp="'+o.id+'">🖨</button>'+(canA&&o.status==="Draft"?'<button class="btn btn-success sm" data-pa="'+o.id+'">Approve</button>':'')+(canA&&o.status==="Approved"?'<button class="btn btn-success sm" data-pr="'+o.id+'">Maal mil gaya</button>':'')+(canA&&(o.status==="Draft"||o.status==="Approved")?'<button class="btn btn-warn sm" data-pc="'+o.id+'">Cancel</button>':'')+'</div></td></tr>'),"Abhi koi PO nahi")+'<div class="hint">"Maal mil gaya" sirf PO ki halat badalta hai. Stock barhane ke liye Medical Store → Purchase mein khareed alag se likhein.</div></div></div>';
+const setSt=async(o,s)=>{const rec=Object.assign({},o,{status:s,updatedAt:new Date().toISOString()});if(s==="Approved"){rec.approvedBy=app.user.username;rec.approvedAt=rec.updatedAt}
+try{await qPut("inventory",rec);await audit(app.user.username,"PO_"+s.toUpperCase(),"inventory",o.id,(o.poNo||o.id)+" → "+s);toast("PO: "+s);pageFinance()}catch(e){toast("Nahi hua: "+(e.message||e),"error")}};
+const find=id=>pos.find(x=>x.id===id);
+body.querySelectorAll("[data-pa]").forEach(b=>b.onclick=()=>setSt(find(b.dataset.pa),"Approved"));body.querySelectorAll("[data-pr]").forEach(b=>b.onclick=()=>setSt(find(b.dataset.pr),"Received"));
+body.querySelectorAll("[data-pc]").forEach(b=>b.onclick=async()=>{if(await confirmBox({title:"PO cancel",message:"Ye order cancel ho jayega.",confirmText:"CANCEL PO",danger:true}))setSt(find(b.dataset.pc),"Cancelled")});
+body.querySelectorAll("[data-pp]").forEach(b=>b.onclick=()=>{const o=find(b.dataset.pp);printHTML('<div style="font-family:Arial,sans-serif;color:#111"><h2 style="margin:0">'+esc(app.settings.clinicName||"")+' — PURCHASE ORDER</h2><p>PO: <b>'+esc(o.poNo||o.id)+'</b> &nbsp; Date: '+esc(fmtDate(o.date))+' &nbsp; Status: '+esc(o.status)+'<br>Supplier: <b>'+esc(o.supplier)+'</b></p><table border="1" cellpadding="6" style="border-collapse:collapse;width:100%"><tr><th>#</th><th>Item</th><th>Qty</th><th>Rate</th><th>Amount</th></tr>'+(o.items||[]).map((i,k)=>'<tr><td>'+(k+1)+'</td><td>'+esc(i.name)+'</td><td>'+i.qty+'</td><td>'+fmtMoney(n(i.rate))+'</td><td>'+fmtMoney(n(i.qty)*n(i.rate))+'</td></tr>').join("")+'<tr><td colspan="4" align="right"><b>Total</b></td><td><b>'+fmtMoney(n(o.total))+'</b></td></tr></table>'+(o.note?'<p>Note: '+esc(o.note)+'</p>':'')+'<p style="margin-top:30px">Prepared by: '+esc(o.createdBy||"")+(o.approvedBy?' &nbsp; Approved by: '+esc(o.approvedBy):'')+'</p></div>')});
+$("#po-new").onclick=()=>{let rows=3;const rowH=i=>'<div class="grid" style="grid-template-columns:2fr 1fr 1fr;gap:6px;margin-bottom:6px"><input class="inp po-i" placeholder="Item / dawa #'+(i+1)+'"><input class="inp po-q" type="number" min="0" step="any" placeholder="Qty"><input class="inp po-r" type="number" min="0" step="any" placeholder="Rate"></div>';
+const ov=openModal("Naya Purchase Order",'<div class="field"><label>Supplier *</label><input class="inp" id="po-s" list="po-sl"><datalist id="po-sl">'+supplierRows().map(r=>'<option value="'+esc(r.name)+'">').join("")+'</datalist></div><div id="po-rows">'+[0,1,2].map(rowH).join("")+'</div><button class="btn btn-outline sm" id="po-more">+ Aur item</button><div class="field" style="margin-top:8px"><label>Note</label><input class="inp" id="po-n"></div>','<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="po-ok">💾 DRAFT SAVE</button>');
+ov.querySelector(".modal-x").onclick=()=>ov.remove();ov.querySelector("[data-close]").onclick=()=>ov.remove();
+ov.querySelector("#po-more").onclick=()=>{ov.querySelector("#po-rows").insertAdjacentHTML("beforeend",rowH(rows++))};
+ov.querySelector("#po-ok").onclick=async()=>{const s=ov.querySelector("#po-s").value.trim();const nm=[...ov.querySelectorAll(".po-i")],q=[...ov.querySelectorAll(".po-q")],r=[...ov.querySelectorAll(".po-r")];
+const items=nm.map((e,i)=>({name:e.value.trim(),qty:n(q[i].value),rate:n(r[i].value)})).filter(x=>x.name);
+if(!s||!items.length||items.some(x=>x.qty<=0||x.rate<0)){toast("Supplier, kam az kam ek item aur sahi qty likhein","error");return}
+const psig=sk(s)+"|"+items.map(x=>sk(x.name)+":"+x.qty+":"+x.rate).join(",");
+if(pos.some(o=>o.status!=="Cancelled"&&o.date===td&&sk(o.supplier)+"|"+(o.items||[]).map(x=>sk(x.name)+":"+x.qty+":"+x.rate).join(",")===psig)){toast("Aisa hi PO (same supplier aur items) aaj pehle se bana hua hai.","error");ov.remove();pageFinance();return}
+const pob=ov.querySelector("#po-ok");pob.disabled=true;
+const seq=pos.length+1,rec={id:id("po"),kind:"po",status:"Draft",poNo:"PO-"+String(seq).padStart(4,"0")+"-"+td.replace(/-/g,"").slice(2),date:td,supplier:s,items,total:items.reduce((t,x)=>t+x.qty*x.rate,0),note:ov.querySelector("#po-n").value.trim(),createdAt:new Date().toISOString(),createdBy:payBy()};
+try{await qPut("inventory",rec);await audit(app.user.username,"CREATE","inventory",rec.id,"PO "+rec.poNo+" "+s);ov.remove();toast("PO draft ban gaya");pageFinance()}catch(e){pob.disabled=false;toast("Save nahi hua: "+(e.message||e),"error")}}}}
+else{ /* cash book */
+const E=[];
+(app.visits||[]).filter(v=>v.status!=="Cancelled"&&n(v.received)>0&&v.date>=from&&v.date<=td).forEach(v=>E.push({d:v.date,t:"Mareez: "+(v.patientName||""),i:n(v.received),o:0}));
+(app.payments||[]).filter(p=>p.status!=="Cancelled"&&p.date>=from&&p.date<=td).forEach(p=>{const k=p.kind||"payment";if(k==="payment"||k==="advance")E.push({d:p.date,t:(k==="advance"?"Advance: ":"Payment: ")+(p.patientName||""),i:n(p.amount),o:0});else if(k==="refund")E.push({d:p.date,t:"Refund: "+(p.patientName||""),i:0,o:n(p.amount)})});
+(app.expenses||[]).filter(e=>e.date>=from&&e.date<=td).forEach(e=>E.push({d:e.date,t:"Expense: "+(e.title||e.category||e.description||""),i:0,o:n(e.amount)}));
+purchases.filter(x=>x.date>=from&&x.date<=td&&n(x.paid)>0).forEach(x=>E.push({d:x.date,t:"Khareed: "+(x.supplier||""),i:0,o:n(x.paid)}));
+spay.filter(x=>x.date>=from&&x.date<=td).forEach(x=>E.push({d:x.date,t:"Supplier payment: "+x.supplier,i:0,o:n(x.amount)}));
+E.sort((a,b)=>String(a.d).localeCompare(String(b.d)));let bal=0;const ti=E.reduce((t,e)=>t+e.i,0),to=E.reduce((t,e)=>t+e.o,0);
+const rowsH=E.map(e=>{bal+=e.i-e.o;return '<tr><td>'+esc(fmtDate(e.d))+'</td><td>'+esc(e.t)+'</td><td style="color:#16a34a">'+(e.i?fmtMoney(e.i):"")+'</td><td style="color:#be123c">'+(e.o?fmtMoney(e.o):"")+'</td><td><b>'+fmtMoney(bal)+'</b></td></tr>'});
+body.innerHTML='<div class="card"><div class="card-h"><div><h3>Cash Book</h3><div class="sub">Aaya: <b>'+M(ti)+'</b> • Gaya: <b>'+M(to)+'</b> • Farq: <b>'+M(ti-to)+'</b></div></div><button class="btn btn-outline sm" id="cb-csv">⬇ CSV</button></div><div class="card-b">'+T(["Date","Detail","Aaya","Gaya","Balance (is muddat ka)"],rowsH.slice(-400))+'<div class="hint">Din ke aakhir mein cash ginna: Payments &amp; Cashier → Daily Closing.</div></div></div>';
+let b2=0;$("#cb-csv").onclick=()=>downloadCSV("cashbook_"+td+".csv",["Date","Detail","In","Out","Balance"],E.map(e=>{b2+=e.i-e.o;return [e.d,e.t,e.i,e.o,b2]}))}
+}
 /* ===== Hospital Owner Dashboard: sirf apne hospital ka overview (maujooda data se) ===== */
 async function pageOwnerDash(){
 if(!(isOwner()||(app.user&&app.user.role==="admin"))){$("#page").innerHTML='<div class="card"><div class="card-b">Ye page sirf Owner / Admin ke liye hai.</div></div>';return}
@@ -4368,16 +4460,17 @@ $("#tm-to").addEventListener("change",e=>{to=e.target.value;drawWork()});
 if(isUS||isLAB)$("#tm-st").addEventListener("change",drawWork);
 if(isLAB&&$("#tm-scan"))$("#tm-scan").onclick=()=>lbSampleLookup(()=>drawWork());
 $("#tm-add").onclick=()=>testModal({id:"",name:"",category:isUS?"Ultrasound":isINJ?"Injection":"Haematology",type:type,price:0,active:true},type);if(isUS){$("#tm-report").onclick=ultrasoundReportModal;$("#tm-us-appt").onclick=()=>{go("appointments");setTimeout(()=>{const b=$("#ap-new");if(b){b.click();setTimeout(()=>{const f=$("#an-reason");if(f)f.value="Ultrasound Appointment"},80)}},80)}}if(isLAB)$("#tm-report").onclick=()=>lbEditor({},()=>drawWork());
+try{const seen={};let dn=0;app.tests.filter(t=>t.type===type).forEach(t=>{const k=zmNameKey(t.name);if(seen[k])dn++;else seen[k]=1});if(dn)setTimeout(()=>toast("⚠ "+dn+" duplicate naam mile — upar '🧹 Duplicate Hatayein' dabayein","info"),400)}catch(e){}
 $("#tm-dedup").onclick=async()=>{
-const grp={};app.tests.filter(t=>t.type===type).slice().sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||"")).forEach(t=>{const k=String(t.name).trim().toLowerCase();(grp[k]=grp[k]||[]).push(t)});
+const grp={};app.tests.filter(t=>t.type===type).slice().sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||"")).forEach(t=>{const k=zmNameKey(t.name);(grp[k]=grp[k]||[]).push(t)});
 const del=[];Object.values(grp).forEach(g=>{if(g.length>1){const keep=g.find(x=>num(x.price)>0)||g[0];g.forEach(x=>{if(x!==keep)del.push(x)})}});
 if(!del.length){toast("No duplicate tests found ✅","info");return}
 if(!await confirmBox({title:"Duplicate Hatayein",message:del.length+" duplicate tests found (same name). One test per name will be kept and the rest removed. Old reports will not be affected. Continue?",confirmText:"HAAN, HATAYEIN"}))return;
 for(const x of del)await qDel("tests",x.id);
 await audit(app.user.username,"DELETE","tests","bulk","Removed "+del.length+" duplicate "+type+" tests");await loadData();toast(del.length+" duplicate hata diye");pageTestModule(type)};
 if($("#tm-common"))$("#tm-common").onclick=async()=>{
-const src=isLAB?LAB_EXTRA:usExtra();const have=new Set(app.tests.filter(t=>t.type===type).map(t=>t.name.trim().toLowerCase()));
-const add=src.filter(x=>!have.has(x[0].toLowerCase()));
+const src=isLAB?LAB_EXTRA:usExtra();const have=new Set(app.tests.filter(t=>t.type===type).map(t=>zmNameKey(t.name)));
+const add=src.filter(x=>!have.has(zmNameKey(x[0])));
 if(!add.length){toast("All common tests are already in the list","info");return}
 if(!await confirmBox({title:"Add Common Tests",message:add.length+" new tests will be added (you can change prices later with ✏️). Continue?",confirmText:"ADD "+add.length+" TESTS"}))return;
 await qBulk("tests",add.map(x=>({id:id("tst"),name:x[0],category:x[1],type:type,price:x[2],active:true,createdAt:new Date().toISOString()})));
@@ -5823,10 +5916,10 @@ ov.querySelector("[data-close]").onclick=()=>ov.remove();
 ov.querySelector("#tt-save").onclick=async()=>{
 const name=$("#tt-name",ov).value.trim();
 if(!name){toast("Test name is required","error");return}
-{const ty=$("#tt-type",ov).value;if(app.tests.some(x=>x.id!==t.id&&x.type===ty&&String(x.name).trim().toLowerCase()===name.toLowerCase())){toast("⚠ '"+name+"' is already in the list — it cannot be added again","error");return}}
+{const ty=$("#tt-type",ov).value;if(app.tests.some(x=>x.id!==t.id&&x.type===ty&&zmNameKey(x.name)===zmNameKey(name))){toast("⚠ '"+name+"' is already in the list — it cannot be added again","error");return}}
 const obj=Object.assign({},t,{id:t.id||id("tst"),name:name,category:$("#tt-cat",ov).value,type:$("#tt-type",ov).value,
 price:num($("#tt-price",ov).value),active:$("#tt-active",ov).value==="active",createdAt:t.createdAt||new Date().toISOString()});
-await qPut("tests",obj);await audit(app.user.username,t.id?"UPDATE":"CREATE","tests",obj.id,name+" — "+obj.price);
+try{await qPut("tests",obj)}catch(e){toast("Not saved: "+(e.message||e),"error");return}await audit(app.user.username,t.id?"UPDATE":"CREATE","tests",obj.id,name+" — "+obj.price);
 await loadData();toast(t.id?"Test updated":"Test added to price list");ov.remove();pageTestModule(type);
 };
 }
@@ -7240,13 +7333,16 @@ async function pageMedicalStore(){
       const msg=ov.querySelector("#mm-scan-msg"),f1=ov.querySelector("#mm-scan-file"),gal=ov.querySelector("#mm-scan-gal"),nat=ov.querySelector("#mm-scan-native"),moreBtn=ov.querySelector("#mm-scan-more");
       const shots=[];let codes=[],gs1s=[];
       const setMsg=(t,c)=>{msg.textContent=t;msg.style.color=c||""};
+      /* TEZ SCAN: photo chhoti (1400px, JPEG 75%) bhejte hain — upload 4-5 guna tez, AI ko wohi text parhna hota hai.
+         Barcode bade (1920px) frame par dhoondte hain taake barcode na chhute. */
+      const fromCanvas=async src=>{
+        const big=Math.max(src.width,src.height),mk=M=>{const k=Math.min(1,M/big),c=document.createElement("canvas");c.width=Math.round(src.width*k);c.height=Math.round(src.height*k);c.getContext("2d").drawImage(src,0,0,c.width,c.height);return c};
+        const dc=mk(1920),ec=mk(1400);let found=[],gs1=[];
+        if("BarcodeDetector" in window){try{const det=new BarcodeDetector({formats:["ean_13","ean_8","upc_a","upc_e","code_128","itf","data_matrix","qr_code"]});
+          for(const b of await det.detect(dc)){const raw=String(b.rawValue||"");if(b.format==="data_matrix"||b.format==="qr_code"){const g=parseGS1(raw);if(g)gs1.push(g)}else{const dg=raw.replace(/\D/g,"");if(dg.length>=8)found.push(dg)}}}catch(e){}}
+        return {data:ec.toDataURL("image/jpeg",0.75).split(",")[1],mime:"image/jpeg",codes:found,gs1:gs1}};
       const shrink=file=>new Promise((res,rej)=>{const url=URL.createObjectURL(file),img=new Image();
-        img.onload=async()=>{try{
-          const M=1800,k=Math.min(1,M/Math.max(img.width,img.height)),cv=document.createElement("canvas");cv.width=Math.round(img.width*k);cv.height=Math.round(img.height*k);
-          cv.getContext("2d").drawImage(img,0,0,cv.width,cv.height);
-          let found=[],gs1=[];if("BarcodeDetector" in window){try{const det=new BarcodeDetector({formats:["ean_13","ean_8","upc_a","upc_e","code_128","itf","data_matrix","qr_code"]});
-            for(const b of await det.detect(cv)){const raw=String(b.rawValue||"");if(b.format==="data_matrix"||b.format==="qr_code"){const g=parseGS1(raw);if(g)gs1.push(g)}else{const dg=raw.replace(/\D/g,"");if(dg.length>=8)found.push(dg)}}}catch(e){}}
-          URL.revokeObjectURL(url);res({data:cv.toDataURL("image/jpeg",0.85).split(",")[1],mime:"image/jpeg",codes:found,gs1:gs1})}catch(e){rej(e)}};
+        img.onload=async()=>{try{const k=Math.min(1,1920/Math.max(img.width,img.height)),cv=document.createElement("canvas");cv.width=Math.round(img.width*k);cv.height=Math.round(img.height*k);cv.getContext("2d").drawImage(img,0,0,cv.width,cv.height);URL.revokeObjectURL(url);res(await fromCanvas(cv))}catch(e){rej(e)}};
         img.onerror=()=>{URL.revokeObjectURL(url);rej(new Error("Could not open the photo"))};img.src=url});
       const setv=(sel,v)=>{if(v===null||v===undefined||v==="")return false;const e=ov.querySelector(sel);if(e){e.value=v;e.dispatchEvent(new Event("input"));return true}return false};
       const normName=s=>String(s||"").toLowerCase().replace(/[^a-z0-9]/g,"");
@@ -7303,11 +7399,11 @@ async function pageMedicalStore(){
         let busy=false;
         shot.onclick=()=>{if(busy)return;if(!vid.videoWidth){hint.textContent="⚠️ Camera is not ready yet (black screen?). Wait 1-2 seconds and press again, or press ✕ and use 'CHOOSE PHOTO'.";return}
           busy=true;const cv=document.createElement("canvas");cv.width=vid.videoWidth;cv.height=vid.videoHeight;cv.getContext("2d").drawImage(vid,0,0);
-          cv.toBlob(async blob=>{try{const s=await shrink(blob);shots.push(s);codes=codes.concat(s.codes);gs1s=gs1s.concat(s.gs1||[]);upd();shot.style.background="#9f9";setTimeout(()=>shot.style.background="#fff",200)}catch(e){hint.textContent="❌ "+e.message}busy=false},"image/jpeg",0.92)};
+          (async()=>{try{const s=await fromCanvas(cv);shots.push(s);codes=codes.concat(s.codes);gs1s=gs1s.concat(s.gs1||[]);upd();shot.style.background="#9f9";setTimeout(()=>shot.style.background="#fff",200)}catch(e){hint.textContent="❌ "+e.message}busy=false})()};
         done.onclick=()=>{if(!shots.length)return;stop();run()};
       };
       f1.onchange=async()=>{const files=Array.from(f1.files||[]).slice(0,3);f1.value="";if(!files.length)return;
-        try{setMsg("⏳ Preparing the photo…");shots.length=0;codes=[];gs1s=[];for(const f of files){const s=await shrink(f);shots.push(s);codes=codes.concat(s.codes);gs1s=gs1s.concat(s.gs1||[])}await run()}catch(e){setMsg("❌ "+e.message,BAD)}};
+        try{setMsg("⏳ Preparing the photo…");shots.length=0;codes=[];gs1s=[];const outs=await Promise.all(files.map(f=>shrink(f)));for(const s of outs){shots.push(s);codes=codes.concat(s.codes);gs1s=gs1s.concat(s.gs1||[])}await run()}catch(e){setMsg("❌ "+e.message,BAD)}};
       camBtn.onclick=()=>openLive(false);
       gal.onclick=()=>f1.click();
       nat.onchange=async()=>{const f=nat.files&&nat.files[0];nat.value="";if(f)await take(f)};
@@ -7316,9 +7412,9 @@ async function pageMedicalStore(){
     }}
     ov.querySelector("#mm-save").onclick=async()=>{
       const name=ov.querySelector("#mm-name").value.trim();if(!name){toast("Medicine name is required","error");return}
-      {const co=(ov.querySelector("#mm-company")||{value:""}).value.trim().toLowerCase();if(products.some(x=>x.id!==p.id&&String(x.name).trim().toLowerCase()===name.toLowerCase()&&String(x.company||"").trim().toLowerCase()===co)){toast("⚠ '"+name+"' is already in stock — it cannot be added again","error");return}}
+      {const co=(ov.querySelector("#mm-company")||{value:""}).value.trim().toLowerCase();if(products.some(x=>x.id!==p.id&&zmNameKey(x.name)===zmNameKey(name)&&zmNameKey(x.company)===zmNameKey(co))){toast("⚠ '"+name+"' is already in stock — it cannot be added again","error");return}}
       const obj={...p,id:p.id||id("med"),kind:"product",name,rx:ov.querySelector("#mm-rx").checked,rack:ov.querySelector("#mm-rack").value.trim(),generic:ov.querySelector("#mm-generic").value.trim(),category:ov.querySelector("#mm-category").value.trim(),stripSize:Math.max(1,num(ov.querySelector("#mm-strip-size").value)||1),boxStrips:Math.max(1,num(ov.querySelector("#mm-box-strips").value)||1),company:ov.querySelector("#mm-company").value.trim(),batch:ov.querySelector("#mm-batch").value.trim(),expiry:ov.querySelector("#mm-expiry").value,purchasePrice:num(ov.querySelector("#mm-buy-box").value)/(Math.max(1,num(ov.querySelector("#mm-strip-size").value)||1)*Math.max(1,num(ov.querySelector("#mm-box-strips").value)||1)),salePrice:num(ov.querySelector("#mm-sale-box").value)/(Math.max(1,num(ov.querySelector("#mm-strip-size").value)||1)*Math.max(1,num(ov.querySelector("#mm-box-strips").value)||1)),stock:p.id?num(p.stock):num(ov.querySelector("#mm-stock").value)*(ov.querySelector("#mm-stock-unit").value==="box"?Math.max(1,num(ov.querySelector("#mm-box-strips").value)||1)*Math.max(1,num(ov.querySelector("#mm-strip-size").value)||1):ov.querySelector("#mm-stock-unit").value==="strip"?Math.max(1,num(ov.querySelector("#mm-strip-size").value)||1):1),reorderLevel:num(ov.querySelector("#mm-reorder").value),barcode:ov.querySelector("#mm-barcode").value.trim(),updatedAt:new Date().toISOString()};
-      await qPut("inventory",obj);await audit(app.user.username,p.id?"UPDATE":"CREATE","inventory",obj.id,"Medicine "+name);ov.remove();await pageMedicalStore();
+      try{await qPut("inventory",obj)}catch(e){toast("Not saved: "+(e.message||e),"error");return}await audit(app.user.username,p.id?"UPDATE":"CREATE","inventory",obj.id,"Medicine "+name);ov.remove();await pageMedicalStore();
     };
   };
   const purchaseModal=(selected)=>{
@@ -7373,8 +7469,8 @@ async function pageMedicalStore(){
     const msg=q("#bs-msg"),thumbs=q("#bs-thumbs"),goBtn=q("#bs-go"),review=q("#bs-review");
     const setMsg=(t,c)=>{msg.textContent=t;msg.style.color=c||""};
     const shrink=file=>new Promise((res,rej)=>{const url=URL.createObjectURL(file),img=new Image();
-      img.onload=()=>{try{const M=2000,k=Math.min(1,M/Math.max(img.width,img.height)),cv=document.createElement("canvas");cv.width=Math.round(img.width*k);cv.height=Math.round(img.height*k);
-        cv.getContext("2d").drawImage(img,0,0,cv.width,cv.height);URL.revokeObjectURL(url);res({data:cv.toDataURL("image/jpeg",0.8).split(",")[1],mime:"image/jpeg"})}catch(e){rej(e)}};
+      img.onload=()=>{try{const M=1700,k=Math.min(1,M/Math.max(img.width,img.height)),cv=document.createElement("canvas");cv.width=Math.round(img.width*k);cv.height=Math.round(img.height*k);
+        cv.getContext("2d").drawImage(img,0,0,cv.width,cv.height);URL.revokeObjectURL(url);res({data:cv.toDataURL("image/jpeg",0.76).split(",")[1],mime:"image/jpeg"})}catch(e){rej(e)}};
       img.onerror=()=>{URL.revokeObjectURL(url);rej(new Error("Could not open the photo"))};img.src=url});
     const drawThumbs=()=>{
       thumbs.innerHTML=pages.map((p,i)=>'<div style="position:relative"><img alt="" src="data:image/jpeg;base64,'+p.data+'" style="width:64px;height:84px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1"><button type="button" data-rm="'+i+'" style="position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:0;background:#b91c1c;color:#fff;font-size:13px;line-height:1">✕</button></div>').join("");
@@ -8440,6 +8536,7 @@ const ov=openModal(u.id?"Edit User — "+u.username:"Add New User",
 '<div class="field"><label>Photo</label><div style="display:flex;gap:8px;align-items:center"><img id="um-pic" src="'+(u.photo||"")+'" style="width:40px;height:40px;border-radius:50%;object-fit:cover;background:var(--slate-100);'+(u.photo?"":"visibility:hidden")+'"><input type="file" id="um-file" accept="image/*" class="inp"></div></div></div>'+
 '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:6px"><input type="checkbox" id="um-must" '+(u.id?(u.mustChange?"checked":""):"checked")+'> Naya / badla hua password temporary ho — pehle login par user se naya password banwayein</label>'+
 '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:6px"><input type="checkbox" id="um-mfareq" '+(u.mfaRequired?"checked":"")+'> MFA zaroori ho (user ko Authenticator app set karni paregi)</label></div>'+
+'<div style="margin:6px 0 12px;border:2px solid #0d9488;border-radius:10px;padding:10px"><b>🧩 Role template</b><div style="font-size:12px;margin:4px 0 8px">Permissions ka set ek baar save karein, phir har naye user par ek click se lagayen.</div><div class="flex g8 fw"><select class="inp" id="um-tpl" style="flex:1;min-width:140px"><option value="">— template chunein —</option></select><button type="button" class="btn btn-outline sm" id="um-tpl-apply">Lagayen</button><button type="button" class="btn btn-outline sm" id="um-tpl-save">💾 Maujooda save</button><button type="button" class="btn btn-outline sm" id="um-tpl-del">🗑</button><button type="button" class="btn btn-outline sm" id="um-tpl-prev">👁 Preview</button></div></div>'+
 '<div><p style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--slate-600);margin-bottom:8px">Module Permissions</p><div id="um-perms"></div></div><div id="um-scope"></div>',
 '<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="um-save">💾 SAVE USER</button>');
 let role=u.role,perms=(u.id===ADMIN_ID&&!u.custom?ALL_PERMS.slice():u.permissions.slice()),denied=(u.denied||[]).slice();
@@ -8480,6 +8577,29 @@ const p=cb.dataset.perm;if(p==="settings")$("#um-setbox",ov).style.display=cb.ch
 };
 $("#um-role",ov).addEventListener("change",e=>{role=e.target.value;
 perms=role==="admin"?ALL_PERMS.slice():role==="doctor"?DOCTOR_PERMS.slice():role==="nurse"?NURSE_PERMS.slice():role==="medicalstore"?MEDICAL_STORE_PERMS.slice():role==="lab"?LAB_PERMS.slice():role==="distributor"?["distributor"]:ROLE_PRESETS[role]?ROLE_PRESETS[role].slice():RECEPTION_PERMS.slice();drawPerms()});
+/* ===== Role templates (settings store, id "roletpl") + permission preview ===== */
+let TPL=[];const tplLoad=async()=>{try{const r=await qGet("settings","roletpl");TPL=(r&&r.list)||[]}catch(e){TPL=[]}const sel=$("#um-tpl",ov);if(!sel)return;sel.innerHTML='<option value="">— template chunein —</option>'+TPL.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+' ('+esc(t.role)+')</option>').join("")};
+const tplPut=async()=>{await qPut("settings",{id:"roletpl",list:TPL,updatedAt:new Date().toISOString()})};
+const curRole=()=>$("#um-role",ov).value||role;
+const previewHTML=(R,P,D,SA)=>{const L=PERM_LABELS||{};const rd=D.indexOf("refund:billing")>=0,dd=D.indexOf("discount:billing")>=0;const other=D.filter(k=>k!=="refund:billing"&&k!=="discount:billing");
+if(R==="admin")return '<p>Admin: tamam modules aur tamam actions.</p>';
+return '<p><b>Role:</b> '+esc(R)+'</p><p><b>Modules ('+P.length+'):</b><br>'+(P.length?P.map(x=>'<span class="badge blue" style="margin:2px">'+esc(L[x]||x)+'</span>').join(" "):"koi nahi")+'</p>'+
+'<p><b>Mana kiye gaye actions:</b> '+(other.length?other.map(k=>'<span class="badge red" style="margin:2px">'+esc(k.replace(":"," → "))+'</span>').join(" "):"koi nahi")+'</p>'+
+'<p><b>Refund:</b> '+(rd?'<span class="badge red">mana</span>':'<span class="badge green">ijazat</span>')+' &nbsp; <b>Discount:</b> '+(dd?'<span class="badge red">mana</span>':'<span class="badge green">ijazat</span>')+'</p>'+
+(SA?'<p><b>Sub-modules:</b> '+SA.length+' ki ijazat</p>':'')+'<div class="hint">Ye sab server par lagu hota hai.</div>'};
+tplLoad();
+$("#um-tpl-prev",ov).onclick=()=>{const R=curRole();const o=openModal("👁 Permission preview",previewHTML(R,R==="admin"?ALL_PERMS:perms,denied,subSave()),'<button class="btn btn-neutral" data-close>Close</button>');o.querySelector(".modal-x").onclick=()=>o.remove();o.querySelector("[data-close]").onclick=()=>o.remove()};
+$("#um-tpl-save",ov).onclick=async()=>{const R=curRole();if(R==="admin"){toast("Admin ka template nahi banta (usay sab kuch milta hai)","error");return}
+const nm=(prompt("Template ka naam (jaise: Night Nurse, Cashier Junior):","")||"").trim();if(!nm)return;
+const rec={id:id("tpl"),name:nm,role:R,perms:perms.slice(),denied:keepDen(),subAllow:subSave(),setAllow:setAllow.slice(),by:app.user.username,at:new Date().toISOString()};
+const ix=TPL.findIndex(t=>t.name.toLowerCase()===nm.toLowerCase());if(ix>=0){if(!await confirmBox({title:"Template replace",message:'"'+nm+'" pehle se hai. Replace karein?',confirmText:"REPLACE"}))return;rec.id=TPL[ix].id;TPL[ix]=rec}else TPL.push(rec);
+try{await tplPut();await audit(app.user.username,"TEMPLATE_SAVE","settings","roletpl",nm);await tplLoad();toast("Template save: "+nm)}catch(e){toast("Template save nahi hua: "+(e.message||e),"error")}};
+$("#um-tpl-apply",ov).onclick=()=>{const t=TPL.find(x=>x.id===$("#um-tpl",ov).value);if(!t){toast("Pehle template chunein","error");return}
+if(u.id===ADMIN_ID){toast("Fixed admin account par template nahi lagta","error");return}
+$("#um-role",ov).value=t.role;role=t.role;perms=(t.perms||[]).slice();denied=(t.denied||[]).slice();subAllow=Array.isArray(t.subAllow)?t.subAllow.slice():null;setAllow=(t.setAllow||[]).slice();drawPerms();toast("Template laga: "+t.name+" (Save User dabana na bhoolein)")};
+$("#um-tpl-del",ov).onclick=async()=>{const t=TPL.find(x=>x.id===$("#um-tpl",ov).value);if(!t){toast("Pehle template chunein","error");return}
+if(!await confirmBox({title:"Template delete",message:'"'+t.name+'" hata dein? Jin users par laga hai unki permissions nahi badlengi.',confirmText:"DELETE",danger:true}))return;
+TPL=TPL.filter(x=>x.id!==t.id);try{await tplPut();await audit(app.user.username,"TEMPLATE_DELETE","settings","roletpl",t.name);await tplLoad();toast("Template hata diya")}catch(e){toast("Nahi hua: "+(e.message||e),"error")}};
 ov.querySelector("[data-close]").onclick=()=>ov.remove();
 ov.querySelector("#um-save").onclick=async()=>{
 const pf=(()=>{const v=id=>$(id,ov).value.trim();const o={staffId:v("#um-sid"),designation:v("#um-des"),department:v("#um-dep"),mobile:v("#um-mob"),email:v("#um-mail"),cnic:v("#um-cnic"),joiningDate:v("#um-join"),reportingManager:v("#um-mgr"),regNo:v("#um-reg")};

@@ -192,6 +192,9 @@ function actDenied(user, store, act, clinicType) {
 /* refund / discount: sirf wahi user jinhe mana kiya gaya (denied mein refund:billing / discount:billing) */
 function moneyViolation(user, store, rec, old) {
   if (!user || user.role === "owner" || (user.role === "admin" && !user.custom)) return null;
+  /* Purchase Order: approve / receive / cancel sirf Admin ya Owner (backend par, sirf button chupana kaafi nahi) */
+  if (store === "inventory" && rec && rec.kind === "po" && ["Approved", "Received", "Cancelled"].indexOf(rec.status) >= 0 && !(old && old.status === rec.status))
+    return "Only the Admin or Owner can approve, receive or cancel a purchase order.";
   const den = user.denied || []; if (!den.length || !rec) return null;
   const n = x => Number(x) || 0;
   if (den.indexOf("refund:billing") >= 0 && store === "payments" && rec.kind === "refund" && !(old && old.kind === "refund" && n(old.amount) === n(rec.amount)))

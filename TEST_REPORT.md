@@ -97,3 +97,23 @@ Pending (needs real environment): live Vercel/TiDB run, real Authenticator app s
 ## v87 — Owner Dashboard
 Passed (Chromium, sample data): OPD/IPD counts, bed occupancy, collection/expenses/net/outstanding, doctor and nursing activity, department bill, lab pending, pharmacy low/expired, attendance, backup + login status (Owner only), range switch, CSV button, no page errors.
 Note: all figures come from data already loaded in the app for this hospital only (no cross-hospital data). Pending: real-data check on the live site.
+
+## v88 — Finance & Accounts
+Passed: P&L (billed/received/receivable/expenses/purchases, accrual + cash profit, department revenue, expense categories), Supplier ledger (AP) with payments, Receivables aging (AR), Purchase Orders (draft, Admin/Owner approve/receive/cancel — enforced on the server in security.js `moneyViolation`, print), Cash Book with CSV. Chromium UI test + fin.test.js; full suite passes.
+Not done yet (honest list): refund/discount approval workflow, full general ledger (double-entry), IPD dues inside AR, department cost allocation, PO "received" does not add stock automatically (purchase is entered separately in Medical Store).
+
+## v89 — Role templates + permission preview
+Passed (Chromium): save current permission set as a named template (stored in settings record `roletpl`), apply to a new user (role, modules, denied actions, refund/discount, sub-modules, settings allow-list), replace-on-same-name, delete, permission preview; saved user carries the template's permissions. Existing user-management UI test still passes.
+Not done (honest): extra action permissions Approve / Verify / Print / Export and data scopes (department / assigned patient / own record) — Print/Export can only be hidden in the browser, so they are not added until they can be enforced on the server. Template changes do not alter users who already have it applied (by design).
+
+## v90 — Double-save protection
+Cause: the old click guard only blocked a second click within 1.8 s; on a slow network a second Save after that created a second record.
+Fix: every Save/Add/Pay/Print-type button is now blocked while ANY write request is still running (up to 20 s); Supplier payment and Purchase Order also disable their button and refuse an identical record (supplier+amount+date+method / supplier+items on the same day).
+Passed (Chromium): slow save (4 s) + second click at 2.3 s -> one record; identical supplier payment refused with a message; different amount accepted; in-flight counter counts writes only (GET not counted). Existing tests pass.
+Pending: other old screens (visits, payments, expenses, patients) get the generic in-flight guard but have no data-level duplicate check; the server does not de-duplicate by content.
+
+## v91 — One name = one record, faster medicine scan
+Duplicate names: the server now refuses (HTTP 409 "already in the list") a second Lab / Ultrasound / Injection test with the same name+type, and a second medicine with the same name+company. Names are compared ignoring case, spaces, dots and dashes ("C.B.C" = "cbc"). Bulk saves (seed, common tests, import) silently skip duplicates, so two devices/tabs seeding at once can no longer create 2-3 copies (the likely cause of the triple entries). Editing the price of an old duplicate still works; renaming it into another existing name is refused. The browser shows the same check, a "N duplicates found" notice, and the existing "Duplicate Hatayein" button now uses the same name rule (old reports are not touched).
+Scan speed: photos are sent at 1400 px / JPEG 75 % (was 1800 px / 85 %; live camera used to encode a full-size frame twice), several photos are prepared in parallel, barcode is still read from a larger 1920 px copy. Synthetic 4032x3024 photo: 1.33 MB -> ~0.28 MB per photo.
+Passed: uniq.test.js (4), Chromium: duplicate refused in test modal, scan request size/parallel + form filled. Full suite passes.
+Not measurable here: real AI answer time (depends on Gemini/network) and real camera photos; real TiDB run of the JSON_EXTRACT duplicate lookup.
