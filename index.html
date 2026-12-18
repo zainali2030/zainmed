@@ -1477,8 +1477,8 @@ r=await fetch(API_BASE+path,{method:method,signal:ctl.signal,headers:Object.assi
 clearTimeout(tm);API_OK=false;NET.offlineUntil=Date.now()+8000;setNetState();
 const er=new Error(e&&e.name==="AbortError"?"The server took too long to respond (timeout). Please try again.":"Could not connect to the server ("+(API_BASE||location.host)+"). You can keep working in offline mode.");er.net=true;throw er}
 clearTimeout(tm);API_OK=true;NET.offlineUntil=0;
-if(!r.ok){let msg="HTTP "+r.status,ecode="";try{const j=await r.json();if(j&&j.error)msg=j.error;if(j&&j.code)ecode=j.code}catch(e){}
-const er=new Error(msg);er.status=r.status;
+if(!r.ok){let msg="HTTP "+r.status,ecode="",eapr=null;try{const j=await r.json();if(j&&j.error)msg=j.error;if(j&&j.code)ecode=j.code;if(j&&j.approval)eapr=j.approval}catch(e){}
+const er=new Error(msg);er.status=r.status;er.code=ecode;if(eapr)er.approval=eapr;
 if(ecode==="MUSTCHANGE"){er.mustChange=true;setTimeout(()=>zmPwModal({forced:true}),0)}
 if(ecode==="MFASETUP"){er.mfaSetup=true;setTimeout(()=>zmMfaSetup({forced:true}),0)}
 if(r.status===402){er.plan=true}
@@ -1604,8 +1604,20 @@ if(msg){try{toast(msg,"error")}catch(e){}const e=new Error(msg);e.plan=true;thro
 const OWNW={};function ownMark(st,k){try{OWNW[st+"/"+k]=Date.now()}catch(e){}}function ownIs(st,k){const t=OWNW[st+"/"+k];return !!t&&Date.now()-t<60000}
 async function qPut(store,obj){
 if(store!=="trash")planGuardWrite(store,obj);try{ownMark(store,recKey(obj))}catch(e){}
-if(!OB.length&&netOK()){try{const r=await api("PUT","/api/"+store,obj);await cPut(store,obj);return r}catch(e){if(!e.net)throw e}}
+if(!OB.length&&netOK()){try{const r=await api("PUT","/api/"+store,obj);await cPut(store,obj);return r}catch(e){
+if(e&&e.code==="NEEDS_APPROVAL"&&e.approval&&!obj.approvalToken){const tok=await zmApprovalAsk(e.approval,obj);if(!tok)throw e;
+const r=await api("PUT","/api/"+store,Object.assign({},obj,{approvalToken:tok}));await cPut(store,obj);return r}
+if(!e.net)throw e}}
 await cPut(store,obj);await obAdd({op:"put",store:store,obj:obj});flushSoon();return obj}
+/* Manager approval: Admin / "Approver" user apna username-password likhta hai; server 5 minute ka token deta hai */
+function zmApprovalAsk(info,obj){return new Promise(resolve=>{
+const lbl=info.kind==="refund"?"Refund":"Discount",C=(app.settings&&app.settings.currency)||"Rs.";
+const ov=openModal("🛡 Manager approval chahiye",'<p class="mb" style="font-size:13px"><b>'+lbl+' '+C+' '+fmtMoney(info.amount)+'</b> set kiye gaye limit se zyada hai. Admin ya Approver apna username aur password likhe.</p><div class="field"><label>Approver username</label><input class="inp" id="ap-u" autocomplete="off" autocapitalize="off"></div><div class="field"><label>Approver password</label><input class="inp" id="ap-p" type="password" autocomplete="off"></div><div class="field"><label>Authenticator code (agar approver ka MFA on hai)</label><input class="inp" id="ap-c" inputmode="numeric" autocomplete="off"></div><div id="ap-e" style="color:#be123c;font-size:13px;min-height:18px"></div>','<button class="btn btn-neutral" id="ap-x">Cancel</button><button class="btn btn-success" id="ap-ok">✔ APPROVE</button>');
+const x=ov.querySelector(".modal-x");if(x)x.style.display="none";ov.addEventListener("click",e=>{if(e.target===ov)e.stopImmediatePropagation()},true);
+ov.querySelector("#ap-x").onclick=()=>{ov.remove();resolve(null)};
+ov.querySelector("#ap-ok").onclick=async()=>{const e=ov.querySelector("#ap-e"),b=ov.querySelector("#ap-ok");b.disabled=true;
+try{const r=await api("POST","/api/approvals/grant",{kind:info.kind,amount:info.amount,username:ov.querySelector("#ap-u").value.trim(),password:ov.querySelector("#ap-p").value,code:ov.querySelector("#ap-c").value.trim(),ref:(obj&&(obj.receiptNo||obj.patientName||obj.id))||""});ov.remove();toast("Approved by "+r.approver);resolve(r.token)}
+catch(er){b.disabled=false;e.textContent=er.message||String(er)}}})}
 async function qBulk(store,arr){if(!arr||!arr.length)return {saved:0};planGuardWrite(store,null);try{arr.forEach(o=>ownMark(store,recKey(o)))}catch(e){}
 if(!OB.length&&netOK()){try{const r=await api("POST","/api/"+store+"/bulk",arr,{timeout:90000});await cPutMany(store,arr);return r}catch(e){if(!e.net)throw e}}
 await cPutMany(store,arr);await obAdd({op:"bulk",store:store,arr:arr});flushSoon();return {saved:arr.length}}
@@ -3434,7 +3446,7 @@ let inv=[];try{inv=await qGetAll("inventory")||[]}catch(e){}
 const purchases=inv.filter(x=>x&&x.kind==="purchase"),spay=inv.filter(x=>x&&x.kind==="supplierpay"&&x.status!=="Cancelled"),pos=inv.filter(x=>x&&x.kind==="po").sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
 const n=x=>Number(x)||0,M=x=>C+" "+fmtMoney(x),sk=x=>String(x||"").trim().toLowerCase();
 const days=FIN.range==="all"?9999:Number(FIN.range),from=FIN.range==="all"?"0000-00-00":(()=>{const d=new Date(td+"T00:00:00");d.setDate(d.getDate()-days);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")})();
-const tabs=[["pl","📈 Profit & Loss"],["ap","🏭 Supplier Ledger (AP)"],["ar","🧾 Receivables (AR)"],["po","📝 Purchase Orders"],["cb","📒 Cash Book"]];
+const tabs=[["pl","📈 Profit & Loss"],["ap","🏭 Supplier Ledger (AP)"],["ar","🧾 Receivables (AR)"],["po","📝 Purchase Orders"],["cb","📒 Cash Book"]].concat(isOwner()?[["lim","🛡 Approval limits"]]:[]);
 const head='<div class="card mb"><div class="card-h"><div><h2>💹 Finance &amp; Accounts</h2><div class="sub">Hospital ka hisab: nafa-nuqsan, supplier ka baqaya, mareezon ka baqaya, purchase orders</div></div><select class="inp" id="fn-rg" style="width:auto"><option value="7">7 din</option><option value="30">30 din</option><option value="90">90 din</option><option value="365">1 saal</option><option value="all">Sab</option></select></div><div class="card-b"><div class="flex g8 fw">'+tabs.map(t=>'<button class="btn '+(FIN.tab===t[0]?"btn-success":"btn-outline")+' sm" data-ft="'+t[0]+'">'+t[1]+'</button>').join("")+'</div></div></div><div id="fn-body"></div>';
 $("#page").innerHTML=head;$("#fn-rg").value=FIN.range;$("#fn-rg").onchange=e=>{FIN.range=e.target.value;pageFinance()};
 document.querySelectorAll("[data-ft]").forEach(b=>b.onclick=()=>{FIN.tab=b.dataset.ft;pageFinance()});
@@ -3501,6 +3513,11 @@ if(pos.some(o=>o.status!=="Cancelled"&&o.date===td&&sk(o.supplier)+"|"+(o.items|
 const pob=ov.querySelector("#po-ok");pob.disabled=true;
 const seq=pos.length+1,rec={id:id("po"),kind:"po",status:"Draft",poNo:"PO-"+String(seq).padStart(4,"0")+"-"+td.replace(/-/g,"").slice(2),date:td,supplier:s,items,total:items.reduce((t,x)=>t+x.qty*x.rate,0),note:ov.querySelector("#po-n").value.trim(),createdAt:new Date().toISOString(),createdBy:payBy()};
 try{await qPut("inventory",rec);await audit(app.user.username,"CREATE","inventory",rec.id,"PO "+rec.poNo+" "+s);ov.remove();toast("PO draft ban gaya");pageFinance()}catch(e){pob.disabled=false;toast("Save nahi hua: "+(e.message||e),"error")}}}}
+else if(FIN.tab==="lim"){
+const a=(app.settings&&app.settings.approvals)||{},ap=(app.users||[]).filter(u=>u.role==="admin"&&!u.custom||u.approver);
+body.innerHTML='<div class="card"><div class="card-h"><div><h3>🛡 Refund / Discount approval limits</h3><div class="sub">Limit se bara refund ya discount sirf Admin / Approver ke password se hota hai. Khali chhorein to koi rok nahi (purana tareeqa).</div></div></div><div class="card-b"><div class="grid g2"><div class="field"><label>Refund — is rakam se upar manzoori ('+C+')</label><input class="inp" id="lm-r" type="number" min="0" step="any" placeholder="khali = band" value="'+esc(a.refundAbove===null||a.refundAbove===undefined?"":a.refundAbove)+'"></div><div class="field"><label>Discount — bill ke is % se upar manzoori</label><input class="inp" id="lm-d" type="number" min="0" max="100" step="any" placeholder="khali = band" value="'+esc(a.discountPct===null||a.discountPct===undefined?"":a.discountPct)+'"></div></div><div class="hint mb">0 likhne par har refund / discount par manzoori lagegi. Discount ki rok abhi OPD / visit bills par hai.</div><button class="btn btn-success" id="lm-save">💾 SAVE LIMITS</button><div class="hint" style="margin-top:10px"><b>Approvers abhi:</b> '+(ap.length?ap.map(u=>esc(u.username)+(u.approver?" ✔":"")).join(", "):"koi nahi")+' — Users mein "Approver" tick karke aur log ko ye ijazat dein.</div></div></div>';
+$("#lm-save").onclick=async()=>{const rv=$("#lm-r").value.trim(),dv=$("#lm-d").value.trim();if((rv!==""&&!(Number(rv)>=0))||(dv!==""&&!(Number(dv)>=0&&Number(dv)<=100))){toast("Sahi qeemat likhein (discount 0–100)","error");return}
+try{await saveSettingsObj(Object.assign({},app.settings,{approvals:{refundAbove:rv===""?null:Number(rv),discountPct:dv===""?null:Number(dv)}}));await audit(app.user.username,"UPDATE","settings","app","Approval limits: refund>"+(rv||"off")+" discount>"+(dv||"off")+"%");toast("Limits save ho gaye");pageFinance()}catch(e){toast("Save nahi hua: "+(e.message||e),"error")}}}
 else{ /* cash book */
 const E=[];
 (app.visits||[]).filter(v=>v.status!=="Cancelled"&&n(v.received)>0&&v.date>=from&&v.date<=td).forEach(v=>E.push({d:v.date,t:"Mareez: "+(v.patientName||""),i:n(v.received),o:0}));
@@ -8535,7 +8552,8 @@ const ov=openModal(u.id?"Edit User — "+u.username:"Add New User",
 '<div class="field"><label>Registration No (PMDC / PNC …)</label><input class="inp" id="um-reg" value="'+esc(u.regNo||"")+'"></div>'+
 '<div class="field"><label>Photo</label><div style="display:flex;gap:8px;align-items:center"><img id="um-pic" src="'+(u.photo||"")+'" style="width:40px;height:40px;border-radius:50%;object-fit:cover;background:var(--slate-100);'+(u.photo?"":"visibility:hidden")+'"><input type="file" id="um-file" accept="image/*" class="inp"></div></div></div>'+
 '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:6px"><input type="checkbox" id="um-must" '+(u.id?(u.mustChange?"checked":""):"checked")+'> Naya / badla hua password temporary ho — pehle login par user se naya password banwayein</label>'+
-'<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:6px"><input type="checkbox" id="um-mfareq" '+(u.mfaRequired?"checked":"")+'> MFA zaroori ho (user ko Authenticator app set karni paregi)</label></div>'+
+'<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:6px"><input type="checkbox" id="um-mfareq" '+(u.mfaRequired?"checked":"")+'> MFA zaroori ho (user ko Authenticator app set karni paregi)</label>'+
+'<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:6px"><input type="checkbox" id="um-appr" '+(u.approver?"checked":"")+'> Approver (bare refund / discount ki manzoori de sakta hai)</label></div>'+
 '<div style="margin:6px 0 12px;border:2px solid #0d9488;border-radius:10px;padding:10px"><b>🧩 Role template</b><div style="font-size:12px;margin:4px 0 8px">Permissions ka set ek baar save karein, phir har naye user par ek click se lagayen.</div><div class="flex g8 fw"><select class="inp" id="um-tpl" style="flex:1;min-width:140px"><option value="">— template chunein —</option></select><button type="button" class="btn btn-outline sm" id="um-tpl-apply">Lagayen</button><button type="button" class="btn btn-outline sm" id="um-tpl-save">💾 Maujooda save</button><button type="button" class="btn btn-outline sm" id="um-tpl-del">🗑</button><button type="button" class="btn btn-outline sm" id="um-tpl-prev">👁 Preview</button></div></div>'+
 '<div><p style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--slate-600);margin-bottom:8px">Module Permissions</p><div id="um-perms"></div></div><div id="um-scope"></div>',
 '<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="um-save">💾 SAVE USER</button>');
@@ -8618,7 +8636,7 @@ if(!pw&&!u.id){toast("Password is required","error");return}
 if(pw&&(pw.length<ZC.sec.minPass||(ZC.sec.needNum&&!(/[A-Za-z]/.test(pw)&&/\d/.test(pw))))){toast("Password must be at least "+ZC.sec.minPass+" characters"+(ZC.sec.needNum?" with letters and numbers":""),"error");return}
 if(app.users.some(x=>x.username.toLowerCase()===un.toLowerCase()&&x.id!==u.id)){toast("That username already exists","error");return}
 const obj=Object.assign({},u,pf,{id:u.id||id("usr"),username:un,password:pw,fullName:$("#um-name",ov).value.trim()||un,role:role,
-denied:(role==="admin"?[]:keepDen()),subAllow:(role==="admin"?null:subSave()),permissions:role==="admin"?ALL_PERMS.slice():role==="medicalstore"?MEDICAL_STORE_PERMS.slice():role==="lab"?LAB_PERMS.slice():perms,active:u.active!==undefined?u.active:true,status:u.status||"Active",mustChange:pw?$("#um-must",ov).checked:(u.mustChange===true),mfaRequired:!!($("#um-mfareq",ov)&&$("#um-mfareq",ov).checked),createdAt:u.createdAt||new Date().toISOString()});
+denied:(role==="admin"?[]:keepDen()),subAllow:(role==="admin"?null:subSave()),permissions:role==="admin"?ALL_PERMS.slice():role==="medicalstore"?MEDICAL_STORE_PERMS.slice():role==="lab"?LAB_PERMS.slice():perms,active:u.active!==undefined?u.active:true,status:u.status||"Active",mustChange:pw?$("#um-must",ov).checked:(u.mustChange===true),mfaRequired:!!($("#um-mfareq",ov)&&$("#um-mfareq",ov).checked),approver:!!($("#um-appr",ov)&&$("#um-appr",ov).checked),createdAt:u.createdAt||new Date().toISOString()});
 if(ov._scope){const sc=ov._scope;if(sc.shiftStart&&!sc.shiftEnd){toast("Set the shift end time","error");return}obj.branch=sc.branch;obj.wards=sc.wards.slice();obj.shiftName=sc.shiftName;obj.shiftStart=sc.shiftStart;obj.shiftEnd=sc.shiftEnd}
 if(role!=="admin"&&perms.indexOf("settings")>=0)obj.setAllow=setAllow.slice();
 await qPut("users",obj);await audit(app.user.username,u.id?"UPDATE":"CREATE","users",obj.id,un+" ("+role+")");

@@ -81,7 +81,7 @@ test("owner reset clears MFA and revokes sessions; non-owner refused", async () 
   assert.equal(T.audits.pop().action, "MFA_RESET");
 });
 test("wiring: session token with m flag rejected, MFASETUP gate, prepUser keeps mfa, publicUser hides it", () => {
-  assert.match(src, /t\.c !== code \|\| t\.m\)/);
+  assert.match(src, /t\.c !== code \|\| t\.m( \|\| t\.ap)?\)/);
   const m = /!(\/\^\\\/\(me\\\/\(password\|mfa\\\/\[a-z\]\+\)\|logout\)\$\/)\.test\(req\.path\)\) return res\.status\(403\)\.json\(\{ error: "Your administrator requires[^}]*code: "MFASETUP"/.exec(src);
   assert.ok(m, "gate present"); const re = eval(m[1]);
   ["/me/password", "/me/mfa/setup", "/me/mfa/enable", "/logout"].forEach(p => assert.ok(re.test(p), p));

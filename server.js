@@ -1291,37 +1291,60 @@ async function discoverGeminiModels() {
   } catch (e) { /* list na mili to static list chalegi */ }
   return geminiList.models;
 }
+let geminiGood = "";                     /* aakhri model jis ne jaldi sahi jawab diya: agli dafa sab se pehle yahi */
+async function geminiAttempt(model, body, opt) {   /* ek model ko ek dafa try: { t } ya { err } */
+  try {
+    let b = body;
+    /* photo padhne ke liye "thinking" ki zaroorat nahi — band karne se jawab tez aata hai */
+    if (opt.fast && /^gemini-2\.5-flash/.test(model)) b = Object.assign({}, body, { generationConfig: Object.assign({}, body.generationConfig, { thinkingConfig: { thinkingBudget: 0 } }) });
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
+      method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": GEMINI_KEY },
+      signal: AbortSignal.timeout(opt.timeoutMs || 14000), body: JSON.stringify(b)
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const em = (j.error && j.error.message) || String(r.status), err = "Gemini(" + model + "): " + em; console.error(err);
+      if (r.status === 404 || r.status === 400 || /no longer available|not found|not supported|deprecated/i.test(em)) geminiBad.set(model, Date.now() + 6 * 3600 * 1000);   /* band model 6 ghante skip */
+      else if (r.status === 429 || r.status === 503) geminiBad.set(model, Date.now() + 60 * 1000);
+      return { err };
+    }
+    const ps = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts;
+    const t = ps && ps.map(p => p.text || "").join("");
+    if (t) return { t };
+    const err = "Gemini(" + model + ") returned an empty answer"; console.error(err); return { err };
+  } catch (e) { const err = "Gemini(" + model + "): " + (e && (e.name === "TimeoutError" || e.name === "AbortError") ? "timed out" : errMsg(e)); console.error(err); return { err }; }
+}
 async function geminiGenerate(body, opt) {
   opt = opt || {};
-  const found = await discoverGeminiModels();
+  let found = [];
+  if (opt.hedgeMs && !(Date.now() - geminiList.at < 6 * 3600 * 1000 && geminiList.models.length)) { discoverGeminiModels().catch(() => {}); }   /* tez raste par list ka intezar nahi */
+  else found = await discoverGeminiModels();
   const now = Date.now();
-  const models = [GEMINI_MODEL].concat(found.slice(0, 6), GEMINI_FALLBACKS).filter((m, i, a) => m && a.indexOf(m) === i && !(geminiBad.get(m) > now)).slice(0, opt.maxModels || 6);
+  const models = [opt.hedgeMs ? geminiGood : "", GEMINI_MODEL].concat(found.slice(0, 6), GEMINI_FALLBACKS).filter((m, i, a) => m && a.indexOf(m) === i && !(geminiBad.get(m) > now)).slice(0, opt.maxModels || 6);
   if (!models.length) { geminiBad.clear(); models.push(GEMINI_MODEL, "gemini-flash-latest"); }
-  let lastErr = "Gemini could not answer";
-  for (const model of models) {
-    try {
-      let b = body;
-      /* photo padhne ke liye "thinking" ki zaroorat nahi — band karne se jawab tez aata hai */
-      if (opt.fast && /^gemini-2\.5-flash/.test(model)) b = Object.assign({}, body, { generationConfig: Object.assign({}, body.generationConfig, { thinkingConfig: { thinkingBudget: 0 } }) });
-      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
-        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": GEMINI_KEY },
-        signal: AbortSignal.timeout(opt.timeoutMs || 14000), body: JSON.stringify(b)
-      });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) {
-        const em = (j.error && j.error.message) || String(r.status);
-        lastErr = "Gemini(" + model + "): " + em; console.error(lastErr);
-        if (r.status === 404 || r.status === 400 || /no longer available|not found|not supported|deprecated/i.test(em)) geminiBad.set(model, Date.now() + 6 * 3600 * 1000);   /* band model 6 ghante skip */
-        else if (r.status === 429 || r.status === 503) geminiBad.set(model, Date.now() + 60 * 1000);
-        continue;
-      }
-      const ps = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts;
-      const t = ps && ps.map(p => p.text || "").join("");
-      if (t) return t;
-      lastErr = "Gemini(" + model + ") returned an empty answer"; console.error(lastErr);
-    } catch (e) { lastErr = "Gemini(" + model + "): " + (e && (e.name === "TimeoutError" || e.name === "AbortError") ? "timed out" : errMsg(e)); console.error(lastErr); }
+  if (!opt.hedgeMs) {
+    let lastErr = "Gemini could not answer";
+    for (const model of models) { const r = await geminiAttempt(model, body, opt); if (r.t) return r.t; lastErr = r.err || lastErr; }
+    throw new Error(lastErr);
   }
-  throw new Error(lastErr);
+  /* HEDGED: pehla model hedgeMs tak jawab na de to doosra bhi saath chala do; jo pehle sahi jawab de wo jeete */
+  return await new Promise((resolve, reject) => {
+    let idx = 0, pending = 0, done = false, lastErr = "Gemini could not answer"; const timers = [];
+    const finish = fn => { done = true; timers.forEach(clearTimeout); fn(); };
+    const launch = () => {
+      if (done || idx >= models.length) return false;
+      const m = models[idx++]; pending++;
+      timers.push(setTimeout(() => { if (!done) launch(); }, opt.hedgeMs));
+      geminiAttempt(m, body, opt).then(r => {
+        pending--; if (done) return;
+        if (r.t) { geminiGood = m; return finish(() => resolve(r.t)); }
+        lastErr = r.err || lastErr;
+        if (!launch() && pending === 0) finish(() => reject(new Error(lastErr)));
+      });
+      return true;
+    };
+    launch();
+  });
 }
 async function askLLM(system, history, message) {
   const turns = (history || []).slice(-8).filter(h => h && h.text).map(h => ({ role: h.role === "assistant" ? "assistant" : "user", text: String(h.text).slice(0, 3000) }));
@@ -1513,7 +1536,7 @@ app.use("/api", async (req, res, next) => {
       if (!SECRET_OK) return res.status(503).json({ error: "Server security setup is incomplete (sessionSecret / masterKey)." });
       const m = /^Bearer\s+(.+)$/i.exec(String(req.get("authorization") || ""));
       const t = m ? SEC.verifyToken(m[1].trim(), SESSION_SECRET) : null;
-      if (!t || t.c !== code || t.m) return res.status(401).json({ error: "Login required. Please log in again.", code: "AUTH" });
+      if (!t || t.c !== code || t.m || t.ap) return res.status(401).json({ error: "Login required. Please log in again.", code: "AUTH" });
       const u = await getUserCached(code, t.u);
       if (!u || u.active === false) return res.status(401).json({ error: "Account is deactivated or does not exist. Please log in again.", code: "AUTH" });
       if (OPS.sessionRevoked(u, t)) return res.status(401).json({ error: "Session ended. Please log in again.", code: "AUTH" });
@@ -1679,7 +1702,7 @@ async function askVision(system, images, prompt, opt) {
   let gemErr = null;
   if (GEMINI_KEY) {
     const parts = imgs.map(i => ({ inlineData: { mimeType: i.mime, data: i.data } })); parts.push({ text: prompt });
-    try { return await geminiGenerate({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts }], generationConfig: { responseMimeType: "application/json" } }, { fast: true, timeoutMs: opt.timeoutMs, maxModels: Math.max(opt.maxModels || 0, 6) }); }
+    try { return await geminiGenerate({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts }], generationConfig: { responseMimeType: "application/json", maxOutputTokens: opt.maxTokens || 700, temperature: 0 } }, { fast: true, hedgeMs: opt.hedgeMs, timeoutMs: opt.timeoutMs, maxModels: Math.max(opt.maxModels || 0, 6) }); }
     catch (e) { if (!CLAUDE_KEY) throw e; gemErr = e; console.error("Gemini fail, Claude try:", errMsg(e)); }
   }
   if (CLAUDE_KEY) {
@@ -1727,7 +1750,7 @@ app.post("/api/scan-medicine", async (req, res) => {
       "The batch/mfg/expiry/MRP labels may be on one line and the values on the next line or in a separate column next to the labels: match them in order. " +
       "If the labels are there but the print is too blurry or cut off, return null for that key.";
     const results = await Promise.all(imgs.map(async img => {
-      try { return { d: parseJsonLoose(await askVision(sys, [img], prompt, { timeoutMs: 18000, maxModels: 3 })) }; }
+      try { return { d: parseJsonLoose(await askVision(sys, [img], prompt, { timeoutMs: 20000, maxModels: 4, hedgeMs: 6000, maxTokens: 600 })) }; }
       catch (e) { return { err: e }; }
     }));
     const okr = results.filter(r => r.d && typeof r.d === "object" && !Array.isArray(r.d));
@@ -2564,6 +2587,7 @@ app.put("/api/:store", async (req, res) => {
       if (typeof d !== "string" || !/^data:(image\/(jpeg|png)|application\/pdf);base64,/.test(d) || ["image/jpeg", "image/png", "application/pdf"].indexOf(m) < 0 || d.length > 3.6e6) return res.status(400).json({ error: "Only JPG/PNG images or PDF up to about 2.6 MB are allowed." });
     }
     const gErr = await actGuard(req, req.params.store, req.body); if (gErr) return res.status(403).json({ error: gErr });
+    { const aErr = await approvalGuard(req, req.params.store, req.body); if (aErr) return res.status(403).json(aErr); }
     if (req.params.store === "inventory") { const iErr = await invGuard(req, req.body); if (iErr) return res.status(iErr.code || 400).json({ error: iErr.msg }); }
     { const uErr = await uniqGuard(req, req.params.store, req.body, id); if (uErr) return res.status(409).json({ error: uErr, code: "DUPLICATE" }); }
     let body = req.params.store === "users" ? await prepUser(req.clinic, req.body) : req.body;
@@ -2642,6 +2666,7 @@ app.post("/api/:store/bulk", async (req, res) => {
         } }
       if (bulkBranch && obj && typeof obj === "object" && !String(obj.branch || "").trim()) obj.branch = SCOPE.stampBranch(req.owner ? { role: "owner" } : req.user, req.get("x-branch"), bulkNames, null);
       { const gErr = await actGuard(req, req.params.store, obj); if (gErr) return res.status(403).json({ error: gErr }); }
+      { const aErr = await approvalGuard(req, req.params.store, obj); if (aErr) return res.status(403).json(aErr); }
       if (req.params.store === "inventory") { const iErr = await invGuard(req, obj); if (iErr) return res.status(iErr.code || 400).json({ error: iErr.msg }); }
       if (req.params.store === "users") obj = await prepUser(req.clinic, obj);
       if (req.params.store === "audit") obj = Object.assign({}, obj, { user: req.user.username, ts: new Date().toISOString() });
@@ -2653,6 +2678,78 @@ app.post("/api/:store/bulk", async (req, res) => {
     if (req.params.store === "users") dropUserCache(req.clinic);
     res.json({ saved, skipped });
   } catch (e) { res.status(e.status || 500).json({ error: errMsg(e) }); }
+});
+/* ---- MANZOORI (supervisor override): bara refund / discount ke liye Admin ya "Approver" ka password ---- */
+const apprCache = new Map();
+async function approvalCfg(code) {
+  const hit = apprCache.get(code); if (hit && Date.now() - hit.at < 30000) return hit.cfg;
+  let cfg = { refundAbove: null, discountPct: null };
+  try {
+    const [r] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='settings' AND id='app'", [code]);
+    const a = r.length ? (JSON.parse(r[0].data).approvals || {}) : {};
+    const num = v => (v === null || v === undefined || v === "" || !isFinite(Number(v)) || Number(v) < 0) ? null : Number(v);
+    cfg = { refundAbove: num(a.refundAbove), discountPct: num(a.discountPct) };
+  } catch (_) {}
+  apprCache.set(code, { at: Date.now(), cfg }); return cfg;
+}
+const isApprover = u => !!u && u.active !== false && u.status !== "Suspended" && u.status !== "Archived" && ((u.role === "admin" && !u.custom) || u.approver === true);
+function approvalNeed(cfg, store, rec, old) {
+  const n = x => Number(x) || 0;
+  if (store === "payments" && rec.kind === "refund") {
+    if (cfg.refundAbove === null) return null;
+    if (old && old.kind === "refund" && n(old.amount) === n(rec.amount)) return null;
+    return n(rec.amount) > cfg.refundAbove ? { kind: "refund", amount: n(rec.amount) } : null;
+  }
+  if (store === "visits" && rec.discount !== undefined) {
+    if (cfg.discountPct === null) return null;
+    const d = n(rec.discount); if (d <= n(old && old.discount)) return null;
+    const gross = n(rec.subTotal) || (n(rec.total) + d);
+    return gross > 0 && d * 100 / gross > cfg.discountPct + 1e-9 ? { kind: "discount", amount: d } : null;
+  }
+  return null;
+}
+/* returns null (ok) or { error, code, approval } ; rec ko badal deta hai (approvalToken hatata, approvedBy lagata) */
+async function approvalGuard(req, store, rec) {
+  if (!rec || typeof rec !== "object") return null;
+  const token = rec.approvalToken; delete rec.approvalToken;
+  if (!(store === "payments" && rec.kind === "refund") && !(store === "visits")) return null;
+  const id = recId(rec); let old = null;
+  if (id) { const [r] = await pool.query("SELECT data FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, store, id]); if (r.length) { try { old = JSON.parse(r[0].data); } catch (_) {} } }
+  if (old && old.approvedBy) rec.approvedBy = old.approvedBy; else delete rec.approvedBy;     /* approvedBy sirf server lagata hai */
+  delete rec.approvedVia;
+  const cfg = await approvalCfg(req.clinic), need = approvalNeed(cfg, store, rec, old);
+  if (!need) return null;
+  if (req.owner) { rec.approvedBy = "owner"; rec.approvedVia = "owner"; return null; }
+  if (isApprover(req.user)) { rec.approvedBy = req.user.username; rec.approvedVia = "self"; return null; }
+  const t = token ? SEC.verifyToken(String(token), SESSION_SECRET) : null;
+  if (t && t.ap === 1 && t.c === req.clinic && t.k === need.kind && Number(t.m) + 0.001 >= need.amount && t.r === String(req.user && req.user.id)) { rec.approvedBy = String(t.n); rec.approvedVia = "override"; return null; }
+  return { error: "Manager approval is required for this " + need.kind + " (" + need.amount + ").", code: "NEEDS_APPROVAL", approval: need };
+}
+app.post("/api/approvals/grant", async (req, res) => {
+  try {
+    if (req.owner || !req.user) return res.status(400).json({ error: "Approval is for clinic users." });
+    const b = req.body || {}, kind = b.kind === "discount" ? "discount" : b.kind === "refund" ? "refund" : "", amount = Number(b.amount) || 0;
+    if (!kind || !(amount > 0)) return res.status(400).json({ error: "Invalid approval request." });
+    const lk = "apr|" + req.clinic + "|" + String(req.user.id), ik = "i|" + clientIp(req);
+    const wait = Math.max(await loginLimiter.blocked(lk), await ipLimiter.blocked(ik));
+    if (wait) return res.status(429).json({ error: "Too many wrong attempts. Try again after " + Math.max(1, Math.ceil(wait / 60000)) + " minute(s)." });
+    const users = await loadStore(req.clinic, "users"), un = String(b.username || "").trim().toLowerCase();
+    const a = users.find(x => String(x.username || "").toLowerCase() === un);
+    const good = await SEC.verifyPassword(String(b.password == null ? "" : b.password), a && a.password ? a.password : DUMMY_HASH);
+    const bad = async why => { await loginLimiter.fail(lk); await ipLimiter.fail(ik); await logLogin(req, req.clinic, un, false, why); return res.status(401).json({ error: "Approver username ya password galat hai." }); };
+    if (!a || !a.password || !good) return bad("approval-bad");
+    if (!isApprover(a)) return res.status(403).json({ error: "This user cannot approve refunds or discounts." });
+    if (String(a.id) === String(req.user.id)) return res.status(403).json({ error: "You cannot approve your own request — ask another approver." });
+    if (mfaOn(a)) {
+      const fresh = await freshUser(req.clinic, a.id);
+      if (!b.code || !mfaCheckCode(fresh, String(b.code).trim())) return res.status(401).json({ error: "Approver's authenticator code is needed and must be correct.", code: "NEEDCODE" });
+      await saveUserRec(req.clinic, fresh);
+    }
+    await loginLimiter.ok(lk);
+    const token = SEC.signToken({ c: req.clinic, ap: 1, k: kind, m: amount, r: String(req.user.id), n: a.username }, SESSION_SECRET, 300);
+    await auditSrv(req.clinic, req.user.username, "APPROVAL_GRANT", a.id, kind + " " + amount + " approved by " + a.username + " for " + req.user.username + (b.ref ? " (" + String(b.ref).slice(0, 60) + ")" : ""));
+    res.json({ token, approver: a.username, expiresIn: 300 });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 app.delete("/api/:store/:id", async (req, res) => {
   if (!okStore(req, res) || !storeWriteOk(req, res, req.params.store)) return;
