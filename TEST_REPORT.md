@@ -128,3 +128,14 @@ Why the list was 3x: duplicates created earlier (default list seeded more than o
 Fix: red banner "N duplicate naam mile" with one-click cleanup. Cleanup now runs on the server in one request (was one request per duplicate): keeps one record per type+name (prefers the one with a report format, then with price, then active, then oldest), deletes the rest in chunks, audit log entry DEDUPE_TESTS; needs delete permission. Old bills/reports are not touched (they carry their own copy of name/price).
 Speed: price list draws 60 rows at a time ("Aur dikhayein"), search is debounced, one click handler for the whole list instead of thousands. Test with 1239 rows (413 names x 3): draw + banner + show-more + search + cleanup all pass in Chromium; dedupe.test.js (2) passes; full suite passes.
 Not tested: real TiDB DELETE ... IN (...) on live data.
+
+## v94 — IPD dues in Receivables + per-device sessions
+| Item | Status |
+|---|---|
+| Finance > Receivables now lists OPD visit balances AND admission (IPD) balances (Cancelled excluded), Type column, aging, CSV | Passed (Chromium UI test: OPD Rs.300 + IPD Rs.2,600) |
+| Each login (password and MFA) recorded in user's session list (max 10) | Passed (sessions.test.js) |
+| GET /api/me/sessions marks current device; POST /api/me/sessions/revoke {id} or {others:true}; cannot revoke current via this route; audit SESSION_REVOKE | Passed (sessions.test.js, 3 tests) |
+| Revoked token id rejected by existing ops.sessionRevoked | Passed |
+| My Account "Logged-in devices" card with per-device Logout + "Logout all other devices" | Passed (Chromium UI test) |
+| sessions list hidden from publicUser; preserved on admin user edit | Passed (code review + npm test 107/107) |
+| Live MySQL/TiDB, real multi-device login on Vercel | Pending (staging) |

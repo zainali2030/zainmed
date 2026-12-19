@@ -221,6 +221,7 @@ async function syncAdmin(c) {
   const old = oldRows.length ? parseRow(oldRows[0]) : null;
   user.tokenVersion = old ? (Number(old.tokenVersion) || 0) : 0;
   user.rev = old && Array.isArray(old.rev) ? old.rev : [];
+  user.sessions = old && Array.isArray(old.sessions) ? old.sessions : [];
   if (old && old.password && old.password !== user.password) { user.tokenVersion += 1; user.rev = []; }
   await pool.query(
     "INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE data=VALUES(data)",
@@ -1464,7 +1465,7 @@ app.post("/api/login", async (req, res) => {
       return res.json({ mfaRequired: true, mfaToken: SEC.signToken({ c: code, u: String(u.id), m: 1 }, SESSION_SECRET, 300) });
     }
     await logLogin(req, code, un, true, "ok");
-    res.json(loginReply(c, u));
+    res.json(await sessionReply(req, c, u));
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 const mfaOn = u => !!(u && u.mfa && u.mfa.enabled && u.mfa.secret);
@@ -1485,6 +1486,60 @@ async function auditSrv(code, who, action, entityId, details) {
   const aid = "aud_" + action.toLowerCase().slice(0, 4) + "_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
   await pool.query("INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?)", [code, "audit", aid, JSON.stringify({ id: aid, ts: new Date().toISOString(), user: who, action, entity: "users", entityId: String(entityId), details })]);
 }
+
+/* ---- Per-device sessions: har login ek entry (max 10) — user apni list dekh kar kisi device ko logout kar sakta hai ---- */
+const SESS_MAX = 10;
+function sessionsPrune(u, now) {
+  now = now || Math.floor(Date.now() / 1000);
+  const rv = new Set((Array.isArray(u.rev) ? u.rev : []).filter(r => r && r.e > now).map(r => r.j));
+  return (Array.isArray(u.sessions) ? u.sessions : []).filter(x => x && x.j && x.e > now && !rv.has(x.j));
+}
+function sessionAdd(u, j, e, req) {
+  const list = sessionsPrune(u);
+  list.push({ j, e, at: new Date().toISOString(), ip: String(clientIp(req) || "").slice(0, 64), ua: String((req.headers && req.headers["user-agent"]) || "").slice(0, 200) });
+  u.sessions = list.slice(-SESS_MAX);
+  return u;
+}
+async function sessionReply(req, c, u) {
+  const r = loginReply(c, u);
+  try {
+    const t = SEC.verifyToken(r.token, SESSION_SECRET), f = (await freshUser(c.code, u.id)) || u;
+    if (t && t.j) { sessionAdd(f, t.j, t.exp, req); await saveUserRec(c.code, f); }
+  } catch (e) { /* session list best-effort: login kabhi is wajah se band nahi hota */ }
+  return r;
+}
+async function sessionsSelf(req, res) {
+  if (req.owner || !req.user || !req.user.id) { res.status(403).json({ error: "Sessions list is for clinic users." }); return null; }
+  const u = await freshUser(req.clinic, req.user.id);
+  if (!u) { res.status(404).json({ error: "Account not found." }); return null; }
+  return u;
+}
+app.get("/api/me/sessions", async (req, res) => {
+  try {
+    const u = await sessionsSelf(req, res); if (!u) return;
+    const cur = req.tokenPayload && req.tokenPayload.j, list = sessionsPrune(u);
+    if (cur && !list.some(x => x.j === cur)) list.push({ j: cur, e: Number(req.tokenPayload.exp) || 0, at: null, ip: clientIp(req), ua: String((req.headers && req.headers["user-agent"]) || "").slice(0, 200) });
+    res.json({ rows: list.map(x => ({ id: x.j, at: x.at, ip: x.ip, ua: x.ua, current: x.j === cur })).reverse() });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+/* body: {id} => us device ko logout; {others:true} => baqi sab devices logout (ye wala chalta rehta hai) */
+app.post("/api/me/sessions/revoke", async (req, res) => {
+  try {
+    const u = await sessionsSelf(req, res); if (!u) return;
+    const b = req.body || {}, cur = req.tokenPayload && req.tokenPayload.j, now = Math.floor(Date.now() / 1000);
+    const list = sessionsPrune(u);
+    let kill = [];
+    if (b.others) kill = list.filter(x => x.j !== cur);
+    else if (b.id) { if (String(b.id) === cur) return res.status(400).json({ error: "Use Logout to sign out this device." }); kill = list.filter(x => x.j === String(b.id)); if (!kill.length) return res.status(404).json({ error: "Session not found or already ended." }); }
+    else return res.status(400).json({ error: "Which session?" });
+    const rev = (Array.isArray(u.rev) ? u.rev : []).filter(r => r && r.e > now);
+    kill.forEach(x => rev.push({ j: x.j, e: x.e }));
+    u.rev = rev.slice(-50); u.sessions = list.filter(x => !kill.some(k => k.j === x.j));
+    await saveUserRec(req.clinic, u);
+    await auditSrv(req.clinic, u.username, "SESSION_REVOKE", u.id, kill.length + " device session(s) logged out");
+    res.json({ ok: true, revoked: kill.length });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
 /* Login ka doosra marhala: authenticator code (ya recovery code) */
 app.post("/api/login/mfa", async (req, res) => {
   try {
@@ -1508,7 +1563,7 @@ app.post("/api/login/mfa", async (req, res) => {
     await loginLimiter.ok(ak);
     await saveUserRec(code, u);
     await logLogin(req, code, u.username, true, viaRecovery ? "ok-recovery" : "ok");
-    res.json(Object.assign(loginReply(c, u), viaRecovery ? { recoveryLeft: u.mfa.recovery.length } : {}));
+    res.json(Object.assign(await sessionReply(req, c, u), viaRecovery ? { recoveryLeft: u.mfa.recovery.length } : {}));
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 
@@ -1949,7 +2004,7 @@ async function prepUser(code, u) {
   } else {
     if (!u.password) u.password = old && old.password ? old.password : "";
     u.tokenVersion = old ? Number(old.tokenVersion) || 0 : 0;           /* browser yeh fields khud nahi badal sakta */
-    u.rev = old && Array.isArray(old.rev) ? old.rev : [];
+    u.rev = old && Array.isArray(old.rev) ? old.rev : []; u.sessions = old && Array.isArray(old.sessions) ? old.sessions : [];
   }
   if (old && old.mfa) u.mfa = old.mfa; else delete u.mfa;   /* MFA secret browser se nahi badalta; reset sirf Owner ke route se */
   delete u.mfaEnabled;
