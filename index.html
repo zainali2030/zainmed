@@ -4385,21 +4385,20 @@ const methods={};let received=0;pays.forEach(p=>{const a=(p.kind==="refund"?-1:1
 out.push({date:v.date,visitId:v.id,mr:padMr(v.patientId),patient:v.patientName,studies:its.map(i=>i.description).join(" | "),billed:r2(billed),received:r2(received),due:r2(Math.max(0,billed-received)),methods:methods});});return out};
 const usTestWiseRows=()=>{const g={};(app.visits||[]).filter(v=>v.status!=="Cancelled"&&inRange(v.date,from,to)).forEach(v=>(v.items||[]).filter(i=>i.category==="ultrasound").forEach(i=>{const k=String(i.description||"Unnamed Ultrasound").trim(),x=g[k]||(g[k]={name:k,count:0,billed:0});x.count+=Number(i.qty)||1;x.billed+=Number(i.amount)||0}));return Object.values(g).sort((a,b)=>a.name.localeCompare(b.name)).map(x=>[x.name,x.count,r2(x.billed),(app.usreports||[]).filter(r=>inRange(r.date,from,to)&&r.typeName===x.name).length])};
 const lbTestWiseRows=()=>{const g={};(app.visits||[]).filter(v=>v.status!=="Cancelled"&&inRange(v.date,from,to)).forEach(v=>(v.items||[]).filter(i=>i.category==="lab").forEach(i=>{const k=String(i.description||"Unnamed Test").trim();const x=g[k]||(g[k]={name:k,count:0,billed:0});x.count+=Number(i.qty)||1;x.billed+=Number(i.amount)||0}));return Object.values(g).sort((a,b)=>a.name.localeCompare(b.name)).map(x=>[x.name,x.count,r2(x.billed),(app.labreports||[]).filter(r=>inRange(r.date,from,to)&&(r.tests||[]).some(t=>t.name===x.name)).length])};
-const drawList=()=>{
+let tmShow=60;
+const drawList=(keep)=>{
+if(!keep)tmShow=60;
 const q=$("#tm-q").value.trim().toLowerCase();
-const list=app.tests.filter(t=>t.type===type&&(!q||t.name.toLowerCase().includes(q)||t.category.toLowerCase().includes(q)));
-$("#tm-rows").innerHTML=list.length?list.map(t=>
+const list=app.tests.filter(t=>t.type===type&&(!q||String(t.name).toLowerCase().includes(q)||String(t.category||"").toLowerCase().includes(q)));
+const shown=list.slice(0,tmShow);
+$("#tm-rows").innerHTML=(shown.length?shown.map(t=>
 '<tr><td style="font-weight:600">'+esc(t.name)+'</td><td style="font-size:12px">'+esc(t.category)+'</td><td style="font-weight:700;color:#047857;white-space:nowrap">'+s.currency+" "+fmtMoney(t.price)+"</td>"+
 '<td><span class="badge '+(t.active?"green":"slate")+'">'+(t.active?"Active":"Inactive")+"</span></td>"+
 '<td><div class="flex g8"><button class="btn btn-neutral sm" data-edit="'+t.id+'">✏️</button>'+(type==="lab"?'<button class="btn btn-outline sm" data-fmt="'+t.id+'" title="Report format / Normal ranges">📋</button>':"")+'<button class="btn '+(t.active?"btn-warn":"btn-success")+' sm" data-tog="'+t.id+'">'+(t.active?"OFF":"ON")+"</button>"+
 (can("delete")?'<button class="btn btn-danger sm" data-del="'+t.id+'">🗑</button>':"")+"</div></td></tr>").join(""):
-'<tr class="empty-row"><td colspan="5">No tests</td></tr>';
-$$("[data-edit]").forEach(b=>b.onclick=()=>testModal(app.tests.find(x=>x.id===b.dataset.edit),type));
-$$("[data-fmt]").forEach(b=>b.onclick=()=>lbFormatModal(app.tests.find(x=>x.id===b.dataset.fmt),()=>drawList()));
-$$("[data-tog]").forEach(b=>b.onclick=async()=>{const t=app.tests.find(x=>x.id===b.dataset.tog);await qPut("tests",Object.assign({},t,{active:!t.active}));await loadData();drawList()});
-$$("[data-del]").forEach(b=>b.onclick=async()=>{const t=app.tests.find(x=>x.id===b.dataset.del);
-if(!await confirmBox({title:"Delete Test",message:'Permanently delete "'+t.name+'" from the price list? Existing patient bills will not change.',danger:true,confirmText:"DELETE",requireText:"DELETE"}))return;
-await removeRecord("tests",t.id);await audit(app.user.username,"DELETE","tests",t.id,t.name);toast("Test deleted","info");drawList()});
+'<tr class="empty-row"><td colspan="5">No tests</td></tr>')+(list.length>shown.length?'<tr><td colspan="5" style="text-align:center"><button class="btn btn-outline" id="tm-more">⬇ Aur dikhayein ('+(list.length-shown.length)+' baqi) — search se jaldi milega</button></td></tr>':"");
+const cnt=$("#tm-listcount");if(cnt)cnt.textContent=list.length+" test"+(list.length===1?"":"s")+(q?" (search)":"");
+if($("#tm-more"))$("#tm-more").onclick=()=>{tmShow+=100;drawList(true)};
 };
 const cmpWL=(a,b)=>{const x=a.date+a.time,y=b.date+b.time;return x<y?1:x>y?-1:0};
 const workList=()=>{
@@ -4466,25 +4465,34 @@ $("#page").innerHTML=
 '<div class="mini-stat" style="background:var(--violet-bg);border-color:#ddd6fe;color:#5b21b6"><div class="lbl">'+(isLAB?"Lab Charges (Billed)":isUS?"Allocated Received":"Injection Charges (Billed)")+'</div><div class="val" id="tm-amt">—</div></div></div>'+
 '<div class="card"><div class="card-h"><div><h2>'+(isUS?"Ultrasound":isINJ?"Injection / Drip":"Laboratory Test")+' Price List</h2><div class="sub">Prices are added to the patient bill automatically when selected at the counter</div></div>'+
 '<div class="flex g8 fw"><button class="btn btn-outline sm" id="tm-csv">⬇ CSV</button>'+((isLAB)?'<button class="btn btn-outline sm" id="tm-testcsv">TEST-WISE CSV</button><button class="btn btn-outline sm" id="tm-labcollection" title="Payments are allocated to laboratory charges proportionally for mixed bills">LAB COLLECTION CSV</button>':isUS?'<button class="btn btn-outline sm" id="tm-uscollection" title="Visit-level payments are allocated proportionally to ultrasound charges">US COLLECTION CSV</button><button class="btn btn-outline sm" id="tm-ustestcsv">STUDY-WISE CSV</button>':isINJ?'<button class="btn btn-outline sm" id="tm-injcollection">INJECTION COLLECTION CSV</button><button class="btn btn-outline sm" id="tm-injstaff">STAFF-WISE CSV</button>':"")+((isUS||isLAB)?'<button class="btn btn-outline sm" id="tm-common">📥 ADD COMMON TESTS</button>':"")+'<button class="btn btn-outline sm" id="tm-dedup">🧹 DUPLICATE HATAYEIN</button>'+(isUS?'<button class="btn btn-outline sm" id="tm-us-appt">📅 BOOK ULTRASOUND APPOINTMENT</button>':"")+((isUS||isLAB)?'<button class="btn btn-primary sm" id="tm-report">➕ NEW REPORT (Manual)</button>':"")+'<button class="btn btn-success sm" id="tm-add">➕ '+(isUS?"ADD ULTRASOUND":isINJ?"ADD INJECTION / DRIP":"ADD TEST")+"</button></div></div>"+
-'<div class="card-b"><input class="inp mb" id="tm-q" placeholder="🔍 Search test / category…"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Name</th><th>Category</th><th>Price</th><th>Status</th><th>Actions</th></tr></thead><tbody id="tm-rows"></tbody></table></div></div></div>'+
+'<div class="card-b"><div id="tm-dupbar"></div><input class="inp mb" id="tm-q" placeholder="🔍 Search test / category…"><div class="hint mb" id="tm-listcount"></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Name</th><th>Category</th><th>Price</th><th>Status</th><th>Actions</th></tr></thead><tbody id="tm-rows"></tbody></table></div></div></div>'+
 '<div class="card"><div class="card-h"><div><h2>'+(isUS?"Ultrasound":isINJ?"Injection / Drip":"Laboratory")+' Work List</h2><div class="sub">Patients who have been charged for these services</div></div>'+
 '<div class="flex g8 fw"><input class="inp" type="date" id="tm-from" style="width:150px" value="'+from+'"><input class="inp" type="date" id="tm-to" style="width:150px" value="'+to+'">'+
 ''+((isUS||isLAB)?'<select class="inp" id="tm-st" style="width:130px"><option value="all">All</option><option value="pending">Pending</option>'+(isLAB?'<option value="partial">Partial</option><option value="collected">Collected</option><option value="processing">Processing</option><option value="verify">Awaiting Verification</option><option value="approved">Approved</option><option value="rejected">Rejected</option>':"")+'<option value="done">Reported</option></select>':"")+(isLAB?'<button class="btn btn-outline sm" id="tm-scan">🏷 Scan / find sample</button>':"")+'<button class="btn btn-outline sm" id="tm-wcsv">⬇ CSV</button><button class="btn btn-dark sm" id="tm-print">🖨 PRINT</button></div></div>'+
 '<div class="card-b"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date / Time</th><th>Token</th><th>MR No</th><th>Patient</th><th>Doctor</th><th>'+(isUS?"Study":isINJ?"Injection / Drip":"Tests")+'</th><th>Amount</th>'+(isINJ?'<th>Staff</th><th>Status</th><th>Action</th>':(isUS||isLAB)?'<th>Status</th><th style="min-width:270px">Report</th>':"")+'</tr></thead><tbody id="tm-wrows"></tbody></table></div></div></div>';
-$("#tm-q").addEventListener("input",drawList);
+{let tmT;$("#tm-q").addEventListener("input",()=>{clearTimeout(tmT);tmT=setTimeout(()=>drawList(),180)})}
+/* ek hi listener poori list ke liye (har row par alag handler nahi) */
+$("#tm-rows").addEventListener("click",async ev=>{const b=ev.target.closest("button[data-edit],button[data-fmt],button[data-tog],button[data-del]");if(!b)return;
+const T=k=>app.tests.find(x=>x.id===b.dataset[k]);
+if(b.dataset.edit)return testModal(T("edit"),type);
+if(b.dataset.fmt)return lbFormatModal(T("fmt"),()=>drawList(true));
+if(b.dataset.tog){const t=T("tog");await qPut("tests",Object.assign({},t,{active:!t.active}));await loadData();return drawList(true)}
+if(b.dataset.del){const t=T("del");
+if(!await confirmBox({title:"Delete Test",message:'Permanently delete "'+t.name+'" from the price list? Existing patient bills will not change.',danger:true,confirmText:"DELETE",requireText:"DELETE"}))return;
+await removeRecord("tests",t.id);await audit(app.user.username,"DELETE","tests",t.id,t.name);toast("Test deleted","info");drawList(true)}});
+
 $("#tm-from").addEventListener("change",e=>{from=e.target.value;drawWork()});
 $("#tm-to").addEventListener("change",e=>{to=e.target.value;drawWork()});
 if(isUS||isLAB)$("#tm-st").addEventListener("change",drawWork);
 if(isLAB&&$("#tm-scan"))$("#tm-scan").onclick=()=>lbSampleLookup(()=>drawWork());
 $("#tm-add").onclick=()=>testModal({id:"",name:"",category:isUS?"Ultrasound":isINJ?"Injection":"Haematology",type:type,price:0,active:true},type);if(isUS){$("#tm-report").onclick=ultrasoundReportModal;$("#tm-us-appt").onclick=()=>{go("appointments");setTimeout(()=>{const b=$("#ap-new");if(b){b.click();setTimeout(()=>{const f=$("#an-reason");if(f)f.value="Ultrasound Appointment"},80)}},80)}}if(isLAB)$("#tm-report").onclick=()=>lbEditor({},()=>drawWork());
-try{const seen={};let dn=0;app.tests.filter(t=>t.type===type).forEach(t=>{const k=zmNameKey(t.name);if(seen[k])dn++;else seen[k]=1});if(dn)setTimeout(()=>toast("⚠ "+dn+" duplicate naam mile — upar '🧹 Duplicate Hatayein' dabayein","info"),400)}catch(e){}
-$("#tm-dedup").onclick=async()=>{
-const grp={};app.tests.filter(t=>t.type===type).slice().sort((a,b)=>(a.createdAt||"").localeCompare(b.createdAt||"")).forEach(t=>{const k=zmNameKey(t.name);(grp[k]=grp[k]||[]).push(t)});
-const del=[];Object.values(grp).forEach(g=>{if(g.length>1){const keep=g.find(x=>num(x.price)>0)||g[0];g.forEach(x=>{if(x!==keep)del.push(x)})}});
-if(!del.length){toast("No duplicate tests found ✅","info");return}
-if(!await confirmBox({title:"Duplicate Hatayein",message:del.length+" duplicate tests found (same name). One test per name will be kept and the rest removed. Old reports will not be affected. Continue?",confirmText:"HAAN, HATAYEIN"}))return;
-for(const x of del)await qDel("tests",x.id);
-await audit(app.user.username,"DELETE","tests","bulk","Removed "+del.length+" duplicate "+type+" tests");await loadData();toast(del.length+" duplicate hata diye");pageTestModule(type)};
+const dupCount=()=>{const seen={};let dn=0;app.tests.filter(t=>t.type===type).forEach(t=>{const k=zmNameKey(t.name);if(!k)return;if(seen[k])dn++;else seen[k]=1});return dn};
+const doDedupe=async()=>{
+const dn=dupCount();if(!dn){toast("Koi duplicate nahi mila ✅","info");return}
+if(!await confirmBox({title:"Duplicate Hatayein",message:dn+" duplicate tests (same naam) mile. Har naam ka sirf ek test rahega (jis mein report format / qeemat ho), baqi hat jayenge. Purani reports aur bills par asar nahi. Jari rakhein?",confirmText:"HAAN, HATAYEIN"}))return;
+try{const r=await api("POST","/api/tests/dedupe",{type:type});await loadData();toast((r.removed||0)+" duplicate hata diye, "+(r.kept||0)+" test baqi");pageTestModule(type)}catch(e){toast("Duplicate nahi hate: "+(e.message||e),"error")}};
+{const dn=dupCount(),bar=$("#tm-dupbar");if(dn&&bar){bar.innerHTML='<div style="background:#fef2f2;border:2px solid #dc2626;border-radius:10px;padding:10px;margin-bottom:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:180px;font-size:13px"><b>⚠ '+dn+' duplicate naam mile.</b> Ek naam ke kai test list ko lamba aur sust kar rahe hain.</div><button class="btn btn-danger sm" id="tm-dupfix">🧹 EK CLICK MEIN HATAYEIN</button></div>';$("#tm-dupfix").onclick=doDedupe}}
+$("#tm-dedup").onclick=doDedupe;
 if($("#tm-common"))$("#tm-common").onclick=async()=>{
 const src=isLAB?LAB_EXTRA:usExtra();const have=new Set(app.tests.filter(t=>t.type===type).map(t=>zmNameKey(t.name)));
 const add=src.filter(x=>!have.has(zmNameKey(x[0])));

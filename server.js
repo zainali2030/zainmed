@@ -2679,6 +2679,37 @@ app.post("/api/:store/bulk", async (req, res) => {
     res.json({ saved, skipped });
   } catch (e) { res.status(e.status || 500).json({ error: errMsg(e) }); }
 });
+/* Purane duplicate tests ek click mein saaf: har (type + naam) ka sirf ek record rakhta hai (jis mein report format / qeemat / active ho) */
+function dedupePick(rows) {
+  const score = o => (Array.isArray(o.params) && o.params.length ? 4 : 0) + (Number(o.price) > 0 ? 2 : 0) + (o.active !== false ? 1 : 0);
+  const groups = new Map();
+  for (const o of rows) { const k = String(o.type || "lab") + "|" + nameKey(o.name); if (!nameKey(o.name)) continue; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(o); }
+  const remove = []; let kept = 0;
+  for (const g of groups.values()) {
+    kept++; if (g.length < 2) continue;
+    g.sort((a, b) => score(b) - score(a) || String(a.createdAt || "").localeCompare(String(b.createdAt || "")) || String(a.id).localeCompare(String(b.id)));
+    for (const o of g.slice(1)) remove.push(String(o.id));
+  }
+  return { remove, kept };
+}
+app.post("/api/tests/dedupe", async (req, res) => {
+  try {
+    if (!okStore(req, res) || !storeWriteOk(req, res, "tests")) return;
+    if (!req.owner && !SEC.canUser(req.user, "delete", req.clinicType)) return res.status(403).json({ error: "You do not have permission to delete." });
+    if (!req.owner && SEC.actDenied(req.user, "tests", "delete", req.clinicType)) return res.status(403).json({ error: "You do not have permission to delete records here." });
+    const type = req.body && ["lab", "ultrasound", "injection"].indexOf(req.body.type) >= 0 ? req.body.type : "";
+    const [rows] = await pool.query("SELECT id, data FROM records WHERE clinic=? AND store='tests'", [req.clinic]);
+    const list = []; for (const r of rows) { try { const o = JSON.parse(r.data); o.id = String(r.id); if (!type || String(o.type || "lab") === type) list.push(o); } catch (_) {} }
+    const { remove, kept } = dedupePick(list);
+    if (req.body && req.body.dryRun) return res.json({ duplicates: remove.length, kept });
+    for (let i = 0; i < remove.length; i += 200) {
+      const part = remove.slice(i, i + 200);
+      await pool.query("DELETE FROM records WHERE clinic=? AND store='tests' AND id IN (" + part.map(() => "?").join(",") + ")", [req.clinic].concat(part));
+    }
+    if (remove.length) await auditSrv(req.clinic, (req.user && req.user.username) || "owner", "DEDUPE_TESTS", "tests", "Removed " + remove.length + " duplicate " + (type || "all") + " tests, kept " + kept);
+    res.json({ removed: remove.length, kept });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
 /* ---- MANZOORI (supervisor override): bara refund / discount ke liye Admin ya "Approver" ka password ---- */
 const apprCache = new Map();
 async function approvalCfg(code) {
