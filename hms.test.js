@@ -38,9 +38,9 @@ test("discharge finalize locks",async()=>{
  const f=mk({});assert.match((await run(f,U(["emr"]),{...P,kind:"discharge",status:"Finalized"})).out.err,/required/);
  assert.equal((await run(f,U(["emr"]),{...P,kind:"discharge",status:"Finalized",diagnosis:"x",condition:"Stable"})).r.locked,true);
 });
-function mkLab(rows){const pool={async query(sql,p){const k="labreports:"+p[p.length-1];return [rows[k]?[{data:JSON.stringify(rows[k])}]:[]]}};
- const ctx={pool,JSON,Date,String};vm.createContext(ctx);vm.runInContext(src.slice(src.indexOf("async function labPrepare"),src.indexOf('app.put("/api/:store"'))+";this.f=labPrepare",ctx);return ctx.f}
-async function runLab(f,body,owner){let out={};const res={status(c){out.code=c;return this},json(j){out.err=j.error}};const r=await f({user:{username:"tech"},owner:!!owner,clinic:"c"},res,"x1",body);return{r,out}}
+function mkLab(rows,cfg){const pool={async query(sql,p){const k="labreports:"+p[p.length-1];return [rows[k]?[{data:JSON.stringify(rows[k])}]:[]]}};
+ const ctx={pool,JSON,Date,String,approvalCfg:async()=>cfg||{}};vm.createContext(ctx);vm.runInContext(src.slice(src.indexOf("async function labPrepare"),src.indexOf('app.put("/api/:store"'))+";this.f=labPrepare",ctx);return ctx.f}
+async function runLab(f,body,owner,user){let out={};const res={status(c){out.code=c;return this},json(j){out.err=j.error}};const r=await f({user:user||{username:"tech"},owner:!!owner,clinic:"c"},res,"x1",body);return{r,out}}
 test("lab: approved is locked, approval needs verification, critical needs ack",async()=>{
  let f=mkLab({"labreports:x1":{doctorApprovalStatus:"Approved"}});
  assert.equal((await runLab(f,{a:1})).out.code,409);
@@ -271,4 +271,27 @@ test("radiology images: store permissions + payload rules",()=>{
  assert.ok(f({body:{mime:"image/jpeg",data:"data:text/html;base64,AAAA"}},{}));
  assert.ok(f({body:{mime:"application/x-msdownload",data:"data:image/jpeg;base64,AAAA"}},{}));
  assert.ok(f({body:{mime:"image/png",data:"data:image/png;base64,"+"A".repeat(3.7e6)}},{}));
+});
+
+test("lab strict verify: only supervisor/admin/verifier verify; doctor/admin/approver approve; verifiedBy cannot be forged; default off",async()=>{
+ const base={id:"x1",verificationStatus:"Pending"};
+ // default OFF: any lab user verifies (old behaviour)
+ let f=mkLab({"labreports:x1":base},{});
+ let r=await runLab(f,{id:"x1",verificationStatus:"Verified"},false,{username:"tech",role:"lab"});assert.equal(r.r.verifiedBy,"tech");
+ // strict ON
+ const cfg={strictVerify:true};
+ f=mkLab({"labreports:x1":base},cfg);
+ r=await runLab(f,{id:"x1",verificationStatus:"Verified"},false,{username:"tech",role:"lab"});assert.equal(r.r,null);assert.equal(r.out.code,403);
+ for(const u of [{username:"sup",role:"labsupervisor"},{username:"adm",role:"admin"},{username:"v",role:"lab",verifier:true}]){
+  r=await runLab(mkLab({"labreports:x1":base},cfg),{id:"x1",verificationStatus:"Verified"},false,u);assert.equal(r.r.verifiedBy,u.username,u.username)}
+ r=await runLab(mkLab({"labreports:x1":base},cfg),{id:"x1",verificationStatus:"Verified"},true,{username:"own"});assert.ok(r.r);
+ // custom admin is not a real admin
+ r=await runLab(mkLab({"labreports:x1":base},cfg),{id:"x1",verificationStatus:"Verified"},false,{username:"c",role:"admin",custom:true});assert.equal(r.out.code,403);
+ // un-verify blocked for technician; forged verifiedBy ignored when already verified
+ const ver={id:"x1",verificationStatus:"Verified",verifiedBy:"sup",verifiedAt:"T"};
+ r=await runLab(mkLab({"labreports:x1":ver},cfg),{id:"x1",verificationStatus:"Pending"},false,{username:"tech",role:"lab"});assert.equal(r.out.code,403);
+ r=await runLab(mkLab({"labreports:x1":ver},cfg),{id:"x1",verificationStatus:"Verified",verifiedBy:"HACK"},false,{username:"tech",role:"lab"});assert.equal(r.r.verifiedBy,"sup");
+ // doctor approval
+ r=await runLab(mkLab({"labreports:x1":ver},cfg),{id:"x1",verificationStatus:"Verified",doctorApprovalStatus:"Approved",approvedBy:"Dr A"},false,{username:"tech",role:"lab"});assert.equal(r.out.code,403);
+ r=await runLab(mkLab({"labreports:x1":ver},cfg),{id:"x1",verificationStatus:"Verified",doctorApprovalStatus:"Approved",approvedBy:"Dr A"},false,{username:"dr",role:"doctor"});assert.equal(r.r.approvedByUser,"dr");
 });

@@ -2039,7 +2039,7 @@ async function prepUser(code, u) {
   return u;
 }
 /* Permission / role / account-status tabdeeli ka server-side record (kisne, kab, kya badla). audit store append-only hai. */
-const PERM_FIELDS = ["role", "permissions", "denied", "subAllow", "setAllow", "active", "custom", "branch", "wards", "shiftName", "shiftStart", "shiftEnd", "mfaRequired"];
+const PERM_FIELDS = ["role", "permissions", "denied", "subAllow", "setAllow", "active", "custom", "branch", "wards", "shiftName", "shiftStart", "shiftEnd", "mfaRequired", "approver", "verifier"];
 function permDiff(old, nu) {
   const out = [];
   PERM_FIELDS.forEach(f => {
@@ -2617,6 +2617,18 @@ async function labPrepare(req, res, id, b) {
   let old = null; if (rows.length) { try { old = JSON.parse(rows[0].data); } catch (_) {} }
   if (old && old.doctorApprovalStatus === "Approved" && !req.owner) return fail("This report is doctor-approved and locked. Only the Owner can change it.", 409);
   const now = new Date().toISOString();
+  /* Verify / Doctor-approve ki ijazat (strict mode: Owner/Admin ya Lab Supervisor / "Verifier"; approval: Admin / Doctor / Approver). Default band — purana tareeqa chalta rahe. */
+  if (!req.owner) {
+    const cfg = await approvalCfg(req.clinic), u = req.user || {}, isAdm = u.role === "admin" && !u.custom;
+    const canVerify = isAdm || u.role === "labsupervisor" || u.verifier === true, canApprove = isAdm || u.role === "doctor" || u.approver === true;
+    const wasV = !!old && old.verificationStatus === "Verified", nowV = b.verificationStatus === "Verified";
+    const wasA = !!old && old.doctorApprovalStatus === "Approved", nowA = b.doctorApprovalStatus === "Approved";
+    if (cfg.strictVerify) {
+      if (wasV !== nowV && !canVerify) return fail("Only a Lab Supervisor / Admin / assigned Verifier can verify or un-verify a report.", 403);
+      if (wasA !== nowA && !canApprove) return fail("Only a Doctor / Admin / Approver can approve a report.", 403);
+    }
+  }
+  if (old && old.verificationStatus === "Verified" && b.verificationStatus === "Verified") { b.verifiedBy = old.verifiedBy; b.verifiedAt = old.verifiedAt; }   /* verify karne wala client se badla nahi ja sakta */
   if (b.verificationStatus === "Verified" && (!old || old.verificationStatus !== "Verified")) { b.verifiedBy = req.user.username; b.verifiedAt = now; }
   if (b.doctorApprovalStatus === "Approved" && (!old || old.doctorApprovalStatus !== "Approved")) {
     if (b.verificationStatus !== "Verified") return fail("Results must be verified before doctor approval.");
@@ -2797,12 +2809,12 @@ app.post("/api/tests/dedupe", async (req, res) => {
 const apprCache = new Map();
 async function approvalCfg(code) {
   const hit = apprCache.get(code); if (hit && Date.now() - hit.at < 30000) return hit.cfg;
-  let cfg = { refundAbove: null, discountPct: null };
+  let cfg = { refundAbove: null, discountPct: null, strictVerify: false };
   try {
     const [r] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='settings' AND id='app'", [code]);
     const a = r.length ? (JSON.parse(r[0].data).approvals || {}) : {};
     const num = v => (v === null || v === undefined || v === "" || !isFinite(Number(v)) || Number(v) < 0) ? null : Number(v);
-    cfg = { refundAbove: num(a.refundAbove), discountPct: num(a.discountPct) };
+    cfg = { refundAbove: num(a.refundAbove), discountPct: num(a.discountPct), strictVerify: a.strictVerify === true };
   } catch (_) {}
   apprCache.set(code, { at: Date.now(), cfg }); return cfg;
 }
