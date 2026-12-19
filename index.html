@@ -959,6 +959,7 @@ const NAV=[
 {key:"security",label:"Security Center (Owner)",icon:"🔐",perm:"users"},
 {key:"branches",label:"Branches",icon:"🏢",perm:"settings"},
 {key:"myaccount",label:"My Account & Sessions",icon:"👤",perm:"dashboard"},
+{key:"guide",label:"Module Guide",icon:"📖",perm:"dashboard"},
 {key:"notes",label:"Clinical Notes (SOAP, Rounds)",icon:"📝",perm:"emr"},
 {key:"pharmctl",label:"Pharmacy Controls (Returns, Adjust)",icon:"🛡",perm:"inventory"},
 {key:"departments",label:"Departments (ER, OT, ICU…)",icon:"🏥",perm:"dashboard"},
@@ -1563,14 +1564,26 @@ return NET.flushing}
 /* ---- reads: pehle server, na mile to local copy ---- */
 /* ---- Branches: kaun si branch dekh rahe hain (activeBranch) — server har naye record par yehi branch lagata hai ---- */
 const BR_STORES=["visits","payments","appointments","labreports","usreports","expenses"];
+/* ---- Pharmacy: har branch ka apna stock. product.bstock={"branch":[batches]}; product.stock/batches = Main (unassigned) stock.
+   Branch chuni ho to product ko "view" bana dete hain (stock/batches = us branch ke) — baqi poora pharmacy code bina badle chalta hai; save par wapas raw ban jata hai. ---- */
+const PX_BR_KINDS=["sale","purchase","supplierpay","po"];
+function pxBr(){try{return (typeof app!=="undefined"&&(app.branchMax||1)>1)?(app.activeBranch||""):""}catch(e){return ""}}
+function pxListOf(src){if(Array.isArray(src.batches)&&src.batches.length)return src.batches.map(x=>({batch:x.batch||"",expiry:x.expiry||"",qty:Number(x.qty)||0})).filter(x=>x.qty>0);
+return (Number(src.stock)||0)>0?[{batch:src.batch||"",expiry:src.expiry||"",qty:Number(src.stock)||0}]:[]}
+function pxToView(p){const B=pxBr();if(!B||!p||p.kind!=="product"||p._lg)return p;
+const l=(((p.bstock||{})[B])||[]).map(x=>({batch:x.batch||"",expiry:x.expiry||"",qty:Number(x.qty)||0})).filter(x=>x.qty>0).sort((a,b)=>(a.expiry||"9999").localeCompare(b.expiry||"9999")),f=l[0];
+return Object.assign({},p,{_lg:{stock:p.stock,batches:p.batches,batch:p.batch,expiry:p.expiry},batches:l,stock:l.reduce((a,x)=>a+x.qty,0),batch:f?f.batch:"",expiry:f?f.expiry:""})}
+function pxToRaw(p){const B=pxBr();if(!B||!p||p.kind!=="product")return p;
+const l=pxListOf(p),lg=p._lg||{stock:0,batches:[],batch:"",expiry:""},raw=Object.assign({},p,lg);delete raw._lg;
+raw.bstock=Object.assign({},p.bstock||{});raw.bstock[B]=l;return raw}
 function brActive(){try{return (typeof app!=="undefined"&&app.activeBranch)||""}catch(e){return ""}}
 function brHeader(){const b=brActive();return b?{"X-Branch":b}:{}}
 function brKeep(store,r){const b=brActive();if(!b||!r)return true;const same=x=>String(x||"").trim().toLowerCase()===b.trim().toLowerCase();
-if(BR_STORES.indexOf(store)>=0)return same(r.branch);if(store==="hms"&&!r.admissionId)return same(r.branch);return true}
+if(BR_STORES.indexOf(store)>=0)return same(r.branch);if(store==="inventory"&&PX_BR_KINDS.indexOf(r.kind)>=0)return same(r.branch);if(store==="hms"&&!r.admissionId)return same(r.branch);return true}
 function brView(store,arr){const b=brActive();if(!b||!Array.isArray(arr))return arr;
 if(store==="leads"){const ok=new Set(arr.filter(x=>x&&x._admWard===1&&String(x.branch||"").trim().toLowerCase()===b.trim().toLowerCase()).map(x=>String(x.id)));
 return arr.filter(x=>{if(!x)return false;if(x._admWard===1)return ok.has(String(x.id));if(x._admBed===1)return ok.has(String(x.wardId||""));if(x._adm===1)return ok.has(String(x.wardId||""));return true})}
-return arr.filter(r=>brKeep(store,r))}
+const out=arr.filter(r=>brKeep(store,r));return store==="inventory"?out.map(pxToView):out}
 async function brLoad(){try{const r=await api("GET","/api/branches");app.branchMax=r.max||1;app.branches=(r.list||[]).filter(x=>x.active);app.branchAll=r.list||[]}catch(e){app.branchMax=app.branchMax||1;app.branches=app.branches||[];app.branchAll=app.branchAll||[]}
 const u=app.user;if(u&&u.role!=="owner"&&u.branch&&app.branchMax>1)app.activeBranch=u.branch;
 else if(app.branchMax<=1)app.activeBranch="";
@@ -1592,8 +1605,8 @@ async function qGet(store,key){
 if(netOK()){try{
 const v=await api("GET","/api/"+store+"/"+encodeURIComponent(key));
 if(v)cPut(store,v);
-return ovGet(store,key,v)}catch(e){if(!e.net)throw e}}
-return ovGet(store,key,await cGet(store,key))}
+return store==="inventory"?pxToView(ovGet(store,key,v)):ovGet(store,key,v)}catch(e){if(!e.net)throw e}}
+return store==="inventory"?pxToView(ovGet(store,key,await cGet(store,key))):ovGet(store,key,await cGet(store,key))}
 /* ---- writes: server par, ya offline ho to local + outbox ---- */
 function planGuardWrite(store,obj){const pl=app.plan;if(!pl||(typeof ownerCreds==="function"&&ownerCreds()))return;
 let msg="";
@@ -1603,6 +1616,7 @@ if(msg){try{toast(msg,"error")}catch(e){}const e=new Error(msg);e.plan=true;thro
 /* apni likhi hui cheezein: pulse inhein "naya data" samajh kar page dobara na banaye */
 const OWNW={};function ownMark(st,k){try{OWNW[st+"/"+k]=Date.now()}catch(e){}}function ownIs(st,k){const t=OWNW[st+"/"+k];return !!t&&Date.now()-t<60000}
 async function qPut(store,obj){
+if(store==="inventory")obj=pxToRaw(obj);
 if(store!=="trash")planGuardWrite(store,obj);try{ownMark(store,recKey(obj))}catch(e){}
 if(!OB.length&&netOK()){try{const r=await api("PUT","/api/"+store,obj);await cPut(store,obj);return r}catch(e){
 if(e&&e.code==="NEEDS_APPROVAL"&&e.approval&&!obj.approvalToken){const tok=await zmApprovalAsk(e.approval,obj);if(!tok)throw e;
@@ -1618,7 +1632,7 @@ ov.querySelector("#ap-x").onclick=()=>{ov.remove();resolve(null)};
 ov.querySelector("#ap-ok").onclick=async()=>{const e=ov.querySelector("#ap-e"),b=ov.querySelector("#ap-ok");b.disabled=true;
 try{const r=await api("POST","/api/approvals/grant",{kind:info.kind,amount:info.amount,username:ov.querySelector("#ap-u").value.trim(),password:ov.querySelector("#ap-p").value,code:ov.querySelector("#ap-c").value.trim(),ref:(obj&&(obj.receiptNo||obj.patientName||obj.id))||""});ov.remove();toast("Approved by "+r.approver);resolve(r.token)}
 catch(er){b.disabled=false;e.textContent=er.message||String(er)}}})}
-async function qBulk(store,arr){if(!arr||!arr.length)return {saved:0};planGuardWrite(store,null);try{arr.forEach(o=>ownMark(store,recKey(o)))}catch(e){}
+async function qBulk(store,arr){if(!arr||!arr.length)return {saved:0};if(store==="inventory")arr=arr.map(pxToRaw);planGuardWrite(store,null);try{arr.forEach(o=>ownMark(store,recKey(o)))}catch(e){}
 if(!OB.length&&netOK()){try{const r=await api("POST","/api/"+store+"/bulk",arr,{timeout:90000});await cPutMany(store,arr);return r}catch(e){if(!e.net)throw e}}
 await cPutMany(store,arr);await obAdd({op:"bulk",store:store,arr:arr});flushSoon();return {saved:arr.length}}
 async function _qDelRaw(store,key){
@@ -2331,7 +2345,7 @@ const t=NAV.find(n=>n.key===route);
 $("#page-title").textContent=t?(t.grp==="ms"?"Medical Store • "+t.label:t.grp==="dist"?"Distributor • "+t.label:t.label):"Dashboard";
 const PAGES={dashboard:pageDashboard,newvisit:pageNewVisit,patients:pagePatients,appointments:pageAppointments,emr:pageEMR,doctors:pageDoctors,
 lab:()=>pageTestModule("lab"),ultrasound:()=>pageTestModule("ultrasound"),injection:()=>pageTestModule("injection"),billing:pageBilling,payments:pageCashier,delivery:pageDelivery,admission:pageAdmission,mlc:pageMLC,radiology:pageRadiology,discharge:pageDischarge,mar:pageMAR,rxdispense:pageRxDispense,integrations:pageIntegrations,departments:pageDepartments,notes:pageNotes,security:pageSecurity,ownerdash:pageOwnerDash,finance:pageFinance,branches:pageBranches,myaccount:pageMyAccount,pharmctl:pagePharmCtl,distributor:()=>pageDistributor(),dist_order:()=>pageDistributor("book"),dist_dash:()=>dmsPage("dash"),dist_companies:()=>dmsPage("companies"),dist_products:()=>dmsPage("products"),dist_purchase:()=>dmsPage("purchase"),dist_recovery:()=>dmsPage("recovery"),dist_reports:()=>dmsPage("reports"),ms_dashboard:()=>{app.msTab="dashboard";pageMedicalStore()},ms_stock:()=>{app.msTab="stock";pageMedicalStore()},ms_purchase:()=>{app.msTab="purchase";pageMedicalStore()},ms_sale:()=>{app.msTab="sale";pageMedicalStore()},ms_customers:()=>{app.msTab="customers";pageMedicalStore()},ms_reports:()=>{app.msTab="reports";pageMedicalStore()},expenses:pageExpenses,
-reports:pageReports,agent:pageAgent,staff:pageStaff,users:pageUsers,settings:pageSettings,backup:pageBackup,trash:pageTrash,plan:pagePlan};
+reports:pageReports,agent:pageAgent,staff:pageStaff,users:pageUsers,settings:pageSettings,backup:pageBackup,trash:pageTrash,plan:pagePlan,guide:pageGuide};
 (PAGES[route]||pageDashboard)();
 showBanner();
 window.scrollTo(0,0);
@@ -3650,6 +3664,81 @@ const cur=ov.querySelector("#pw-cur").value,n1=ov.querySelector("#pw-new").value
 if(!cur||!n1)return err("Dono password likhein");if(n1!==n2)return err("Naya password dono jagah ek jaisa likhein");
 try{const r=await api("POST","/api/me/password",{current:cur,next:n1});setToken(r.token);if(r.user){app.user=r.user;try{sessionStorage.setItem("abraj_session_user",r.user.id)}catch(e){}}
 _zmPwOpen=false;ov.remove();toast("Password badal gaya");if(forced)location.reload()}catch(e){err(e.message||String(e))}}}
+/* id: [category, purpose, why, tasks, features, steps, example, related, precautions, status]  — tasks/features/steps are "|" separated */
+const ZM_GUIDE={
+dashboard:["Daily","Aaj ka ek nazar mein haal: mareez, visits, collection, bed, stock alerts.","Manager ko har cheez kholay baghair pata chale ke hospital mein kya chal raha hai.","Aaj ke numbers dekhna|Alerts (kam stock, expiry, baqaya) dekhna|Direct module kholna","Live statistics|Date wise numbers|Alerts","Login ke baad Dashboard khulta hai|Cards par dekhein|Kisi card/alert par click karke us module mein jayein","Subah manager dekhta hai ke kal ki collection kitni thi aur kitne mareez admitted hain.","reports,ownerdash,finance","Numbers sirf wahi hain jo system mein likhe gaye hain; entry na ho to number nahi aayega.","verified"],
+newvisit:["Front desk","Naya mareez register karna aur uska OPD visit/bill banana.","Har mareez ka MR number aur bill yahin se shuru hota hai.","Mareez register|Doctor/department chunna|Fee/package aur discount|Bill print|Mareez ka card","Unique MR number|Duplicate warning (mobile/naam)|Fixed package total|Patient photo card","New Visit kholen|Mobile ya naam likhein — purana mareez mile to usi ko chunen|Doctor aur services chunen|Payment likh kar Save karein|Bill print karein","Reception par mareez aata hai, visit banta hai, token milta hai aur cashier ko bill chala jata hai.","patients,billing,appointments,doctors","Do baar save na dabayein (system rokta hai). Discount limit se zyada ho to manager approval chahiye.","verified"],
+patients:["Front desk","Tamam mareezon ki list, profile aur history.","Ek mareez ka sara record ek jagah.","Mareez dhoondna|Profile edit|Visits dekhna|Patient card print","Search by name/mobile/MR|Allergies/emergency contact|Visit history|ID card","Patients kholen|Search karein|Naam par click karke profile kholen","Purane mareez ka MR number poochh kar record kholna.","emr,newvisit,billing","Mareez ki private maloomat sirf zaroorat par kholen. Sab kuch audit hota hai.","verified"],
+appointments:["Front desk","Doctor ke appointments aur tokens.","Mareez ko wait kam karwane aur doctor ka schedule sambhalne ke liye.","Appointment lagana|Status badalna|Aaj ki list","Date/doctor wise list|Status (Booked/Done/Cancelled)","Appointments kholen|New appointment|Doctor, date, time likhein|Save","Mareez phone karke kal ka waqt leta hai; reception appointment likh deta hai.","doctors,newvisit","Doosri branch ka appointment branch user ko nazar nahi aata.","verified"],
+emr:["Clinical","Mareez ki clinical history: diagnosis, prescription, notes, reports.","Doctor ko poori history ek jagah chahiye taake sahi ilaaj ho.","History dekhna|Diagnosis/prescription likhna|Reports dekhna|Print","Visit wise history|Prescription|Lab/Ultrasound reports|Print","EMR kholen|Mareez chunen|Visit kholen|Likhein aur save karein","Doctor purani dawai aur allergy dekh kar nayi dawai likhta hai.","patients,notes,lab,radiology","Allergy zaroor check karein. Print ki hui prescription par doctor ka naam hota hai.","verified"],
+doctors:["Clinical","Doctor profiles, fee aur share.","Fee aur doctor wise reports ke liye.","Doctor add/edit|Fee set|Doctor wise reports","Specialization|Fee|Schedule","Doctors kholen|Add Doctor|Detail bhar kar save","Naya specialist aata hai; uska naam aur fee yahan likhi jati hai.","appointments,reports","Fee badalne se purane bills nahi badalte.","verified"],
+lab:["Diagnostics","Lab tests ki price list aur reports.","Har test ka naam, qeemat aur report format ek jagah.","Test add/edit|Report likhna|Verify|Print","Ek naam ek record (duplicate nahi)|Report format|Duplicate saaf ek click mein","Lab kholen|Price list mein test dhoondein|Naya test add karein|Report ke liye mareez ka test chunen","CBC ka order aaya; technician result likhta hai, supervisor verify karta hai.","billing,emr,reports","Same naam do baar save nahi hota. Verify ke baad report mein tabdeeli audit hoti hai.","verified"],
+ultrasound:["Diagnostics","Ultrasound tests aur reports.","Radiology ka OPD hissa.","Test list|Report|Print","Ek naam ek record|Report format","Ultrasound kholen|Test chunen|Report likhein","Pet ka ultrasound; radiologist report likhta hai.","radiology,billing","Duplicate naam rok diya jata hai.","verified"],
+injection:["Diagnostics","Injection / drip ki list aur dene ka record.","Bill aur record dono sahi rahein.","Injection add|Mareez ko lagana|Bill","Ek naam ek record|Price","Injections kholen|Item chunen|Mareez ke saath save","Doctor ne drip likhi; nurse deti hai aur bill banta hai.","billing,mar","Dosage doctor ke order ke mutabiq.","verified"],
+billing:["Finance","Mareez ke bills, charges, discount, refund.","Paisa sahi record ho aur baqaya nazar aaye.","Charge lagana|Partial payment|Discount/refund|Print","Fixed package total|Discount/refund approval limit|Package se Billing transfer","Billing kholen|Mareez ka bill chunen|Charges/payment likhein|Save","Mareez ne aadha bill diya; baqaya Receivables mein dikhta hai.","payments,finance,newvisit","Limit se bara discount/refund ke liye manager password chahiye.","verified"],
+payments:["Finance","Cashier ka rozana paisa aur Daily Closing.","Din ke end par cash match karne ke liye.","Payment lena|Daily closing|Cash ginna","Payment list|Closing record","Payments kholen|Aaj ki payments dekhein|Daily Closing karein","Shaam ko cashier drawer ginta hai aur closing save karta hai.","billing,finance","Closing ke baad changes ka record rehta hai.","verified"],
+delivery:["Inpatient","Delivery / maternity cases aur unke charges.","Alag package aur record chahiye hota hai.","Delivery case likhna|Charges","Case record|Billing","Delivery kholen|New case|Save","Normal delivery ka package set hota hai.","admission,billing","Mareez ka record hassas hai.","verified"],
+admission:["Inpatient","IPD: admission, ward, bed, discharge status.","Admitted mareezon aur beds ka hisab.","Admit karna|Bed dena/badalna|Charges|Discharge","Ward/bed list|Room rate|Advance|Discount","Admission kholen|Ward/Bed chunen|Mareez admit karein|Charges likhein","Mareez ko General ward mein bed 4 diya gaya.","discharge,mar,notes,billing","Bed doosre mareez ko diya ho to nahi milega. Baqaya Finance → Receivables mein bhi aata hai.","verified"],
+mlc:["Inpatient","Medico-legal cases ka record.","Qanooni record sahi rakhna.","MLC likhna|Print","Case detail","MLC kholen|New|Likhein|Save","Hadse ka mareez police report ke saath.","admission","Sirf authorized staff.","verified"],
+radiology:["Diagnostics","X-Ray/CT/MRI requests, schedule aur report.","Request se report tak ka rasta record rehta hai.","Request|Schedule|Report|Verify|Print","Status flow|Report print","Radiology kholen|New request|Schedule|Report likhein","Doctor ne X-ray manga; radiologist ne report likhi.","ultrasound,emr","DICOM / image server abhi nahi hai (planned).","partial"],
+discharge:["Inpatient","Discharge summary banana aur print karna.","Mareez ko ghar bhejte waqt ilaaj ka khulasa.","Summary likhna|Print","Diagnosis/ilaaj/follow-up","Discharge kholen|Admission chunen|Summary likhein|Print","Discharge par dawaiyon aur follow-up ki tafseel.","admission,billing","Pehle bill clear karein.","verified"],
+mar:["Nursing","Nursing: dawai dena (MAR), intake/output, care plan, vitals.","Mareez ki roz ki nigrani ka record.","Vitals likhna|Dawai di likhna|I/O|Care plan|Handover","Abnormal vitals alert|Observation history|Append-only records","Nursing Care kholen|Admitted mareez chunen|Vitals ya dawai likhein|Save","Nurse har 4 ghante BP/SpO2 likhti hai.","admission,notes","Nursing observation likhne ke baad badli nahi ja sakti — nayi likhein.","verified"],
+rxdispense:["Pharmacy","Doctor ke Rx par dawai dena.","Sahi dawai aur sahi stock se.","Rx dekhna|Dispense|Stock ghatana","FEFO (pehle expiry wali)|Controlled medicine par doctor/Rx no","Rx Dispensing kholen|Mareez/Rx chunen|Dawai dein","Mareez ki prescription par pharmacist dawai deta hai.","medstore,pharmctl","Expired stock nahi bik sakta.","verified"],
+ownerdash:["Management","Owner ke liye poora hospital ek nazar: OPD, IPD, beds, collection, baqaya, security.","Maalik ko faisle ke liye numbers.","Aaj/hafta/mahina dekhna|Doctor/nurse activity|Security status","Occupancy|Outstanding|Audit history","Owner Dashboard kholen|Date range chunen","Owner subah collection aur admitted mareez dekhta hai.","finance,reports,security","Sirf Owner/Admin.","verified"],
+finance:["Finance","Nafa-nuqsan, supplier ka hisab, mareezon ka baqaya (OPD+IPD), PO, cash book.","Paisa kahan gaya aur kahan se aana hai.","P&L|Supplier ledger|Receivables|PO|Cash book|Approval limits","Aging|CSV|Supplier payment","Finance kholen|Tab chunen|Date range","Supplier ko Rs. 20,000 dena baqi hai — Ledger mein dikhta hai.","billing,expenses,reports","Ye double-entry accounting nahi; asli accountant ki zaroorat par alag.","verified"],
+security:["Management","Security Center: logins, locked accounts, backup status.","Ghalat access pakadne ke liye.","Login history|Lock/unlock","Failed logins|Backup status","Security kholen","Raat ko ajeeb login nazar aaye to account band.","users,backup,myaccount","Sirf Owner.","verified"],
+branches:["Management","Branches ki list aur limit.","Multi-branch hospital ke liye.","Branch add/edit|Visit transfer","Branch limit (Owner set karta hai)|Branch wise data/stock","Branches kholen|Add","North aur South branch.","medstore,users","Branch user sirf apni branch ka data dekhta hai.","verified"],
+myaccount:["Account","Apna password, MFA, aur login devices.","Account mehfooz rakhne ke liye.","Password badalna|MFA|Device logout","MFA (authenticator)|Device list|Sab se logout","My Account kholen|Zaroorat ka button dabayein","Phone kho gaya to doosre devices se logout.","security","Recovery codes mehfooz rakhein.","verified"],
+notes:["Clinical","SOAP notes aur ward rounds.","Doctor ke notes ek jagah.","Note likhna|Print","SOAP","Notes kholen|Mareez|Note","Doctor round par note likhta hai.","emr,admission","Sirf doctor/nurse.","verified"],
+pharmctl:["Pharmacy","Returns aur stock adjust.","Galtiyon aur wapsi ka sahi record.","Return|Adjust|Approval","Reason|Audit","Pharmacy Controls kholen|Return/Adjust chunen","Mareez ne dawai wapas ki.","medstore","Adjust audit hota hai.","verified"],
+departments:["Clinical","Departments (ER, OT, ICU…) ke records.","Har department ka hisab.","Record likhna","Department wise bill","Departments kholen","ICU ka record.","admission","—","partial"],
+integrations:["Management","Webhooks: bahar ke systems ko events bhejna.","Doosre software se jorna.","Webhook add|Test","Signed events","Integrations kholen|URL likhein","—","settings","Secret kisi ko na dein.","verified"],
+medstore:["Pharmacy","Medical store: stock, purchase, sale, customers, reports (branch wise stock bhi).","Dawa khareed-farokht aur stock.","Dawai add/scan|Purchase|Sale/bill|Return|Stock transfer","Batch/expiry FEFO|Barcode|Branch stock|Scan se add","Medical Store kholen|Stock mein dawai add|Purchase likhein|New Sale se bill","Panadol ka naya batch aaya; purchase likha; sale par purana batch pehle bika.","rxdispense,pharmctl,finance,branches","Same naam+company do baar nahi. Expiry check karein.","verified"],
+distributor:["Pharmacy","Distributor account: stores, orders, recovery.","Dawa distribution ka hisab.","Order|Recovery|Reports","Companies/products","Distributor menu kholen","—","medstore","Alag account type.","verified"],
+expenses:["Finance","Kharche likhna.","Nafa sahi nikalne ke liye.","Expense add|Category","Category wise report","Expenses kholen|Add","Bijli ka bill likha.","finance,reports","Receipt mehfooz rakhein.","verified"],
+reports:["Management","Reports: collection, OPD, doctor, lab, pharmacy wagera.","Faisle aur hisab.","Date chun kar report|CSV|Print","Date filters|Export CSV","Reports kholen|Report chunen|Dates","Mahine ki collection.","finance,ownerdash","PDF abhi print se banta hai, asli PDF generator planned hai.","verified"],
+agent:["Management","AI Agent se sawal poochna.","Jaldi jawab.","Sawal","Chat","AI Agent kholen","—","reports","AI ka jawab hamesha check karein.","partial"],
+users:["Management","Users, roles, permissions, MFA.","Kaun kya kar sakta hai.","User add|Role template|Permissions|MFA reset|Approver","Role templates|Preview|Branch/ward/shift|Server permissions","Users kholen|Add User|Role chunen|Save","Nayi cashier ka account.","security,branches","Password kisi ko na batayein. Frontend chhupana security nahi — server rokta hai.","verified"],
+settings:["Management","Hospital ki settings: naam, print, taxes, language.","System apne hisab se.","Settings badalna","Logo|Print|Language","Settings kholen|Section chunen","Letterhead logo lagana.","plan","Galat setting print par asar karti hai.","verified"],
+staff:["HR","Staff profiles, attendance, roster, ID cards.","HR ka sara hisab.","Staff add|Attendance|Roster|ID card","Staff ID|Shifts","Staff kholen|Add","Nurse ki shift roster.","users","Payroll/leave ka mukammal module abhi planned hai.","partial"],
+backup:["Management","Backup aur restore.","Data bachane ke liye.","Backup download|Restore","Encrypted backup","Backup kholen|Download","Mahine ka backup.","security","Restore se pehle naya backup lein.","verified"],
+trash:["Management","Delete kiye record wapas laana.","Galti se delete ka ilaaj.","Restore|Permanent delete","Bin","Recycle Bin kholen","—","backup","—","verified"],
+plan:["Account","Plan, expiry aur istemal.","Subscription ka hisab.","Plan dekhna","Limits","Plan kholen","—","settings","Expiry ke baad sirf dekhna.","verified"]
+};
+const ZM_PLANNED=[["🚑 Emergency / Triage","ER ke liye alag triage screen"],["🏥 Operation Theatre","OT scheduling aur checklist"],["🩸 Blood Bank","Blood stock aur donor"],["🚐 Ambulance","Ambulance dispatch"],["📑 Insurance & Claims","Claims workflow"],["🥗 Diet & Nutrition","Mareez ki diet"],["🧼 CSSD / Infection control","Sterilization record"],["🛠 Equipment maintenance","Machine maintenance"],["🌐 Patient / Doctor portal","Online portal"],["🩻 DICOM integration","Image server"],["📚 Double-entry ledger","Asli accounting"],["📄 Real PDF generator","Server side PDF"],["☁️ Off-site backup","Cloud backup"],["💼 Payroll & Leave","Mukammal payroll"]];
+
+/* ===== ZainMed Module Guide: har module ki samajh, kaun use kare, kaise, example. Sirf maujooda modules; planned alag dikhaye jate hain ===== */
+function zmGuideRoles(perm){const r=["Owner","Admin"];const base={doctor:DOCTOR_PERMS,nurse:NURSE_PERMS,reception:RECEPTION_PERMS,lab:LAB_PERMS,medicalstore:MEDICAL_STORE_PERMS};
+Object.keys(base).concat(Object.keys(ROLE_PRESETS)).forEach(k=>{const p=base[k]||ROLE_PRESETS[k];if(p.indexOf(perm)>=0)r.push(k.replace(/^./,c=>c.toUpperCase()))});return r}
+function zmGuideEntries(){const out=[];const seen=new Set();
+Object.keys(ZM_GUIDE).forEach(id=>{const g=ZM_GUIDE[id];const nav=NAV.find(n=>n.key===id)||(id==="medstore"?NAV.find(n=>n.key==="ms_stock"):id==="distributor"?NAV.find(n=>n.key==="dist_dash"):null);if(!nav)return;
+const sp=s=>String(s||"").split("|").filter(Boolean);
+out.push({id,label:id==="medstore"?"Medical Store (Pharmacy)":id==="distributor"?"Distributor":nav.label,icon:nav.icon,perm:nav.perm,go:nav.key,cat:g[0],purpose:g[1],why:g[2],tasks:sp(g[3]),features:sp(g[4]),steps:sp(g[5]),example:g[6],related:sp((g[7]||"").replace(/,/g,"|")),warn:g[8],status:g[9]});seen.add(id)});return out}
+function pageGuide(){
+const all=zmGuideEntries(),cats=["All"].concat(Array.from(new Set(all.map(e=>e.cat))));let cat="All",q="",open=null;
+const lbl=id=>{const e=all.find(x=>x.id===id);return e?e.label:id};
+const draw=()=>{
+const L=all.filter(e=>(cat==="All"||e.cat===cat)&&(!q||(e.label+" "+e.purpose+" "+e.tasks.join(" ")+" "+e.features.join(" ")).toLowerCase().indexOf(q)>=0));
+$("#page").innerHTML='<div class="card"><div class="card-h"><div><h2>📖 ZainMed Module Guide</h2><div class="sub">Har module kya karta hai, kaun use kare, kaise use karein. Sirf maujooda modules; jo abhi nahi bane wo neeche "Planned" mein alag hain.</div></div></div><div class="card-b">'+
+'<input class="inp" id="gd-q" placeholder="Module dhoondein… (jaise lab, bill, bed)" value="'+esc(q)+'"><div class="flex g8 fw" style="margin:10px 0">'+cats.map(c=>'<button class="btn '+(c===cat?"btn-primary":"btn-outline")+' sm" data-gc="'+esc(c)+'">'+esc(c)+'</button>').join("")+'</div>'+
+(open?zmGuideDetail(all.find(e=>e.id===open),lbl):'<div class="grid g3">'+(L.length?L.map(e=>'<div class="card" style="margin:0"><div class="card-b"><div style="font-size:22px">'+e.icon+'</div><b>'+esc(e.label)+'</b> '+(e.status==="verified"?'<span class="badge green">Verified</span>':'<span class="badge amber">Partial</span>')+'<div style="font-size:12px;margin:6px 0;color:var(--slate-600)">'+esc(e.purpose)+'</div><button class="btn btn-outline sm" data-go="'+esc(e.id)+'">Tafseel</button></div></div>').join(""):'<div class="empty-row" style="padding:20px">Koi module nahi mila</div>')+'</div>'+
+(cat==="All"&&!q?'<h3 style="margin:18px 0 6px">🛠 Planned (abhi nahi bane — maujood nahi)</h3><div class="flex g8 fw">'+ZM_PLANNED.map(p=>'<span class="badge gray" title="'+esc(p[1])+'">'+esc(p[0])+'</span>').join("")+'</div>':''))+'</div></div>';
+const qi=$("#gd-q");qi.oninput=()=>{q=qi.value.trim().toLowerCase();const pos=qi.selectionStart;draw();const n=$("#gd-q");n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}};
+document.querySelectorAll("[data-gc]").forEach(b=>b.onclick=()=>{cat=b.dataset.gc;open=null;draw()});
+document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>{open=b.dataset.go;draw();window.scrollTo(0,0)});
+const bk=$("#gd-back");if(bk)bk.onclick=()=>{open=null;draw()};
+document.querySelectorAll("[data-rel]").forEach(b=>b.onclick=()=>{open=b.dataset.rel;draw();window.scrollTo(0,0)});
+const op=$("#gd-open");if(op)op.onclick=()=>go(op.dataset.k)};
+draw()}
+function zmGuideDetail(e,lbl){if(!e)return"";const ul=a=>'<ul style="margin:4px 0 10px 18px;font-size:13px;line-height:1.7">'+a.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>';
+const H=t=>'<div style="font-weight:700;margin-top:10px">'+t+'</div>';
+return '<button class="btn btn-neutral sm" id="gd-back">← Wapas</button><h2 style="margin:10px 0 2px">'+e.icon+' '+esc(e.label)+'</h2>'+(e.status==="verified"?'<span class="badge green">Implemented &amp; tested</span>':'<span class="badge amber">Partially implemented</span>')+
+H("Maqsad")+'<p style="font-size:13px">'+esc(e.purpose)+'</p>'+H("Hospital ko is ki zaroorat kyun")+'<p style="font-size:13px">'+esc(e.why)+'</p>'+
+H("Kaam jo kiye ja sakte hain")+ul(e.tasks)+H("Kaun use kar sakta hai")+'<p style="font-size:13px">'+zmGuideRoles(e.perm).map(esc).join(", ")+'</p>'+H("Ahm features")+ul(e.features)+
+H("Istemal ke qadam")+'<ol style="margin:4px 0 10px 18px;font-size:13px;line-height:1.7">'+e.steps.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ol>'+H("Hospital ki misaal")+'<p style="font-size:13px">'+esc(e.example)+'</p>'+
+H("Related modules")+'<div class="flex g8 fw">'+e.related.filter(r=>lbl(r)).map(r=>'<button class="btn btn-outline sm" data-rel="'+esc(r)+'">'+esc(lbl(r))+'</button>').join("")+'</div>'+H("⚠ Ahtiyat")+'<p style="font-size:13px">'+esc(e.warn)+'</p>'+
+(can(e.perm)?'<button class="btn btn-success" id="gd-open" data-k="'+esc(e.go)+'" style="margin-top:12px">Module kholen →</button>':'<div class="hint" style="margin-top:12px">Aap ke account ko is module ki ijazat nahi.</div>')}
+
 async function zmSessionsCard(){ /* kaun kaun se device login hain — har device ko alag logout */
 const pg=$("#page");if(!pg)return;let host=$("#ma-sess");
 if(!host){host=document.createElement("div");host.id="ma-sess";host.className="card";host.style.marginTop="14px";pg.appendChild(host)}
@@ -7100,6 +7189,36 @@ function pxTake(p,qty,onDay){const d=onDay||new Date().toISOString().slice(0,10)
 function pxReturn(p,qty,alloc){let left=num(qty),out=p;const list=(alloc||[]).slice().reverse();
   for(const a of list){if(left<=0)break;const t=Math.min(left,num(a.qty));if(t>0){out=pxAdd(out,t,a.batch,a.expiry);left-=t}}
   if(left>0)out=pxAdd(out,left,p.batch||"",p.expiry||"");return out}
+/* ---- Branch stock: Transfer + Summary ---- */
+function pxMainList(p){return pxListOf(p._lg||p)}
+function pxStockOf(p,where){return where?pxListOf({batches:(p.bstock||{})[where]||[]}):pxMainList(p)}
+function pxTransferModal(products,done){
+const brs=(app.branches||[]).map(b=>b.name),u=app.user||{},mine=(!isOwner()&&u.branch)?u.branch:"";
+const places=[["","Main / unassigned"]].concat(brs.map(n=>[n,n]));
+const optP=products.slice().sort((a,b)=>String(a.name).localeCompare(String(b.name))).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join("");
+const ov=openModal("🔁 Stock transfer",'<div class="field"><label>Medicine</label><select class="inp" id="xf-p">'+optP+'</select></div>'+
+'<div class="grid g2"><div class="field"><label>Kahan se</label><select class="inp" id="xf-f">'+(mine?'<option value="'+esc(mine)+'">'+esc(mine)+'</option>':places.map(x=>'<option value="'+esc(x[0])+'">'+esc(x[1])+'</option>').join(""))+'</select></div>'+
+'<div class="field"><label>Kahan par</label><select class="inp" id="xf-t"></select></div></div>'+
+'<div class="field"><label>Batch (expiry)</label><select class="inp" id="xf-b"></select></div><div class="field"><label>Quantity</label><input class="inp" id="xf-q" type="number" min="1" step="any"></div><div id="xf-e" style="color:#be123c;font-size:13px;min-height:18px"></div>',
+'<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="xf-ok">🔁 TRANSFER KAREIN</button>');
+const q=s=>ov.querySelector(s);
+const fillT=()=>{const f=q("#xf-f").value;q("#xf-t").innerHTML=places.filter(x=>x[0]!==f&&!(mine&&x[0]==="")).map(x=>'<option value="'+esc(x[0])+'">'+esc(x[1])+'</option>').join("")};
+const fillB=()=>{const p=products.find(x=>x.id===q("#xf-p").value);const l=p?pxStockOf(p,q("#xf-f").value):[];
+q("#xf-b").innerHTML=l.length?l.map((b,i)=>'<option value="'+i+'">'+esc(b.batch||"(no batch)")+(b.expiry?" • exp "+esc(b.expiry):"")+" • qty "+b.qty+'</option>').join(""):'<option value="">— is jagah stock nahi —</option>'};
+q("#xf-f").onchange=()=>{fillT();fillB()};q("#xf-p").onchange=fillB;fillT();fillB();
+const x=ov.querySelector(".modal-x");if(x)x.onclick=()=>ov.remove();const c=ov.querySelector("[data-close]");if(c)c.onclick=()=>ov.remove();
+q("#xf-ok").onclick=async()=>{const e=q("#xf-e");e.textContent="";const p=products.find(v=>v.id===q("#xf-p").value);if(!p)return e.textContent="Medicine chunein";
+const l=pxStockOf(p,q("#xf-f").value),b=l[Number(q("#xf-b").value)],qty=num(q("#xf-q").value);if(!b)return e.textContent="Is jagah stock nahi hai";if(!(qty>0))return e.textContent="Quantity likhein";if(qty>b.qty)return e.textContent="Sirf "+b.qty+" maujood hai";
+try{await api("POST","/api/inventory/transfer",{productId:p.id,from:q("#xf-f").value,to:q("#xf-t").value,batch:b.batch,expiry:b.expiry,qty});ov.remove();toast("Stock transfer ho gaya");if(done)done()}catch(er){e.textContent=er.message||String(er)}}}
+function pxBranchStockModal(products){
+const brs=(app.branches||[]).map(b=>b.name),mine=(!isOwner()&&(app.user||{}).branch)||"";
+const cols=mine?[mine]:["__main"].concat(brs);
+const qty=(p,c)=>pxStockOf(p,c==="__main"?"":c).reduce((a,x)=>a+x.qty,0);
+const rows=products.slice().sort((a,b)=>String(a.name).localeCompare(String(b.name))).map(p=>{const v=cols.map(c=>qty(p,c));return{p,v,t:v.reduce((a,x)=>a+x,0)}}).filter(r=>r.t>0);
+const html='<div class="table-wrap" style="max-height:60vh;overflow:auto"><table><thead><tr><th>Medicine</th>'+cols.map(c=>'<th>'+esc(c==="__main"?"Main":c)+'</th>').join("")+(cols.length>1?'<th>Total</th>':'')+'</tr></thead><tbody>'+
+(rows.length?rows.map(r=>'<tr><td>'+esc(r.p.name)+'</td>'+r.v.map(x=>'<td>'+fmtMoney(x)+'</td>').join("")+(cols.length>1?'<td><b>'+fmtMoney(r.t)+'</b></td>':'')+'</tr>').join(""):'<tr class="empty-row"><td colspan="'+(cols.length+2)+'">Koi stock nahi</td></tr>')+'</tbody></table></div>';
+const ov=openModal("📊 Branch-wise stock",html,'<button class="btn btn-neutral" data-close>Close</button>');
+const x=ov.querySelector(".modal-x");if(x)x.onclick=()=>ov.remove();const c=ov.querySelector("[data-close]");if(c)c.onclick=()=>ov.remove()}
 async function pageMedicalStore(){
   const C=app.settings.currency||"Rs.";
   let tab="stock", products=[], purchases=[], sales=[], customers=[], customCats=[];
@@ -7135,15 +7254,16 @@ async function pageMedicalStore(){
   const shell=()=>{
     tab=app.msTab||"dashboard";const sec=MS_SECTIONS[tab]||MS_SECTIONS.dashboard;
     el("page").innerHTML=
-      '<div class="medical-store-ui"><div class="ms-hero"><div><div class="ms-hero-t">💊 '+esc(app.settings.msName||storeTitle(app.settings.clinicName))+'</div><div class="ms-hero-s">Pharmacy Management · '+fmtDate(today())+'</div></div><span class="ms-vip">★ PREMIUM</span></div>'+(tab==="dashboard"?'<div class="grid g4 mb">'+
+      '<div class="medical-store-ui"><div class="ms-hero"><div><div class="ms-hero-t">💊 '+esc(app.settings.msName||storeTitle(app.settings.clinicName))+'</div><div class="ms-hero-s">Pharmacy Management · '+fmtDate(today())+'</div></div><span class="ms-vip">★ PREMIUM</span></div>'+((app.branchMax||1)>1?'<div class="mb" style="font-size:13px;background:var(--blue-bg,#eff6ff);border:1px solid var(--blue-bd,#bfdbfe);border-radius:8px;padding:8px 12px" id="px-bnr">'+(pxBr()?'🏢 Stock of branch <b>'+esc(pxBr())+'</b> is shown. Sales and purchases are saved to this branch.':'📦 <b>Main / unassigned</b> stock is shown (All branches view). Choose a branch at the top to work with its stock.')+'</div>':'')+(tab==="dashboard"?'<div class="grid g4 mb">'+
       '<div class="stat"><div class="ico blue-g">💊</div><div><div class="lbl">Medicine Items</div><div class="val">'+products.length+'</div></div></div>'+
       '<div class="stat"><div class="ico green-g">📦</div><div><div class="lbl">Tablets / Units in Stock</div><div class="val">'+fmtMoney(products.reduce((a,p)=>a+num(p.stock),0))+'</div></div></div>'+
       '<div class="stat"><div class="ico violet-g">🧾</div><div><div class="lbl">Total Sales</div><div class="val">'+sales.length+'</div></div></div>'+
       '<div class="stat"><div class="ico amber-g">⚠️</div><div><div class="lbl">Low / Out of Stock</div><div class="val">'+products.filter(p=>num(p.stock)<=num(p.reorderLevel||5)).length+'</div></div></div></div>':'')+
       '<div class="card"><div class="card-h"><div><h2>'+sec[0]+' '+sec[1]+'</h2><div class="sub">'+sec[2]+'</div></div>'+
-      ((tab==="stock")?'<div class="flex gap fw"><button class="btn btn-outline sm" id="med-scan">📷 SCAN &amp; ADD</button><button class="btn btn-outline sm" id="med-bclabels">🏷 BARCODE LABELS</button><button class="btn btn-success sm" id="med-new">＋ ADD MEDICINE</button></div>':'')+'</div>'+
+      ((tab==="stock")?'<div class="flex gap fw"><button class="btn btn-outline sm" id="med-scan">📷 SCAN &amp; ADD</button><button class="btn btn-outline sm" id="med-bclabels">🏷 BARCODE LABELS</button><button class="btn btn-success sm" id="med-new">＋ ADD MEDICINE</button>'+(pxBr()!==undefined&&(app.branchMax||1)>1?'<button class="btn btn-outline sm" id="med-xfer">🔁 STOCK TRANSFER</button><button class="btn btn-outline sm" id="med-bstock">📊 BRANCH STOCK</button>':'')+'</div>':'')+'</div>'+
       '<div class="card-b"><div id="med-panel"></div></div></div></div>';
     if(el("med-new"))el("med-new").onclick=()=>medicineModal();
+    if(el("med-xfer"))el("med-xfer").onclick=()=>pxTransferModal(products,()=>pageMedicalStore());if(el("med-bstock"))el("med-bstock").onclick=()=>pxBranchStockModal(products);
     if(el("med-scan"))el("med-scan").onclick=()=>medicineModal(null,{autoScan:true});
     if(el("med-bclabels"))el("med-bclabels").onclick=()=>barcodeLabelsModal(products,"",()=>pageMedicalStore());
     renderTab();

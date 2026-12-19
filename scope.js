@@ -50,7 +50,9 @@ function inShift(user, nowMs, tzMin, graceMin) {
 const BRANCH_STORES = ["visits", "payments", "appointments", "labreports", "usreports", "expenses"];
 const sameBranch = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
 /* hms ke woh records jo ward se juray nahi (radiology, departments, pharmacy returns...) bhi branch-wise hain */
-const branchScoped = (store, rec) => BRANCH_STORES.indexOf(store) >= 0 || (store === "hms" && !!rec && !rec.admissionId);
+/* pharmacy: bikri / khareed / supplier payment / PO har branch ki apni; dawai (product) ka catalog sab ka, stock branch-wise (product.bstock) */
+const INV_BRANCH_KINDS = ["sale", "purchase", "supplierpay", "po"];
+const branchScoped = (store, rec) => BRANCH_STORES.indexOf(store) >= 0 || (store === "hms" && !!rec && !rec.admissionId) || (store === "inventory" && !!rec && INV_BRANCH_KINDS.indexOf(rec.kind) >= 0);
 
 /* Naye record par branch: user ki apni branch (pabandi wale) ya header se chuni hui; purane record ki branch badalti nahi.
    validNames: clinic ki active branches. Koi branch list nahi => kuch nahi lagta (ek branch wali clinic jaisa chalta hai). */
@@ -72,7 +74,7 @@ function admissionAllowed(allowed, adm) { return !allowed || (!!adm && allowed.h
 /* rows ko user ke scope mein chhaanto. admMap: admissionId -> admission record */
 function filterRows(store, rows, allowed, admMap, branch) {
   if (!Array.isArray(rows)) return rows;
-  if (String(branch || "").trim() && (BRANCH_STORES.indexOf(store) >= 0 || store === "hms")) rows = rows.filter(r => r && (!branchScoped(store, r) || sameBranch(r.branch, branch)));
+  if (String(branch || "").trim() && (BRANCH_STORES.indexOf(store) >= 0 || store === "hms" || store === "inventory")) rows = rows.filter(r => r && (!branchScoped(store, r) || sameBranch(r.branch, branch)));
   if (!allowed) return rows;
   if (store === "leads") return rows.filter(r => {
     if (!r) return false;
@@ -93,4 +95,4 @@ function filterOne(store, rec, allowed, admMap, branch) {
   return filterRows(store, [rec], allowed, admMap, branch).length ? rec : null;
 }
 
-module.exports = { BRANCH_STORES, sameBranch, branchScoped, stampBranch, branchAllowed, toMin, cleanScope, isRestricted, allowedWards, inShift, admissionAllowed, filterRows, filterOne, wardOf };
+module.exports = { BRANCH_STORES, INV_BRANCH_KINDS, sameBranch, branchScoped, stampBranch, branchAllowed, toMin, cleanScope, isRestricted, allowedWards, inShift, admissionAllowed, filterRows, filterOne, wardOf };

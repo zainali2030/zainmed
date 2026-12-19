@@ -139,3 +139,24 @@ Not tested: real TiDB DELETE ... IN (...) on live data.
 | My Account "Logged-in devices" card with per-device Logout + "Logout all other devices" | Passed (Chromium UI test) |
 | sessions list hidden from publicUser; preserved on admin user edit | Passed (code review + npm test 107/107) |
 | Live MySQL/TiDB, real multi-device login on Vercel | Pending (staging) |
+
+## v95 — Urdu UI coverage for new pages
+| Item | Status |
+|---|---|
+| Urdu dictionary extended (+108 entries): Finance & Accounts (all tabs), Owner Dashboard, My Account, Logged-in devices | Passed (Chromium scan with Urdu selected: only dynamic/data strings remain English) |
+| Translation length limit raised 80 → 220 chars so long help lines translate | Passed |
+| Existing UI tests (finance, MFA, sessions, users, owner dash, templates) and npm test 107/107 | Passed |
+| Modals (MFA setup, approval prompt, user form), Lab/Pharmacy deep screens, print/PDF outputs in Urdu | Pending (not scanned; right-to-left layout on real iPhone not checked) |
+
+## v96 — Branch-wise pharmacy stock
+| Item | Status |
+|---|---|
+| Product stock per branch (product.bstock); legacy stock = "Main / unassigned" (old data untouched) | Passed (bstock.test.js, Chromium ui_bstock) |
+| Branch chosen => whole pharmacy (sale FEFO, purchase, return, adjust, scan-add) works on that branch's stock; saves back only to that branch | Passed (pxTake/pxAdd on view, raw round-trip) |
+| Server merge: branch user can change only own-branch stock; other branches + Main come from server; forged/stale writes ignored | Passed (3 tests) |
+| Sales / purchases / supplier payments / POs stamped with branch; branch user sees only own; products catalog shared | Passed |
+| POST /api/inventory/transfer (Main<->branch<->branch): server-side, qty/batch checks, branch user can only send out of own branch, audit STOCK_TRANSFER, stocktransfer record | Passed (stock total conserved) |
+| UI: banner, Stock Transfer modal, Branch Stock table | Passed (Chromium) |
+| Backup/restore includes bstock + stocktransfer (same inventory store) | Passed by design (same store), restore drill Pending |
+| Live MySQL/TiDB, real 2-branch concurrent sales | Pending (staging). Note: same-branch simultaneous writes to one product can still overwrite each other (as before); cross-branch cannot |
+| ui_scope.js was already failing before this change (stale test harness) | Not related; unchanged |

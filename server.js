@@ -1141,7 +1141,7 @@ async function scopeCtx(req) {
   return { allowed, admMap, branch: String(req.user.branch || "") };
 }
 async function scopeRows(req, store, rows) {
-  if (store !== "leads" && store !== "nursing" && store !== "hms" && SCOPE.BRANCH_STORES.indexOf(store) < 0) return rows;
+  if (store !== "leads" && store !== "nursing" && store !== "hms" && store !== "inventory" && SCOPE.BRANCH_STORES.indexOf(store) < 0) return rows;
   const sc = await scopeCtx(req); return sc ? SCOPE.filterRows(store, rows, sc.allowed, sc.admMap, sc.branch) : rows;
 }
 /* clinical write: shift ke andar + mareez apne ward/branch ka. Returns {code,msg} ya null. */
@@ -1973,6 +1973,32 @@ async function actGuard(req, store, rec) {
   return SEC.moneyViolation(req.user, store, rec, old);
 }
 /* Controlled drugs: product.controlled sirf Owner/settings-permission wala badal sakta hai; controlled dawai ki sale par doctor + prescription no. zaroori. */
+/* ---- Pharmacy branch stock: product.bstock = { "<branch>": [{batch,expiry,qty}] }; product.stock/batches = "Main / unassigned" stock.
+   Server hamesha khud merge karta hai: branch ka user sirf apni branch ka stock badal sakta hai, doosri branches ka nahi (stale/forged write se bhi nahi). ---- */
+const cleanBatches = a => (Array.isArray(a) ? a.slice(0, 300) : []).map(x => ({ batch: String(x && x.batch || "").slice(0, 60), expiry: String(x && x.expiry || "").slice(0, 10), qty: Math.max(0, Number(x && x.qty) || 0) })).filter(x => x.qty > 0);
+const batchSum = a => a.reduce((t, x) => t + (Number(x.qty) || 0), 0);
+async function invBranchPrep(req, obj) {
+  if (!(req.maxBranches > 1) || !obj || typeof obj !== "object") return null;
+  const names = (await loadBranches(req.clinic)).filter(b => b.active).map(b => b.name);
+  if (!names.length) return null;
+  if (obj.kind !== "product") {
+    if (SCOPE.INV_BRANCH_KINDS.indexOf(obj.kind) >= 0 && !req.owner && String(req.user.branch || "").trim() && !String(obj.branch || "").trim()) obj.branch = SCOPE.stampBranch(req.user, "", names, null);
+    return null;
+  }
+  const B = SCOPE.stampBranch(req.owner ? { role: "owner" } : req.user, req.get("x-branch"), names, null);
+  if (!req.owner && String(req.user.branch || "").trim() && !B) return { code: 403, msg: "Your branch is not active. Contact the Owner." };
+  const [r] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='inventory' AND id=?", [req.clinic, String(obj.id || "")]);
+  let old = null; try { old = r.length ? JSON.parse(r[0].data) : null; } catch (_) {}
+  const oldB = old && old.bstock && typeof old.bstock === "object" ? old.bstock : {};
+  const inB = obj.bstock && typeof obj.bstock === "object" ? obj.bstock : {};
+  const nb = {}; Object.keys(oldB).forEach(k => { nb[k] = cleanBatches(oldB[k]); });
+  if (B) {
+    if (inB[B] !== undefined) nb[B] = cleanBatches(inB[B]);                  /* sirf apni branch */
+    ["stock", "batches", "batch", "expiry"].forEach(k => { if (old && old[k] !== undefined) obj[k] = old[k]; else if (old) delete obj[k]; else obj[k] = k === "batches" ? [] : (k === "stock" ? 0 : ""); });
+  }
+  obj.bstock = nb;
+  return null;
+}
 async function invGuard(req, b) {
   if (!b || typeof b !== "object") return null;
   if (b.kind === "product") {
@@ -2644,10 +2670,11 @@ app.put("/api/:store", async (req, res) => {
     const gErr = await actGuard(req, req.params.store, req.body); if (gErr) return res.status(403).json({ error: gErr });
     { const aErr = await approvalGuard(req, req.params.store, req.body); if (aErr) return res.status(403).json(aErr); }
     if (req.params.store === "inventory") { const iErr = await invGuard(req, req.body); if (iErr) return res.status(iErr.code || 400).json({ error: iErr.msg }); }
+    if (req.params.store === "inventory") { const bErr = await invBranchPrep(req, req.body); if (bErr) return res.status(bErr.code || 400).json({ error: bErr.msg }); }
     { const uErr = await uniqGuard(req, req.params.store, req.body, id); if (uErr) return res.status(409).json({ error: uErr, code: "DUPLICATE" }); }
     let body = req.params.store === "users" ? await prepUser(req.clinic, req.body) : req.body;
     let oldRec = null;
-    const branchStore = req.maxBranches > 1 && (SCOPE.BRANCH_STORES.indexOf(req.params.store) >= 0 || (req.params.store === "hms" && body && !body.admissionId));
+    const branchStore = req.maxBranches > 1 && (SCOPE.BRANCH_STORES.indexOf(req.params.store) >= 0 || (req.params.store === "hms" && body && !body.admissionId) || (req.params.store === "inventory" && body && SCOPE.INV_BRANCH_KINDS.indexOf(body.kind) >= 0));
     let branchOld = null;
     if (branchStore) {
       const [bo] = await pool.query("SELECT data FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, req.params.store, id]);
@@ -2723,6 +2750,7 @@ app.post("/api/:store/bulk", async (req, res) => {
       { const gErr = await actGuard(req, req.params.store, obj); if (gErr) return res.status(403).json({ error: gErr }); }
       { const aErr = await approvalGuard(req, req.params.store, obj); if (aErr) return res.status(403).json(aErr); }
       if (req.params.store === "inventory") { const iErr = await invGuard(req, obj); if (iErr) return res.status(iErr.code || 400).json({ error: iErr.msg }); }
+      if (req.params.store === "inventory") { const bErr = await invBranchPrep(req, obj); if (bErr) return res.status(bErr.code || 400).json({ error: bErr.msg }); }
       if (req.params.store === "users") obj = await prepUser(req.clinic, obj);
       if (req.params.store === "audit") obj = Object.assign({}, obj, { user: req.user.username, ts: new Date().toISOString() });
       const data = JSON.stringify(obj);
@@ -2837,6 +2865,43 @@ app.post("/api/approvals/grant", async (req, res) => {
     res.json({ token, approver: a.username, expiresIn: 300 });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
+/* ---- Branch stock transfer: Main <-> branch <-> branch. Server hi donon taraf ka stock badalta hai (ek hi jagah, ek hi record) ---- */
+app.post("/api/inventory/transfer", async (req, res) => {
+  try {
+    if (!okStore(req, res) || !storeWriteOk(req, res, "inventory")) return;
+    if (!(req.maxBranches > 1)) return res.status(400).json({ error: "Branches are not enabled for this clinic." });
+    const b = req.body || {}, qty = Number(b.qty);
+    if (!b.productId || !(qty > 0)) return res.status(400).json({ error: "Medicine and a quantity above zero are required." });
+    const names = (await loadBranches(req.clinic)).filter(x => x.active).map(x => x.name);
+    const canon = n => { const s = String(n == null ? "" : n).trim(); if (!s || s === "__main") return ""; return names.find(x => SCOPE.sameBranch(x, s)) || null; };
+    const from = canon(b.from), to = canon(b.to);
+    if (from === null || to === null) return res.status(400).json({ error: "Unknown branch." });
+    if (from === to) return res.status(400).json({ error: "Source and destination must be different." });
+    const mine = !req.owner ? String(req.user.branch || "").trim() : "";
+    if (mine) { if (!SCOPE.sameBranch(from, mine)) return res.status(403).json({ error: "You can only send stock out of your own branch." }); if (!to) return res.status(403).json({ error: "Only the Owner / admin can move stock back to Main." }); }
+    const [rows] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='inventory' AND id=?", [req.clinic, String(b.productId)]);
+    let p = null; try { p = rows.length ? JSON.parse(rows[0].data) : null; } catch (_) {}
+    if (!p || p.kind !== "product") return res.status(404).json({ error: "Medicine not found." });
+    const mainList = () => Array.isArray(p.batches) && p.batches.length ? cleanBatches(p.batches) : (Number(p.stock) > 0 ? cleanBatches([{ batch: p.batch, expiry: p.expiry, qty: p.stock }]) : []);
+    const bs = p.bstock && typeof p.bstock === "object" ? p.bstock : (p.bstock = {});
+    const get = n => n ? cleanBatches(bs[n]) : mainList();
+    const setL = (n, list) => { list = list.filter(x => x.qty > 0).sort((a, c) => (a.expiry || "9999").localeCompare(c.expiry || "9999"));
+      if (n) bs[n] = list; else { p.batches = list; p.stock = batchSum(list); p.batch = list[0] ? list[0].batch : ""; p.expiry = list[0] ? list[0].expiry : ""; } };
+    const batch = String(b.batch || ""), expiry = String(b.expiry || "");
+    const src = get(from), hit = src.find(x => x.batch === batch && x.expiry === expiry);
+    if (!hit || hit.qty < qty) return res.status(400).json({ error: "Not enough stock in the source (available " + (hit ? hit.qty : 0) + ")." });
+    hit.qty -= qty; setL(from, src);
+    const dst = get(to), d = dst.find(x => x.batch === batch && x.expiry === expiry);
+    if (d) d.qty += qty; else dst.push({ batch, expiry, qty });
+    setL(to, dst); p.updatedAt = new Date().toISOString();
+    const id = "xfer_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const rec = { id, kind: "stocktransfer", productId: String(p.id), productName: p.name || "", from, to, batch, expiry, qty, by: req.owner ? "owner" : req.user.username, date: new Date().toISOString().slice(0, 10), ts: new Date().toISOString() };
+    await pool.query("UPDATE records SET data=? WHERE clinic=? AND store='inventory' AND id=?", [JSON.stringify(p), req.clinic, String(p.id)]);
+    await pool.query("INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?)", [req.clinic, "inventory", id, JSON.stringify(rec)]);
+    try { await auditSrv(req.clinic, rec.by, "STOCK_TRANSFER", p.id, p.name + " x" + qty + " : " + (from || "Main") + " → " + (to || "Main")); } catch (_) {}
+    res.json({ ok: true, product: p, transfer: rec });
+  } catch (e) { res.status(e.status || 500).json({ error: errMsg(e) }); }
+});
 app.delete("/api/:store/:id", async (req, res) => {
   if (!okStore(req, res) || !storeWriteOk(req, res, req.params.store)) return;
   if (req.params.store === "hms" && !req.owner) return res.status(403).json({ error: "Hospital records cannot be deleted. Cancel or correct them instead." });
@@ -2851,9 +2916,9 @@ app.delete("/api/:store/:id", async (req, res) => {
     return res.status(403).json({ error: "You do not have permission to delete." });
   try {
     if (req.params.store === "users" && req.params.id === ADMIN_ID) return res.json({ ok: true });
-    if (SCOPE.BRANCH_STORES.indexOf(req.params.store) >= 0 && !req.owner && String(req.user.branch || "").trim()) {
+    if ((SCOPE.BRANCH_STORES.indexOf(req.params.store) >= 0 || req.params.store === "inventory") && !req.owner && String(req.user.branch || "").trim()) {
       const [br2] = await pool.query("SELECT data FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, req.params.store, req.params.id]);
-      if (br2.length && !SCOPE.branchAllowed(req.user, parseRow(br2[0]))) return res.status(403).json({ error: "This record belongs to another branch." });
+      if (br2.length) { const r2 = parseRow(br2[0]); if (SCOPE.branchScoped(req.params.store, r2) && !SCOPE.branchAllowed(req.user, r2)) return res.status(403).json({ error: "This record belongs to another branch." }); }
     }
     if (req.params.store === "leads" && !req.owner && SCOPE.isRestricted(req.user)) {
       const [dr] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='leads' AND id=?", [req.clinic, req.params.id]);
