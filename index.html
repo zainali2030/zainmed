@@ -3572,6 +3572,50 @@ $("#cd-csv").onclick=()=>downloadCSV("controlled-drug-register.csv",["Date","Typ
 /* ===== FINANCE & ACCOUNTS: P&L, Supplier ledger (AP), Receivables (AR), Purchase Orders, Cash book ===== */
 const FIN={tab:"pl",range:"30"};
 function finCanApprove(){return isOwner()||(app.user&&app.user.role==="admin"&&!app.user.custom)}
+/* PO "Maal mil gaya": stock + purchase record + PO status ek hi save mein */
+function poReceiveModal(o,inv,done){
+if(!o)return;
+const prods=(inv||[]).filter(x=>x&&x.kind==="product"&&x.active!==false);
+const key=v=>String(v==null?"":v).toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g,"");
+const match=nm=>{const k=key(nm);if(!k)return"";let m=prods.find(p=>key(p.name)===k);if(!m)m=prods.find(p=>key(p.name).startsWith(k)||k.startsWith(key(p.name)));return m?m.id:""};
+const factor=(p,u)=>u==="box"?Math.max(1,num(p.boxStrips)||1)*Math.max(1,num(p.stripSize)||1):u==="strip"?Math.max(1,num(p.stripSize)||1):1;
+const opts=sel=>'<option value="">— stock mat barhao —</option>'+prods.map(p=>'<option value="'+esc(p.id)+'"'+(p.id===sel?" selected":"")+'>'+esc(p.name)+' (stock '+num(p.stock)+')</option>').join("");
+const rowH=(it,i)=>'<div class="card" style="padding:8px;margin-bottom:8px"><div style="font-weight:700;font-size:13px">'+esc(it.name)+' <span class="hint">— order: '+it.qty+' × '+fmtMoney(num(it.rate))+'</span></div>'+
+'<select class="inp pr-p" style="margin:6px 0">'+opts(match(it.name))+'</select>'+
+'<div class="grid g3" style="gap:6px"><div><label class="hint">Mila qty</label><input class="inp pr-q" type="number" min="0" step="any" value="'+it.qty+'"></div>'+
+'<div><label class="hint">Unit</label><select class="inp pr-u"><option value="tablet">Tablet/Unit</option><option value="strip">Strip</option><option value="box">Box</option></select></div>'+
+'<div><label class="hint">Rate / unit</label><input class="inp pr-r" type="number" min="0" step="any" value="'+num(it.rate)+'"></div>'+
+'<div><label class="hint">Batch</label><input class="inp pr-b" placeholder="B2401"></div>'+
+'<div style="grid-column:span 2"><label class="hint">Expiry</label><input class="inp pr-e" type="date"></div></div></div>';
+const ov=openModal("Maal mil gaya — "+(o.poNo||o.id),'<div class="hint mb">Supplier: <b>'+esc(o.supplier)+'</b>. Jis item ka dawa chuna hai uska stock barhega. "stock mat barhao" wale item sirf PO mein Received likhe jayenge.</div>'+(prods.length?"":'<div class="hint" style="color:#b91c1c">Medicine list khali hai — pehle Medical Store mein dawa add karein.</div>')+(o.items||[]).map(rowH).join("")+'<div class="field"><label>Supplier Invoice #</label><input class="inp" id="pr-inv"></div><div class="field"><label>Paid (abhi di gayi rakam)</label><input class="inp" id="pr-paid" type="number" min="0" value="0"></div>','<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="pr-ok">✔ RECEIVE + STOCK BARHAO</button>');
+ov.querySelector(".modal-x").onclick=()=>ov.remove();ov.querySelector("[data-close]").onclick=()=>ov.remove();
+const btn=ov.querySelector("#pr-ok");
+btn.onclick=async()=>{
+const P=[...ov.querySelectorAll(".pr-p")],Q=[...ov.querySelectorAll(".pr-q")],U=[...ov.querySelectorAll(".pr-u")],R=[...ov.querySelectorAll(".pr-r")],B=[...ov.querySelectorAll(".pr-b")],E=[...ov.querySelectorAll(".pr-e")];
+const lines=[];
+for(let i=0;i<(o.items||[]).length;i++){const q=num(Q[i].value);if(q<0){toast("Qty minus nahi ho sakti","error");return}
+if(P[i].value&&q>0){if(E[i].value&&E[i].value<today()&&!await confirmBox({title:"Expiry guzar chuki",message:(o.items[i].name)+" ki expiry purani hai. Expired maal bik nahi sakta. Phir bhi add karein?",confirmText:"ADD ANYWAY"}))return;
+lines.push({i,pid:P[i].value,q,u:U[i].value,r:num(R[i].value),b:B[i].value.trim(),e:E[i].value})}}
+btn.disabled=true;btn.textContent="⏳ Save ho raha hai…";
+try{
+let cur=null;try{cur=await qGet("inventory",o.id)}catch(e){}
+if(cur&&cur.status!=="Approved"){toast("Ye PO ab Approved nahi raha (status: "+cur.status+") — dobara receive nahi hoga.","error");ov.remove();done();return}
+const latest={};const items=[];let added=0;
+for(const L of lines){const base=latest[L.pid]||prods.find(x=>x.id===L.pid);if(!base)continue;
+const bq=L.q*factor(base,L.u);latest[L.pid]=pxAdd(base,bq,L.b||base.batch||"",L.e||(L.b?"":base.expiry)||"");added+=bq;
+items.push({productId:base.id,name:base.name,qty:L.q,unit:L.u,baseQty:bq,cost:L.r,batch:L.b,expiry:L.e})}
+const now=new Date().toISOString(),total=items.reduce((t,x)=>t+x.qty*x.cost,0);
+let purId="";
+if(items.length)purId="pur-"+o.id;
+/* pehle PO "Received" (dobara receive na ho sake), phir purchase, phir stock */
+await qPut("inventory",Object.assign({},o,{status:"Received",receivedAt:now,receivedBy:app.user.username,purchaseId:purId,updatedAt:now}));
+try{
+if(items.length)await qPut("inventory",{id:purId,kind:"purchase",supplier:o.supplier,invoice:ov.querySelector("#pr-inv").value.trim(),date:today(),items,total,paid:num(ov.querySelector("#pr-paid").value),source:"po",poId:o.id,poNo:o.poNo||"",createdAt:now});
+for(const k of Object.keys(latest))await qPut("inventory",latest[k]);
+}catch(e2){ov.remove();toast("PO Received ho gaya lekin stock poora nahi barha ("+(e2.message||e2)+"). Medical Store → Purchase mein check karke baqi stock haath se barhayein.","error");done();return}
+await audit(app.user.username,"PO_RECEIVED","inventory",o.id,(o.poNo||o.id)+" — "+items.length+" item stock mein, "+added+" unit");
+ov.remove();toast("PO receive ho gaya: "+items.length+" dawa ka stock barha ("+added+" unit)");done()
+}catch(e){btn.disabled=false;btn.textContent="✔ RECEIVE + STOCK BARHAO";toast("Nahi hua: "+(e.message||e),"error")}}}
 async function pageFinance(){
 const C=app.settings.currency||"Rs.",td=today();
 let inv=[];try{inv=await qGetAll("inventory")||[]}catch(e){}
@@ -3629,11 +3673,11 @@ $("#fn-arcsv").onclick=()=>downloadCSV("receivables_"+td+".csv",["Type","Date","
 else if(FIN.tab==="po"){
 const canA=finCanApprove(),badge=s=>'<span class="badge '+({Draft:"gray",Approved:"blue",Received:"green",Cancelled:"red"}[s]||"gray")+'">'+esc(s)+'</span>';
 body.innerHTML='<div class="card"><div class="card-h"><div><h3>Purchase Orders</h3><div class="sub">Supplier ko order. Approve / Received / Cancel sirf Admin ya Owner kar sakta hai (server par bhi).</div></div><button class="btn btn-success sm" id="po-new">+ Naya PO</button></div><div class="card-b">'+
-T(["PO #","Date","Supplier","Items","Kul","Status","Action"],pos.map(o=>'<tr><td>'+esc(o.poNo||o.id)+'</td><td>'+esc(fmtDate(o.date))+'</td><td>'+esc(o.supplier)+'</td><td>'+(o.items||[]).length+'</td><td>'+fmtMoney(n(o.total))+'</td><td>'+badge(o.status)+(o.approvedBy?'<div class="hint">'+esc(o.approvedBy)+'</div>':'')+'</td><td><div class="flex g8 fw"><button class="btn btn-neutral sm" data-pp="'+o.id+'">🖨</button>'+(canA&&o.status==="Draft"?'<button class="btn btn-success sm" data-pa="'+o.id+'">Approve</button>':'')+(canA&&o.status==="Approved"?'<button class="btn btn-success sm" data-pr="'+o.id+'">Maal mil gaya</button>':'')+(canA&&(o.status==="Draft"||o.status==="Approved")?'<button class="btn btn-warn sm" data-pc="'+o.id+'">Cancel</button>':'')+'</div></td></tr>'),"Abhi koi PO nahi")+'<div class="hint">"Maal mil gaya" sirf PO ki halat badalta hai. Stock barhane ke liye Medical Store → Purchase mein khareed alag se likhein.</div></div></div>';
+T(["PO #","Date","Supplier","Items","Kul","Status","Action"],pos.map(o=>'<tr><td>'+esc(o.poNo||o.id)+'</td><td>'+esc(fmtDate(o.date))+'</td><td>'+esc(o.supplier)+'</td><td>'+(o.items||[]).length+'</td><td>'+fmtMoney(n(o.total))+'</td><td>'+badge(o.status)+(o.approvedBy?'<div class="hint">'+esc(o.approvedBy)+'</div>':'')+'</td><td><div class="flex g8 fw"><button class="btn btn-neutral sm" data-pp="'+o.id+'">🖨</button>'+(canA&&o.status==="Draft"?'<button class="btn btn-success sm" data-pa="'+o.id+'">Approve</button>':'')+(canA&&o.status==="Approved"?'<button class="btn btn-success sm" data-pr="'+o.id+'">Maal mil gaya</button>':'')+(canA&&(o.status==="Draft"||o.status==="Approved")?'<button class="btn btn-warn sm" data-pc="'+o.id+'">Cancel</button>':'')+'</div></td></tr>'),"Abhi koi PO nahi")+'<div class="hint">"Maal mil gaya" dabane par form khulta hai: dawa, qty, batch aur expiry likhein — save par stock khud barh jata hai aur Khareed (Purchase) ka record bhi ban jata hai.</div></div></div>';
 const setSt=async(o,s)=>{const rec=Object.assign({},o,{status:s,updatedAt:new Date().toISOString()});if(s==="Approved"){rec.approvedBy=app.user.username;rec.approvedAt=rec.updatedAt}
 try{await qPut("inventory",rec);await audit(app.user.username,"PO_"+s.toUpperCase(),"inventory",o.id,(o.poNo||o.id)+" → "+s);toast("PO: "+s);pageFinance()}catch(e){toast("Nahi hua: "+(e.message||e),"error")}};
 const find=id=>pos.find(x=>x.id===id);
-body.querySelectorAll("[data-pa]").forEach(b=>b.onclick=()=>setSt(find(b.dataset.pa),"Approved"));body.querySelectorAll("[data-pr]").forEach(b=>b.onclick=()=>setSt(find(b.dataset.pr),"Received"));
+body.querySelectorAll("[data-pa]").forEach(b=>b.onclick=()=>setSt(find(b.dataset.pa),"Approved"));body.querySelectorAll("[data-pr]").forEach(b=>b.onclick=()=>poReceiveModal(find(b.dataset.pr),inv,()=>pageFinance()));
 body.querySelectorAll("[data-pc]").forEach(b=>b.onclick=async()=>{if(await confirmBox({title:"PO cancel",message:"Ye order cancel ho jayega.",confirmText:"CANCEL PO",danger:true}))setSt(find(b.dataset.pc),"Cancelled")});
 body.querySelectorAll("[data-pp]").forEach(b=>b.onclick=()=>{const o=find(b.dataset.pp);printHTML('<div style="font-family:Arial,sans-serif;color:#111"><h2 style="margin:0">'+esc(app.settings.clinicName||"")+' — PURCHASE ORDER</h2><p>PO: <b>'+esc(o.poNo||o.id)+'</b> &nbsp; Date: '+esc(fmtDate(o.date))+' &nbsp; Status: '+esc(o.status)+'<br>Supplier: <b>'+esc(o.supplier)+'</b></p><table border="1" cellpadding="6" style="border-collapse:collapse;width:100%"><tr><th>#</th><th>Item</th><th>Qty</th><th>Rate</th><th>Amount</th></tr>'+(o.items||[]).map((i,k)=>'<tr><td>'+(k+1)+'</td><td>'+esc(i.name)+'</td><td>'+i.qty+'</td><td>'+fmtMoney(n(i.rate))+'</td><td>'+fmtMoney(n(i.qty)*n(i.rate))+'</td></tr>').join("")+'<tr><td colspan="4" align="right"><b>Total</b></td><td><b>'+fmtMoney(n(o.total))+'</b></td></tr></table>'+(o.note?'<p>Note: '+esc(o.note)+'</p>':'')+'<p style="margin-top:30px">Prepared by: '+esc(o.createdBy||"")+(o.approvedBy?' &nbsp; Approved by: '+esc(o.approvedBy):'')+'</p></div>')});
 $("#po-new").onclick=()=>{let rows=3;const rowH=i=>'<div class="grid" style="grid-template-columns:2fr 1fr 1fr;gap:6px;margin-bottom:6px"><input class="inp po-i" placeholder="Item / dawa #'+(i+1)+'"><input class="inp po-q" type="number" min="0" step="any" placeholder="Qty"><input class="inp po-r" type="number" min="0" step="any" placeholder="Rate"></div>';
