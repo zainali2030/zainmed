@@ -875,6 +875,115 @@ html[data-zscheme="dark"] .stc-tabs button:not(.on){color:#b9c3d3}html[data-zsch
 html[data-zscheme="dark"] .stc .tbl-wrap{background:#141c2c}
 }
 </style>
+<style id="zm-premium-css">
+/* ===== ZAINMED PREMIUM DESIGN SYSTEM (final layer). html.zm-prem: solid, calm, consistent surfaces for every module.
+   Band karne ke liye: Settings → Appearance → "Premium look" off. Tokens neeche --zp-* mein hain; accent purani theme ke --blue-* se aata hai. ===== */
+html.zm-prem{--zp-bg:#eef2f7;--zp-surface:#fff;--zp-surface2:#f7f9fc;--zp-line:#e2e8f0;--zp-line2:#edf1f6;--zp-ink:#0f172a;--zp-mute:#64748b;
+--zp-navy1:#0b1f3f;--zp-navy2:#0a1830;--zp-acc:var(--blue-700,#1d4ed8);--zp-acc2:var(--blue-600,#2563eb);--zp-ok:#047857;--zp-r:14px;--zp-r2:10px;
+--zp-sh1:0 1px 2px rgba(15,23,42,.04),0 1px 3px rgba(15,23,42,.06);--zp-sh2:0 10px 30px -12px rgba(15,23,42,.18),0 2px 6px rgba(15,23,42,.05);
+--zp-font:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+html.zm-prem[data-zscheme="dark"]{--zp-bg:#0a1120;--zp-surface:#111a2e;--zp-surface2:#0e1627;--zp-line:#223049;--zp-line2:#1a2740;--zp-ink:#e8edf5;--zp-mute:#8c99b0;--zp-navy1:#0a1530;--zp-navy2:#070f22;--zp-sh1:0 1px 2px rgba(0,0,0,.3);--zp-sh2:0 14px 34px -14px rgba(0,0,0,.6)}
+html.zm-prem:not(.zm-pic),html.zm-prem:not(.zm-pic) body{background:var(--zp-bg)!important;background-image:none!important;color:var(--zp-ink)}
+html.zm-prem body::before{background:none!important}
+html.zm-prem body{font-family:var(--zp-font);letter-spacing:-.003em;-webkit-font-smoothing:antialiased}
+/* sidebar */
+html.zm-prem .sidebar{background:linear-gradient(180deg,var(--zp-navy1),var(--zp-navy2))!important;border:1px solid rgba(255,255,255,.06)!important;box-shadow:0 18px 40px -18px rgba(2,8,23,.6)!important;backdrop-filter:none!important}
+
+html.zm-prem .sidebar .sb-name,html.zm-prem .sb-name{color:#fff}
+html.zm-prem .sidebar .nav-item{color:#b6c4dc;border-radius:10px;font-weight:600;letter-spacing:0;border:0}
+html.zm-prem .sidebar .nav-item:hover{background:rgba(255,255,255,.07)!important;color:#fff!important}
+html.zm-prem .sidebar .nav-item.active{background:rgba(255,255,255,.12)!important;color:#fff!important;box-shadow:inset 3px 0 0 #38bdf8!important}
+html.zm-prem .sidebar .sb-sec,html.zm-prem .sidebar .sb-section{color:#6f84a8;letter-spacing:.09em}
+html.zm-prem .sb-search{background:rgba(255,255,255,.06)!important;border-color:rgba(255,255,255,.1)!important;border-radius:10px!important}
+html.zm-prem .sb-user,html.zm-prem .sidebar .sb-foot{background:rgba(255,255,255,.05)!important;border:1px solid rgba(255,255,255,.08)!important;border-radius:12px!important}
+/* topbar */
+html.zm-prem .topbar{background:var(--zp-surface)!important;border:0!important;border-bottom:1px solid var(--zp-line)!important;border-radius:0!important;box-shadow:var(--zp-sh1)!important;backdrop-filter:none!important;margin:0!important}
+html.zm-prem .topbar h1{font-size:18px;font-weight:800;letter-spacing:-.02em;color:var(--zp-ink)}
+html.zm-prem .topbar .sub,html.zm-prem .clock small,html.zm-prem .user-chip small{color:var(--zp-mute)}
+html.zm-prem .clock,html.zm-prem .user-chip{color:var(--zp-ink)}
+html.zm-prem .icon-btn,html.zm-prem .hamburger{background:var(--zp-surface2)!important;border:1px solid var(--zp-line)!important;color:var(--zp-mute)!important;border-radius:10px!important;box-shadow:none!important}
+html.zm-prem .icon-btn:hover{background:var(--zp-line2)!important;color:var(--zp-acc)!important}
+/* surfaces */
+html.zm-prem .card,html.zm-prem .stat,html.zm-prem .mini-stat,html.zm-prem .sum-box,html.zm-prem .info-tile,html.zm-prem .preview-box,html.zm-prem .hero{background:var(--zp-surface)!important;border:1px solid var(--zp-line)!important;border-radius:var(--zp-r)!important;box-shadow:var(--zp-sh1)!important;backdrop-filter:none!important;color:var(--zp-ink)}
+html.zm-prem .card:hover{box-shadow:var(--zp-sh1)!important}
+html.zm-prem .stat{transition:box-shadow .2s,transform .2s}html.zm-prem .stat:hover{box-shadow:var(--zp-sh2)!important;transform:translateY(-1px)}
+html.zm-prem .card-h{background:var(--zp-surface)!important;border-bottom:1px solid var(--zp-line2)!important;padding:14px 18px!important}
+html.zm-prem .card-h h2,html.zm-prem .card-h h3{font-size:14px;font-weight:700;text-transform:none;letter-spacing:-.01em;color:var(--zp-ink)!important}
+html.zm-prem .card-h .sub,html.zm-prem .sub,html.zm-prem .hint{color:var(--zp-mute)!important;text-shadow:none!important}
+html.zm-prem .card-b{padding:18px}
+html.zm-prem .hero{background:linear-gradient(120deg,var(--zp-navy1),#16356b)!important;border:0!important;color:#fff}
+html.zm-prem .hero h2,html.zm-prem .hero p{color:#fff!important}
+html.zm-prem .stat .val,html.zm-prem .stat .num{font-variant-numeric:tabular-nums;letter-spacing:-.02em;color:var(--zp-ink)}
+html.zm-prem .stat .lbl{color:var(--zp-mute);font-weight:600}
+/* buttons */
+html.zm-prem .btn{border-radius:var(--zp-r2);font-weight:650;letter-spacing:0;box-shadow:none;transition:background .15s,box-shadow .15s,transform .1s}
+html.zm-prem .btn:active{transform:translateY(1px)}
+html.zm-prem .btn-primary{background:var(--zp-acc)!important;border-color:var(--zp-acc)!important;color:#fff!important;box-shadow:0 1px 2px rgba(15,23,42,.15)!important}
+html.zm-prem .btn-primary:hover{filter:brightness(1.08)}
+html.zm-prem .btn-success{background:var(--zp-ok)!important;border-color:var(--zp-ok)!important;color:#fff!important}
+html.zm-prem .btn-outline,html.zm-prem .btn-neutral{background:var(--zp-surface)!important;border:1px solid var(--zp-line)!important;color:var(--zp-ink)!important}
+html.zm-prem .btn-outline:hover,html.zm-prem .btn-neutral:hover{background:var(--zp-surface2)!important;border-color:var(--zp-mute)!important}
+html.zm-prem .btn:focus-visible,html.zm-prem .inp:focus-visible,html.zm-prem .nav-item:focus-visible{outline:2px solid var(--zp-acc2);outline-offset:2px}
+/* forms */
+html.zm-prem .inp,html.zm-prem select.inp,html.zm-prem textarea.inp{background:var(--zp-surface)!important;border:1px solid var(--zp-line)!important;border-radius:var(--zp-r2)!important;color:var(--zp-ink)!important;box-shadow:none!important;padding:10px 12px}
+html.zm-prem .inp:focus{border-color:var(--zp-acc2)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--zp-acc2) 22%,transparent)!important}
+html.zm-prem .inp::placeholder{color:#94a3b8}
+html.zm-prem .field>label,html.zm-prem label.lbl{font-size:12px;font-weight:650;color:var(--zp-mute);letter-spacing:.01em}
+/* tables */
+html.zm-prem .tbl-wrap{background:var(--zp-surface)!important;border:1px solid var(--zp-line)!important;border-radius:var(--zp-r2)!important}
+html.zm-prem .tbl thead tr{background:var(--zp-surface2)!important;color:var(--zp-mute)!important}
+html.zm-prem .tbl th{color:var(--zp-mute)!important;font-size:11px;font-weight:700;letter-spacing:.06em;border-bottom:1px solid var(--zp-line)!important;background:transparent!important}
+html.zm-prem .tbl td{color:var(--zp-ink)!important;border-bottom:1px solid var(--zp-line2)!important;background:transparent!important;font-variant-numeric:tabular-nums}
+html.zm-prem .tbl tbody tr:hover td{background:color-mix(in srgb,var(--zp-acc2) 6%,transparent)!important}
+html.zm-prem .tbl tbody tr:last-child td{border-bottom:0!important}
+/* badges / modals / toasts */
+html.zm-prem .badge{border-radius:999px;font-weight:650;letter-spacing:.01em;padding:2px 10px}
+html.zm-prem .modal-overlay{background:rgba(8,15,32,.55)!important;backdrop-filter:blur(3px)}
+html.zm-prem .modal{background:var(--zp-surface)!important;border:1px solid var(--zp-line)!important;border-radius:16px!important;box-shadow:0 30px 70px -20px rgba(2,8,23,.55)!important;color:var(--zp-ink)}
+html.zm-prem .modal-h{background:var(--zp-surface)!important;border-bottom:1px solid var(--zp-line2)!important;color:var(--zp-ink)!important}
+html.zm-prem .modal-h h3{font-size:16px;font-weight:750;letter-spacing:-.01em}
+html.zm-prem .modal-f{background:var(--zp-surface2)!important;border-top:1px solid var(--zp-line2)!important}
+html.zm-prem .empty-row td{color:var(--zp-mute)!important;padding:28px!important;text-align:center}
+html.zm-prem .backup-banner{border-radius:0;margin:0}
+html.zm-prem .content{padding:20px 28px}
+html.zm-prem h3,html.zm-prem h2{color:inherit}
+/* motion */
+html.zm-prem .nav-item,html.zm-prem .card,html.zm-prem .btn,html.zm-prem .inp{transition:background .15s,border-color .15s,box-shadow .15s,color .15s}
+
+html.zm-prem .pw-wrap{position:relative}html.zm-prem .pw-wrap .inp{padding-right:44px}
+.pw-wrap{position:relative}.pw-wrap .inp{padding-right:44px}
+.pw-eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:transparent;font-size:17px;cursor:pointer;padding:6px 8px;border-radius:8px;opacity:.75}.pw-eye:hover{opacity:1;background:rgba(100,116,139,.15)}
+.lg-opts{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:-2px 0 14px;font-size:12.5px}.lg-opts label{display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--slate-600)}.lg-opts a{color:var(--blue-700);font-weight:650;text-decoration:none}.lg-opts a:hover{text-decoration:underline}
+html.zm-prem .login-wrap{background:radial-gradient(70% 60% at 15% 10%,#163a73 0%,transparent 65%),linear-gradient(160deg,#0a1a38,#071226)!important}
+html.zm-prem .login-card{background:var(--zp-surface)!important;border:1px solid rgba(255,255,255,.08)!important;border-radius:22px!important;box-shadow:0 40px 90px -30px rgba(0,0,0,.7)!important;backdrop-filter:none!important;overflow:hidden}
+html.zm-prem .login-left{background:linear-gradient(165deg,#0d2a57,#0a1b3b)!important;color:#dbeafe}
+html.zm-prem .login-right{background:var(--zp-surface)!important;color:var(--zp-ink)}
+html.zm-prem .login-right h2{color:var(--zp-ink)!important;letter-spacing:-.02em}
+html.zm-prem .login-right p,html.zm-prem .login-right .field>label{color:var(--zp-mute)!important}
+html.zm-prem .login-right .btn-primary.lg{height:46px;border-radius:12px;font-size:14px;letter-spacing:.04em}
+@media(min-width:1024px){html.zm-prem .sidebar{border-radius:20px!important}html.zm-prem .topbar{border-radius:16px!important;border:1px solid var(--zp-line)!important;margin:12px 16px 0!important}html.zm-prem .backup-banner{margin:10px 16px 0!important;border-radius:12px!important}}
+
+html.zm-prem .lamp-stage{display:none!important}
+html.zm-prem .login-wrap .login-left>*:not(.lamp-stage){display:revert!important}
+html.zm-prem .login-wrap .login-left{display:flex!important;flex-direction:column;justify-content:center;gap:34px;padding:48px!important}
+@media(max-width:820px){html.zm-prem .login-wrap .login-left{display:none!important}html.zm-prem .login-wrap{padding:12px!important}html.zm-prem .login-card{min-height:0!important}}
+html.zm-prem .login-wrap .login-left h1{color:#fff;font-size:30px;font-weight:800;letter-spacing:-.02em}
+html.zm-prem .login-wrap .login-left ul{list-style:none;padding:0;margin:0;display:grid;gap:8px;font-size:13px;color:#b8cbe8}
+html.zm-prem .login-wrap .brand-tag{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.2em;color:#7dd3fc;margin-bottom:10px}
+html.zm-prem .login-glass{opacity:1!important;filter:none!important;background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;padding:8px!important}
+html.zm-prem .login-glass .inp{background:var(--zp-surface)!important;color:var(--zp-ink)!important;border:1px solid var(--zp-line)!important}
+html.zm-prem .login-glass .inp:focus{border-color:var(--zp-acc2)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--zp-acc2) 22%,transparent)!important}
+html.zm-prem .login-glass .btn-primary{background:var(--zp-acc)!important;border-color:var(--zp-acc)!important;color:#fff!important}
+html.zm-prem .login-glass,html.zm-prem .login-glass h2,html.zm-prem .login-glass label{color:var(--zp-ink)}
+
+html.zm-prem[data-zscheme="dark"] #zm-sub{background:var(--zp-surface)!important;box-shadow:0 18px 40px -18px rgba(0,0,0,.7)!important;border:1px solid var(--zp-line);border-left:0}
+html.zm-prem[data-zscheme="dark"] #zm-sub *{color:var(--zp-mute)}
+html.zm-prem #zm-sub{border-radius:0 20px 20px 0!important}
+@media(max-width:700px){html.zm-prem .modal-overlay{align-items:flex-end!important;padding:0!important;z-index:1000!important}html.zm-prem body:has(.modal-overlay) #zm-bnav,html.zm-prem body:has(.modal-overlay) #zm-sub-fab,html.zm-prem body:has(.modal-overlay) #zm-dock{visibility:hidden}html.zm-prem .modal{height:auto!important;min-height:0!important;max-height:94vh;margin:0!important;border-radius:18px 18px 0 0!important;overflow-y:auto}}
+html.zm-nomotion.zm-prem *{transition:none!important;animation:none!important}
+@media(max-width:900px){html.zm-prem .content{padding:14px 12px}html.zm-prem .topbar{padding:10px 12px!important}html.zm-prem .sidebar{box-shadow:none!important}}
+@media(min-width:1800px){html.zm-prem .content{max-width:1700px}html.zm-prem body{font-size:15px}}
+</style>
 </head>
 <body>
 <div id="root"><div id="app"><div style="min-height:100vh;display:grid;place-items:center;background:#1e3a8a;color:#fff;font-family:system-ui,sans-serif;font-weight:700">Loading…</div></div><div class="backdrop" id="backdrop"></div><div id="toasts"></div></div>
@@ -1227,6 +1336,7 @@ if(t.id==="vip")css+=".sb-name{color:#f3d27a}.topbar{border-bottom:2px solid #c9
 return css+"/*"+v[700]+"*/"}
 function zmApplyTheme(t){try{let st=document.getElementById("zm-theme");if(!st){st=document.createElement("style");st.id="zm-theme";document.head.appendChild(st)}const css=zmThemeCSS(t);st.textContent=css;const m=document.querySelector('meta[name="theme-color"]');if(m){const mm=css.match(/--blue-900:([^;]+);/);m.setAttribute("content",mm&&mm[1].charAt(0)==="#"?mm[1]:"#1e3a8a")}}catch(e){}}
 try{zmApplyTheme(JSON.parse(localStorage.getItem("zm_theme")||"null"))}catch(e){}
+try{if(localStorage.getItem("zm_prem")!=="0")document.documentElement.classList.add("zm-prem")}catch(e){document.documentElement.classList.add("zm-prem")}
 const DEFAULT_SETTINGS={key:"app",tokenMode:"continuous",clinicName:"ZainMed Clinic",tagline:"General Practice • Laboratory • Ultrasound",
 address:"",phone:"",phone2:"",email:"",
 timing:"Open 24/7",logoDataUrl:"",slipTitle:"",footerText:"Thank you for visiting us.",
@@ -2091,10 +2201,16 @@ mount('<div class="login-wrap"><div class="login-card">'+
 '<p class="lg-caddr" style="font-size:11px;color:var(--slate-500)">'+esc(caddr)+"</p></div>"+
 '<h2 style="font-size:24px;font-weight:800">'+loginTitle+'</h2><p style="font-size:13px;color:var(--slate-500);margin:6px 0 20px">Sign in with your username and password.</p>'+
 '<form id="login-form">'+clinicField+'<div class="field"><label>Language / زبان</label>'+zmLangSelect("zm-lang-l")+'</div><div class="field"><label>Login As</label><select class="inp" id="lg-role"><option value="admin">Admin</option><option value="reception">Receptionist</option><option value="doctor">Doctor</option><option value="medicalstore">Medical Store</option><option value="lab">Lab</option><option value="nurse">Nurse</option><option value="cashier">Cashier</option><option value="radiologist">Radiologist</option><option value="pharmacist">Pharmacist</option><option value="accountant">Accountant</option><option value="hr">HR</option><option value="storemanager">Store Manager</option><option value="labsupervisor">Lab Supervisor</option><option value="wardmanager">Ward Manager</option><option value="auditor">Auditor</option><option value="distributor">Distributor</option></select></div><div class="field"><label>Username <span class="req">*</span></label><input class="inp" id="lg-user" required autocomplete="username"></div>'+
-'<div class="field"><label>Password <span class="req">*</span></label><input class="inp" type="password" id="lg-pass" placeholder="••••••••" required></div>'+
+'<div class="field"><label>Password <span class="req">*</span></label><div class="pw-wrap"><input class="inp" type="password" id="lg-pass" placeholder="••••••••" required autocomplete="current-password"><button type="button" class="pw-eye" id="lg-eye" aria-label="Show password" title="Show / hide password">👁</button></div></div>'+
+'<div class="lg-opts"><label><input type="checkbox" id="lg-rem"> Remember me</label><a href="#" id="lg-forgot">Forgot password?</a></div>'+
 '<div id="lg-err" style="display:none;background:var(--red-bg);border:1px solid var(--red-bd);color:#9f1239;border-radius:8px;padding:9px 12px;font-size:13px;font-weight:600;margin-bottom:12px"></div>'+
 '<button class="btn btn-primary lg block" id="lg-btn">SIGN IN</button></form>'+
 '<div style="margin-top:18px;font-size:12px;color:var(--slate-500);text-align:center;line-height:1.7">All staff accounts are created by the clinic Admin.<br>To log in, just enter your Username and Password.</div><div style="margin-top:10px;font-size:11px;color:var(--slate-400);text-align:center">Contact the clinic administrator for the Clinic ID / access link.</div></div></div></div>');
+(function(){const eye=$("#lg-eye"),pw=$("#lg-pass"),rem=$("#lg-rem"),un=$("#lg-user");
+if(eye)eye.onclick=()=>{const show=pw.type==="password";pw.type=show?"text":"password";eye.textContent=show?"🙈":"👁";eye.setAttribute("aria-label",show?"Hide password":"Show password")};
+try{const r=localStorage.getItem("zm_rem_user");if(r&&un&&!un.value){un.value=r;rem.checked=true}}catch(x){}
+const fg=$("#lg-forgot");if(fg)fg.onclick=e=>{e.preventDefault();openModal("🔑 Password bhool gaye?",'<p style="font-size:13px;line-height:1.8">Security ki wajah se password email se reset nahi hota.<br><b>Staff:</b> apne clinic Admin se kahein — Admin → Users mein aap ka password reset kar dega.<br><b>Admin:</b> ZainMed Owner se rabta karein, wo aap ka password reset kar dega.<br>Naye password par pehli login ke baad apna password badalna parega.</p>','<button class="btn btn-primary" data-close>Theek hai</button>');const o=document.querySelector(".modal-overlay:last-of-type");if(o){const c=o.querySelector("[data-close]");if(c)c.onclick=()=>o.remove();const x=o.querySelector(".modal-x");if(x)x.onclick=()=>o.remove()}};
+const f=$("#login-form");if(f)f.addEventListener("submit",()=>{try{if(rem.checked)localStorage.setItem("zm_rem_user",un.value.trim());else localStorage.removeItem("zm_rem_user")}catch(x){}},true)})();
 if(msg){const e0=$("#lg-err");e0.style.display="block";e0.textContent=msg}
 (function(){const lgc=$("#lg-clinic");let _t;const showName=async()=>{const c=lgc.value.trim().toLowerCase();if(c.length<2)return;try{const i=await api("GET","/api/clinic/"+encodeURIComponent(c));document.querySelectorAll(".lg-cname").forEach(e=>e.textContent=i.name);document.querySelectorAll(".lg-caddr").forEach(e=>e.textContent=i.address||"");document.title=i.name+" • ZainMed"}catch(e){}};lgc.addEventListener("input",()=>{clearTimeout(_t);_t=setTimeout(showName,500)});if(lgc.value)showName()})();
 $("#login-form").addEventListener("submit",async e=>{
@@ -2130,7 +2246,7 @@ go(zmLanding());
 }
 /* ============ ZAINMED CONFIG (v1.8.0): saari nayi settings app.settings.cfg mein save hoti hain aur yahan se lagti hain ============ */
 const CFG_DEF={website:"",workDays:["Mon","Tue","Wed","Thu","Fri","Sat"],supportPhone:"",supportEmail:"",defaultDoctor:"",
-mode:"dark",bgColor:"",font:"system",fontSize:14,radius:"normal",btn:"rounded",compact:false,scheme:"light",density:"comfortable",reduceMotion:false,playful:true,colorIcons:true,
+mode:"dark",premium:true,bgColor:"",font:"system",fontSize:14,radius:"normal",btn:"rounded",compact:false,scheme:"light",density:"comfortable",reduceMotion:false,playful:true,colorIcons:true,
 nav:{hidden:[],order:[],labels:{},landing:"dashboard"},
 dash:{hidden:[],range:"today",from:"",to:""},
 fmt:{date:"DD/MM/YYYY",time:"12",dec:0},
@@ -2159,7 +2275,7 @@ if(!hasPic){if(c.bgColor&&/^#[0-9a-f]{6}$/i.test(c.bgColor))css+="html,body{back
 else if(false)css+="html,body{background:linear-gradient(160deg,#eef4ff,#f8fbff 60%,#eefaf5)!important;background-image:linear-gradient(160deg,#eef4ff,#f8fbff 60%,#eefaf5)!important;background-attachment:fixed}"}
 st.textContent=css;document.documentElement.setAttribute("data-zmode",mode);
 let sch=c.scheme||"light";if(sch==="system"){try{sch=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}catch(e){sch="light"}}
-const de=document.documentElement;de.setAttribute("data-zscheme",sch);de.classList.toggle("zm-nomotion",!!c.reduceMotion);de.classList.toggle("zm-calm",c.playful===false);de.classList.toggle("zm-monoicons",c.colorIcons===false);
+const de=document.documentElement;de.setAttribute("data-zscheme",sch);de.classList.toggle("zm-prem",c.premium!==false);try{localStorage.setItem("zm_prem",c.premium===false?"0":"1")}catch(e){}de.classList.toggle("zm-pic",hasPic);de.classList.toggle("zm-nomotion",!!c.reduceMotion);de.classList.toggle("zm-calm",c.playful===false);de.classList.toggle("zm-monoicons",c.colorIcons===false);
 if(!window._zmSchL){window._zmSchL=1;try{matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{if(ZC&&ZC.scheme==="system")zmApplyCfg(ZC)})}catch(e){}}
 startIdle()}
 /* ----- formats ----- */
@@ -9017,7 +9133,7 @@ host.innerHTML=
 '</div><div class="ap-col">'+
 '<div class="apc"><h3>Font Size <span class="ap-fv" id="ap-fv">'+fs+'px</span></h3><div class="d">Easy on the eyes.</div><input type="range" class="ap-rng" min="12" max="20" step="1" data-num="1" data-cfg="fontSize" value="'+fs+'"><div class="ap-fs"><span style="font-size:12px">Aa</span><span style="font-size:22px;font-weight:700">Aa</span></div><div class="ap-sample" id="ap-sample" style="font-size:'+fs+'px">The quick brown fox jumps over the lazy dog</div></div>'+
 '<div class="apc"><h3>Font Style</h3><div class="d">Applies to the whole software.</div>'+cFld("font","Font family","sel",{opts:[["system","System Default"],["arial","Arial"],["segoe","Segoe UI"],["georgia","Georgia (serif)"],["mono","Monospace"]]})+'</div>'+
-'<div class="apc"><h3>Preferences</h3>'+tog("reduceMotion","Reduce motion","Fewer wiggles, same vibes.")+tog("playful","Playful animations","Rainbow glows and hover lifts.")+tog("colorIcons","Colorful sidebar icons","Show icons in living colour.")+'</div>'+
+'<div class="apc"><h3>Preferences</h3>'+tog("reduceMotion","Reduce motion","Fewer wiggles, same vibes.")+tog("playful","Playful animations","Rainbow glows and hover lifts.")+tog("premium","Premium look","Solid, calm, consistent design for every screen. Off = purana glass look.")+tog("colorIcons","Colorful sidebar icons","Show icons in living colour.")+'</div>'+
 '</div>';
 host.querySelectorAll("[data-scheme]").forEach(b=>b.onclick=()=>{D.scheme=b.dataset.scheme;onCfg("scheme");render()});
 host.querySelectorAll("[data-seg]").forEach(g=>g.querySelectorAll("button").forEach(b=>b.onclick=()=>{const p=g.dataset.seg;sp(D,p,b.dataset.v);onCfg(p);render()}));
