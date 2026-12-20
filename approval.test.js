@@ -73,3 +73,17 @@ test("wiring: approval token never a session; guard in PUT and bulk", () => {
   assert.match(src, /t\.c !== code \|\| t\.m \|\| t\.ap\)/);
   assert.equal((src.match(/approvalGuard\(req, req\.params\.store/g) || []).length, 2);
 });
+test("admission (IPD) discount over the % limit needs approval; self/owner stamped; non-admission leads untouched", async () => {
+  const c = build({ discountPct: 10 }, null), req = { clinic: "c", user: reqUser };
+  const today = new Date().toISOString().slice(0, 10);
+  const adm = d => ({ id: "a1", _adm: 1, status: "Admitted", admitDate: today, roomRate: 1000, otherCharges: 1000, discount: d });   // gross 2000 (1 day)
+  assert.equal(await c.approvalGuard(req, "leads", adm(200)), null);                        // 10% exactly: allowed
+  const r = await c.approvalGuard(req, "leads", adm(300)); assert.equal(r.code, "NEEDS_APPROVAL"); assert.equal(r.approval.kind, "discount");
+  const rec = adm(300); assert.equal(await c.approvalGuard({ clinic: "c", owner: true }, "leads", rec), null); assert.equal(rec.approvedBy, "owner");
+  const rec2 = adm(900); assert.equal(await c.approvalGuard({ clinic: "c", user: { id: "m", username: "mgr", role: "admin" } }, "leads", rec2), null); assert.equal(rec2.approvedBy, "mgr");
+  assert.equal(await c.approvalGuard(req, "leads", { id: "l1", name: "lead", discount: 9999 }), null);   // normal CRM lead: no rule
+  const off = build({}, null); assert.equal(await off.approvalGuard(req, "leads", adm(1999)), null);       // limit off => unchanged
+  const prev = build({ discountPct: 10 }, adm(300));                                                           // already-approved/unchanged discount is not re-asked
+  assert.equal(await prev.approvalGuard(req, "leads", adm(300)), null);
+  const forged = adm(300); forged.approvedBy = "HACK"; const f = build({ discountPct: 10 }, null); const fr = await f.approvalGuard(req, "leads", forged); assert.equal(fr.code, "NEEDS_APPROVAL");
+});

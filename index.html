@@ -1656,6 +1656,7 @@ function flushOutbox(){
 if(NET.flushing)return NET.flushing;
 if(!OB.length||!netOK())return Promise.resolve(false);
 NET.flushing=(async()=>{let did=false;
+for(const op of OB.slice()){if(op.failed&&/already (exists|in the list)|duplicate|same name/i.test(String(op.failed))){await obRemove(op);did=true}}
 for(const op of OB.slice()){
 if(op.failed&&!NET.retry)continue;
 try{
@@ -1666,6 +1667,7 @@ else if(op.op==="seq")await api("POST","/api/seq/"+encodeURIComponent(op.key),{s
 await obRemove(op);did=true;
 }catch(e){
 if(e.net||e.auth)break;
+if(e.code==="DUPLICATE"||(e.status===409&&/already|duplicate/i.test(String(e.message||"")))){await obRemove(op);did=true;continue}   /* server ke paas ye naam pehle se hai: queue mein atka kar list mein dobara na dikhao */
 if(e.status===403&&/Only the Owner can change/i.test(String(e.message||""))){await obRemove(op);did=true;continue}   /* purani band ho chuki rok: ab is ko queue mein atka na rakho */
 op.failed=e.message;op.tries=(op.tries||0)+1;await obSave(op);
 }}
@@ -4710,7 +4712,9 @@ const dupCount=()=>{const seen={};let dn=0;app.tests.filter(t=>t.type===type).fo
 const doDedupe=async()=>{
 const dn=dupCount();if(!dn){toast("Koi duplicate nahi mila ✅","info");return}
 if(!await confirmBox({title:"Duplicate Hatayein",message:dn+" duplicate tests (same naam) mile. Har naam ka sirf ek test rahega (jis mein report format / qeemat ho), baqi hat jayenge. Purani reports aur bills par asar nahi. Jari rakhein?",confirmText:"HAAN, HATAYEIN"}))return;
-try{const r=await api("POST","/api/tests/dedupe",{type:type});await loadData();toast((r.removed||0)+" duplicate hata diye, "+(r.kept||0)+" test baqi");pageTestModule(type)}catch(e){toast("Duplicate nahi hate: "+(e.message||e),"error")}};
+if(!netOK()){toast("Abhi internet/server se connection nahi (📴 Offline). Duplicate hatane ke liye online hona zaroori hai — internet aane par dobara dabayein.","error");return}
+try{const r=await api("POST","/api/tests/dedupe",{type:type});try{await flushOutbox()}catch(x){}await loadData();toast((r.removed||0)+" duplicate hata diye, "+(r.kept||0)+" test baqi");pageTestModule(type)}
+catch(e){const m=String(e.message||e);toast(/Cannot POST|not found|404/i.test(m)||e.status===404?"Server file (server.js) abhi purani hai — naya server.js GitHub par upload karein, phir ye button chalega.":"Duplicate nahi hate: "+m,"error")}};
 {const dn=dupCount(),bar=$("#tm-dupbar");if(dn&&bar){bar.innerHTML='<div style="background:#fef2f2;border:2px solid #dc2626;border-radius:10px;padding:10px;margin-bottom:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:180px;font-size:13px"><b>⚠ '+dn+' duplicate naam mile.</b> Ek naam ke kai test list ko lamba aur sust kar rahe hain.</div><button class="btn btn-danger sm" id="tm-dupfix">🧹 EK CLICK MEIN HATAYEIN</button></div>';$("#tm-dupfix").onclick=doDedupe}}
 $("#tm-dedup").onclick=doDedupe;
 if($("#tm-common"))$("#tm-common").onclick=async()=>{

@@ -2424,7 +2424,8 @@ app.get("/api/:store", async (req, res) => {
   if (!okStore(req, res)) return;
   if (!storeReadOk(req, req.params.store)) return res.json([]);
   if (!trashReadOk(req, res) || !patdocReadOk(req, res)) return;
-  try { let rows = await loadStore(req.clinic, req.params.store);
+  try { if (req.params.store === "tests") await autoDedupeTests(req.clinic);
+    let rows = await loadStore(req.clinic, req.params.store);
     if (req.params.store === "hms" && !req.owner) rows = rows.filter(r => SEC.hmsKindOk(req.user, r && r.kind, "read", req.clinicType));
     rows = await scopeRows(req, req.params.store, rows);
     res.json(req.params.store === "users" ? rows.map(SEC.publicUser) : rows); }
@@ -2787,6 +2788,22 @@ function dedupePick(rows) {
   }
   return { remove, kept };
 }
+/* Server khud duplicate tests saaf karta hai (har clinic ke liye 5 minute mein ek dafa, jab test list maangi jaye) — button dabane ki zaroorat nahi.
+   Rule wahi: ek (type + naam) ka sirf ek test, jis mein report format/qeemat ho wo rakha jata hai. */
+var AUTO_DD = new Map();
+async function autoDedupeTests(clinic) {
+  try {
+    const last = AUTO_DD.get(clinic) || 0; if (Date.now() - last < 300000) return 0;
+    AUTO_DD.set(clinic, Date.now());
+    const [rows] = await pool.query("SELECT id, data FROM records WHERE clinic=? AND store='tests'", [clinic]);
+    const list = []; for (const r of rows) { try { const o = JSON.parse(r.data); o.id = String(r.id); list.push(o); } catch (_) {} }
+    const { remove } = dedupePick(list); if (!remove.length) return 0;
+    for (let i = 0; i < remove.length; i += 200) { const part = remove.slice(i, i + 200); await pool.query("DELETE FROM records WHERE clinic=? AND store='tests' AND id IN (" + part.map(() => "?").join(",") + ")", [clinic].concat(part)); }
+    try { await auditSrv(clinic, "system", "DEDUPE_TESTS_AUTO", "tests", "Removed " + remove.length + " duplicate tests automatically"); } catch (_) {}
+    try { if (typeof storeCache !== "undefined" && storeCache.delete) storeCache.delete(clinic + "|tests"); } catch (_) {}
+    return remove.length;
+  } catch (e) { return 0; }
+}
 app.post("/api/tests/dedupe", async (req, res) => {
   try {
     if (!okStore(req, res) || !storeWriteOk(req, res, "tests")) return;
@@ -2832,13 +2849,22 @@ function approvalNeed(cfg, store, rec, old) {
     const gross = n(rec.subTotal) || (n(rec.total) + d);
     return gross > 0 && d * 100 / gross > cfg.discountPct + 1e-9 ? { kind: "discount", amount: d } : null;
   }
+  if (store === "leads" && rec._adm === 1 && rec.discount !== undefined) {       /* admission (IPD) discount: gross = room x days + other charges */
+    if (cfg.discountPct === null) return null;
+    const d = n(rec.discount); if (d <= n(old && old.discount)) return null;
+    const s = String(rec.admitDate || "").slice(0, 10) || new Date().toISOString().slice(0, 10);
+    const e = rec.status === "Discharged" ? (String(rec.dischargeDate || "").slice(0, 10) || new Date().toISOString().slice(0, 10)) : new Date().toISOString().slice(0, 10);
+    const days = Math.max(1, Math.floor((Date.parse(e + "T00:00:00Z") - Date.parse(s + "T00:00:00Z")) / 86400000) + 1 || 1);
+    const gross = days * n(rec.roomRate) + n(rec.otherCharges);
+    return gross > 0 && d * 100 / gross > cfg.discountPct + 1e-9 ? { kind: "discount", amount: d } : null;
+  }
   return null;
 }
 /* returns null (ok) or { error, code, approval } ; rec ko badal deta hai (approvalToken hatata, approvedBy lagata) */
 async function approvalGuard(req, store, rec) {
   if (!rec || typeof rec !== "object") return null;
   const token = rec.approvalToken; delete rec.approvalToken;
-  if (!(store === "payments" && rec.kind === "refund") && !(store === "visits")) return null;
+  if (!(store === "payments" && rec.kind === "refund") && !(store === "visits") && !(store === "leads" && rec._adm === 1)) return null;
   const id = recId(rec); let old = null;
   if (id) { const [r] = await pool.query("SELECT data FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, store, id]); if (r.length) { try { old = JSON.parse(r[0].data); } catch (_) {} } }
   if (old && old.approvedBy) rec.approvedBy = old.approvedBy; else delete rec.approvedBy;     /* approvedBy sirf server lagata hai */
