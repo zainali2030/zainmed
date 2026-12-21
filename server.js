@@ -1514,6 +1514,20 @@ async function sessionsSelf(req, res) {
   if (!u) { res.status(404).json({ error: "Account not found." }); return null; }
   return u;
 }
+/* Storage meter: kaunsa store kitne MB le raha hai (sirf Owner / Admin). Sirf ginti aur size — koi record nahi bhejta. */
+/* STORAGE-BEGIN */
+async function storageUsage(clinic) {
+  const [rows] = await pool.query("SELECT store, COUNT(*) AS n, COALESCE(SUM(LENGTH(data)),0) AS b FROM records WHERE clinic=? GROUP BY store", [clinic]);
+  const stores = rows.map(r => ({ store: String(r.store), rows: Number(r.n) || 0, bytes: Number(r.b) || 0 })).sort((x, y) => y.bytes - x.bytes);
+  return { stores, total: stores.reduce((t, x) => t + x.bytes, 0), rows: stores.reduce((t, x) => t + x.rows, 0) };
+}
+/* STORAGE-END */
+app.get("/api/usage/storage", async (req, res) => {
+  try {
+    if (!req.owner && !(req.user && req.user.role === "admin" && !req.user.custom)) return res.status(403).json({ error: "Only the owner or an admin can see storage usage." });
+    res.json(await storageUsage(req.clinic));
+  } catch (e) { res.status(e.status || 500).json({ error: errMsg(e) }); }
+});
 app.get("/api/me/sessions", async (req, res) => {
   try {
     const u = await sessionsSelf(req, res); if (!u) return;
@@ -2682,6 +2696,7 @@ app.put("/api/:store", async (req, res) => {
     }
     const gErr = await actGuard(req, req.params.store, req.body); if (gErr) return res.status(403).json({ error: gErr });
     { const aErr = await approvalGuard(req, req.params.store, req.body); if (aErr) return res.status(403).json(aErr); }
+    { const lErr = await leaveGuard(req, req.params.store, req.body); if (lErr) return res.status(403).json({ error: lErr }); }
     if (req.params.store === "inventory") { const iErr = await invGuard(req, req.body); if (iErr) return res.status(iErr.code || 400).json({ error: iErr.msg }); }
     if (req.params.store === "inventory") { const bErr = await invBranchPrep(req, req.body); if (bErr) return res.status(bErr.code || 400).json({ error: bErr.msg }); }
     { const uErr = await uniqGuard(req, req.params.store, req.body, id); if (uErr) return res.status(409).json({ error: uErr, code: "DUPLICATE" }); }
@@ -2762,6 +2777,7 @@ app.post("/api/:store/bulk", async (req, res) => {
       if (bulkBranch && obj && typeof obj === "object" && !String(obj.branch || "").trim()) obj.branch = SCOPE.stampBranch(req.owner ? { role: "owner" } : req.user, req.get("x-branch"), bulkNames, null);
       { const gErr = await actGuard(req, req.params.store, obj); if (gErr) return res.status(403).json({ error: gErr }); }
       { const aErr = await approvalGuard(req, req.params.store, obj); if (aErr) return res.status(403).json(aErr); }
+      { const lErr = await leaveGuard(req, req.params.store, obj); if (lErr) return res.status(403).json({ error: lErr }); }
       if (req.params.store === "inventory") { const iErr = await invGuard(req, obj); if (iErr) return res.status(iErr.code || 400).json({ error: iErr.msg }); }
       if (req.params.store === "inventory") { const bErr = await invBranchPrep(req, obj); if (bErr) return res.status(bErr.code || 400).json({ error: bErr.msg }); }
       if (req.params.store === "users") obj = await prepUser(req.clinic, obj);
@@ -2877,6 +2893,59 @@ async function approvalGuard(req, store, rec) {
   if (t && t.ap === 1 && t.c === req.clinic && t.k === need.kind && Number(t.m) + 0.001 >= need.amount && t.r === String(req.user && req.user.id)) { rec.approvedBy = String(t.n); rec.approvedVia = "override"; return null; }
   return { error: "Manager approval is required for this " + need.kind + " (" + need.amount + ").", code: "NEEDS_APPROVAL", approval: need };
 }
+/* ===== LEAVE GUARD: staff ki chhutti (store "attendance", kind "leave") — manzoori sirf Owner / Admin / Approver; balance + overlap server par check ===== */
+/* LEAVE-BEGIN */
+const LEAVE_TYPES = ["Annual", "Sick", "Casual", "Unpaid"], LEAVE_QUOTA = { Annual: 14, Sick: 10, Casual: 10 };
+async function leaveRows(clinic) {
+  const [rows] = await pool.query("SELECT id, data FROM records WHERE clinic=? AND store='attendance' AND id LIKE 'lv\\_%'", [clinic]);
+  const out = []; for (const r of rows) { try { const o = JSON.parse(r.data); o.id = String(r.id); if (o.kind === "leave") out.push(o); } catch (_) {} } return out;
+}
+async function leaveGuard(req, store, rec) {
+  if (store !== "attendance" || !rec || typeof rec !== "object") return null;
+  const canDecide = !!req.owner || isApprover(req.user);
+  if (recId(rec) === "cfg_leave") { if (!canDecide) return "Only the owner, an admin or an approver can change leave quotas."; LEAVE_TYPES.forEach(k => { if (k !== "Unpaid") { const q = Number(rec[k]); rec[k] = q >= 0 && q <= 366 ? Math.floor(q) : LEAVE_QUOTA[k]; } }); return null; }
+  if (rec.leaveId) {   /* chhutti ke din ki attendance: sirf approver, aur chhutti Approved ho */
+    if (!canDecide) return "Only an approver can mark approved leave days.";
+    const [r] = await pool.query("SELECT data FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, "attendance", String(rec.leaveId)]);
+    let lv = null; if (r.length) { try { lv = JSON.parse(r[0].data); } catch (_) {} }
+    if (!lv || lv.kind !== "leave" || lv.status !== "Approved") return "This leave is not approved.";
+    return null;
+  }
+  if (rec.kind !== "leave") return null;
+  const id = recId(rec); if (!id || !/^lv_/.test(String(id))) return "Invalid leave record.";
+  const all = await leaveRows(req.clinic), old = all.find(x => x.id === String(id)) || null;
+  if (old && old.status !== "Pending" && !req.owner) return "A decided leave can only be changed by the owner.";
+  if (old) { ["staffId", "staffName", "type", "from", "to", "days", "createdAt", "createdBy"].forEach(k => { rec[k] = old[k]; }); }
+  const dt = /^\d{4}-\d{2}-\d{2}$/, d1 = String(rec.from || ""), d2 = String(rec.to || "");
+  if (!rec.staffId || LEAVE_TYPES.indexOf(rec.type) < 0 || !dt.test(d1) || !dt.test(d2) || d1 > d2) return "Leave needs a staff member, a valid type and dates (from <= to).";
+  const span = Math.round((Date.parse(d2) - Date.parse(d1)) / 86400000) + 1;
+  rec.days = Math.floor(Number(rec.days));
+  if (!(rec.days >= 1) || rec.days > span || span > 60) return "Leave days must be between 1 and the date range (max 60).";
+  const st = ["Pending", "Approved", "Rejected", "Cancelled"].indexOf(rec.status) >= 0 ? rec.status : "Pending";
+  rec.status = st;
+  for (const k of ["decidedBy", "decidedAt"]) { if (old && old[k]) rec[k] = old[k]; else delete rec[k]; }   /* sirf server lagata hai */
+  if (!old) {
+    if (!canDecide && st !== "Pending") return "A new leave request must be Pending.";
+    if (all.some(x => x.staffId === rec.staffId && (x.status === "Pending" || x.status === "Approved") && !(d2 < x.from || d1 > x.to))) return "This staff member already has leave in these dates.";
+  } else if (st !== old.status) {
+    if (st === "Cancelled") { if (old.status !== "Pending") return "Only a pending request can be cancelled."; }
+    else if (st === "Approved" || st === "Rejected") { if (!canDecide) return "Only the owner, an admin or an approver can approve or reject leave."; if (old.status !== "Pending" && !req.owner) return "Already decided."; }
+    else if (!req.owner) return "Invalid leave status change.";
+  }
+  if (st === "Approved" && (!old || old.status !== "Approved")) {
+    if (!canDecide) return "Only the owner, an admin or an approver can approve leave.";
+    if (rec.type !== "Unpaid") {
+      let quota = LEAVE_QUOTA[rec.type];
+      const [c] = await pool.query("SELECT data FROM records WHERE clinic=? AND store=? AND id=?", [req.clinic, "attendance", "cfg_leave"]);
+      if (c.length) { try { const q = Number(JSON.parse(c[0].data)[rec.type]); if (q >= 0) quota = q; } catch (_) {} }
+      const yr = d1.slice(0, 4), used = all.filter(x => x.id !== String(id) && x.staffId === rec.staffId && x.type === rec.type && x.status === "Approved" && String(x.from).slice(0, 4) === yr).reduce((t, x) => t + (Number(x.days) || 0), 0);
+      if (used + rec.days > quota) return "Leave balance is not enough: " + rec.type + " quota " + quota + ", used " + used + ", requested " + rec.days + ".";
+    }
+  }
+  if ((st === "Approved" || st === "Rejected") && (!old || old.status !== st)) { rec.decidedBy = req.owner ? "owner" : req.user.username; rec.decidedAt = new Date().toISOString(); }
+  return null;
+}
+/* LEAVE-END */
 app.post("/api/approvals/grant", async (req, res) => {
   try {
     if (req.owner || !req.user) return res.status(400).json({ error: "Approval is for clinic users." });

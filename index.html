@@ -1987,7 +1987,7 @@ function xrNearest(px,py,v){let best=-1,side="Right",d=1e9;XR_PARTS.forEach((p,i
 const xrKey=n=>"xi_"+String(n||"").toLowerCase().replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,"");
 async function xrImgLoad(){if(!app._xi)app._xi={};try{(await qGetAll("xrayimg")).forEach(r=>{if(r&&r.img)app._xi[r.id]=r.img})}catch(e){}}
 function xrPhoto(x,gray){const im=(app._xi||{})[xrKey(x&&x.part)];return im?'<img src="'+im+'" alt="X-Ray" style="width:100%;display:block;background:#000;'+(x.side==="Left"?"transform:scaleX(-1);":"")+(gray?"filter:grayscale(1);":"")+'">':null}
-function xrResize(file,max){return new Promise((ok,no)=>{const fr=new FileReader();fr.onerror=()=>no(new Error("Could not read the file"));fr.onload=()=>{const im=new Image();im.onerror=()=>no(new Error("This is not an image"));im.onload=()=>{const k=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);ok(c.toDataURL("image/jpeg",.82))};im.src=fr.result};fr.readAsDataURL(file)})}
+function xrResize(file,max,q){return new Promise((ok,no)=>{const fr=new FileReader();fr.onerror=()=>no(new Error("Could not read the file"));fr.onload=()=>{const im=new Image();im.onerror=()=>no(new Error("This is not an image"));im.onload=()=>{const k=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);ok(c.toDataURL("image/jpeg",q||.82))};im.src=fr.result};fr.readAsDataURL(file)})}
 function xrSVG(list,mono,zoom,w){
 const f=list[0],v=f.v||"f",z=f.z||64;
 let h=mlcBodySVG({injuries:list.map(x=>({pos:{v:x.v||"f",x:x.x,y:x.y}}))},v,false,w,"bone");
@@ -3003,8 +3003,8 @@ return '<div class="card mb"><div class="card-h"><div><h2>💊 Previous Prescrip
 '<button class="btn btn-primary sm mb" id="pe-dadd">⬆ UPLOAD DOCUMENT</button><div id="pe-dlist"><div style="color:var(--slate-400);font-size:13px">Loading documents…</div></div></div></div>'}
 function patFileData(f){return new Promise((ok,no)=>{
 if(!f)return no(new Error("Please choose a file first"));
-if(/^image\//.test(f.type))return xrResize(f,1600).then(d=>{if(d.length>2.8e6)no(new Error("Image is too large"));else ok({data:d,mime:"image/jpeg",size:Math.round(d.length*.75)})},no);
-if(f.type==="application/pdf"){if(f.size>2*1024*1024)return no(new Error("PDF must be smaller than 2 MB"));const fr=new FileReader();fr.onerror=()=>no(new Error("Could not read the file"));fr.onload=()=>ok({data:fr.result,mime:"application/pdf",size:f.size});return fr.readAsDataURL(f)}
+if(/^image\//.test(f.type))return xrResize(f,1280,.7).then(d=>{if(d.length>2.8e6)no(new Error("Image is too large"));else ok({data:d,mime:"image/jpeg",size:Math.round(d.length*.75)})},no);
+if(f.type==="application/pdf"){if(f.size>1024*1024)return no(new Error("PDF 1 MB se chhoti honi chahiye (server ka MB bachane ke liye). Bari PDF ki jagah uski photo kheench kar upload karein — photo khud chhoti ho jati hai."));const fr=new FileReader();fr.onerror=()=>no(new Error("Could not read the file"));fr.onload=()=>ok({data:fr.result,mime:"application/pdf",size:f.size});return fr.readAsDataURL(f)}
 no(new Error("Only photos (JPG / PNG) and PDF files are allowed"))})}
 async function patDocOpen(d,download){
 try{const rec=await qGet("patdocdata",d.id);if(!rec||!rec.data){toast("File data not found","error");return}
@@ -3616,13 +3616,37 @@ for(const k of Object.keys(latest))await qPut("inventory",latest[k]);
 await audit(app.user.username,"PO_RECEIVED","inventory",o.id,(o.poNo||o.id)+" — "+items.length+" item stock mein, "+added+" unit");
 ov.remove();toast("PO receive ho gaya: "+items.length+" dawa ka stock barha ("+added+" unit)");done()
 }catch(e){btn.disabled=false;btn.textContent="✔ RECEIVE + STOCK BARHAO";toast("Nahi hua: "+(e.message||e),"error")}}}
+/* ===== Double-entry ledger (Finance → Ledger): har transaction se Debit/Credit entry khud banti hai — koi alag data save nahi hota ===== */
+const LG_CASH="Cash & Bank",LG_AR="Patient Receivables",LG_AP="Supplier Payables",LG_REV="Service Revenue (visit bills)",LG_OTH="Other patient receipts (IPD / advance)",LG_PUR="Purchases (stock)";
+function lgType(a){return a===LG_CASH||a===LG_AR?"Asset":a===LG_AP?"Liability":a===LG_REV||a===LG_OTH?"Income":"Expense"}
+function finJournal(D,from,to){
+const r2=x=>Math.round((Number(x)||0)*100)/100,inR=d=>{d=String(d||"");return d>=from&&d<=to};
+const E=[],W=[];
+const add=(date,ref,memo,lines)=>{lines=lines.map(l=>({acc:l[0],dr:r2(l[1]),cr:r2(l[2])})).filter(l=>l.dr||l.cr);if(!lines.length)return;
+const d=r2(lines.reduce((t,l)=>t+l.dr,0)),c=r2(lines.reduce((t,l)=>t+l.cr,0));if(Math.abs(d-c)>0.009){W.push("Entry balance nahi: "+ref+" ("+memo+")");return}E.push({date,ref,memo,lines})};
+const visits=D.visits||[],vm=new Map(visits.map(x=>[x.id,x]));
+visits.filter(v=>v.status!=="Cancelled"&&inR(v.date)).forEach(v=>{const tot=r2(v.total),rec=r2(v.received);
+if(Math.abs(tot-rec-r2(v.due))>0.009)W.push("Bill "+(v.token||v.id)+" ("+(v.patientName||"")+"): total − received ("+r2(tot-rec)+") aur due ("+r2(v.due)+") alag hain — ledger total − received istemal karta hai");
+add(v.date,"Bill "+(v.token||v.id),(v.patientName||"Patient")+" — visit bill",[[LG_CASH,rec,0],[LG_AR,r2(tot-rec),0],[LG_REV,0,tot]])});
+(D.payments||[]).filter(x=>inR(x.date)&&x.status!=="Cancelled").forEach(x=>{if(x.visitId){const b=vm.get(x.visitId);if(b&&b.status==="Cancelled")return}
+const k=x.kind||"payment",a=r2(x.amount);if(!(a>0))return;
+if(k==="payment"||k==="advance")add(x.date,(k==="advance"?"Advance ":"Receipt ")+(x.receiptNo||x.id),(x.patientName||"Patient")+" — "+k,[[LG_CASH,a,0],[LG_OTH,0,a]]);
+else if(k==="refund")add(x.date,"Refund "+(x.receiptNo||x.id),(x.patientName||"Patient")+" — refund",[[LG_OTH,a,0],[LG_CASH,0,a]])});
+(D.expenses||[]).filter(x=>inR(x.date)).forEach(x=>{const a=r2(x.amount);if(!(a>0))return;add(x.date,"Expense "+x.id,(x.description||x.title||x.category||"Expense")+(x.paidTo?" — "+x.paidTo:""),[["Expense — "+(x.category||x.type||"General"),a,0],[LG_CASH,0,a]])});
+(D.purchases||[]).filter(x=>inR(x.date)).forEach(x=>{const t=r2(x.total),p=Math.min(t,r2(x.paid));add(x.date,"Purchase "+(x.invoice||x.id),(x.supplier||"Supplier")+" — stock khareed",[[LG_PUR,t,0],[LG_CASH,0,p],[LG_AP,0,r2(t-p)]])});
+(D.spay||[]).filter(x=>inR(x.date)&&x.status!=="Cancelled").forEach(x=>{const a=r2(x.amount);if(!(a>0))return;add(x.date,"Supplier pay "+x.id,(x.supplier||"Supplier")+" — payment",[[LG_AP,a,0],[LG_CASH,0,a]])});
+E.sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+const acc={};E.forEach(e=>e.lines.forEach(l=>{const o=acc[l.acc]||(acc[l.acc]={name:l.acc,type:lgType(l.acc),dr:0,cr:0});o.dr=r2(o.dr+l.dr);o.cr=r2(o.cr+l.cr)}));
+const tb=Object.values(acc).sort((a,b)=>["Asset","Liability","Income","Expense"].indexOf(a.type)-["Asset","Liability","Income","Expense"].indexOf(b.type)||a.name.localeCompare(b.name));
+const tdr=r2(tb.reduce((t,a)=>t+a.dr,0)),tcr=r2(tb.reduce((t,a)=>t+a.cr,0));
+return {entries:E,tb,tdr,tcr,balanced:Math.abs(tdr-tcr)<0.01,warnings:W}}
 async function pageFinance(){
 const C=app.settings.currency||"Rs.",td=today();
 let inv=[];try{inv=await qGetAll("inventory")||[]}catch(e){}
 const purchases=inv.filter(x=>x&&x.kind==="purchase"),spay=inv.filter(x=>x&&x.kind==="supplierpay"&&x.status!=="Cancelled"),pos=inv.filter(x=>x&&x.kind==="po").sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
 const n=x=>Number(x)||0,M=x=>C+" "+fmtMoney(x),sk=x=>String(x||"").trim().toLowerCase();
 const days=FIN.range==="all"?9999:Number(FIN.range),from=FIN.range==="all"?"0000-00-00":(()=>{const d=new Date(td+"T00:00:00");d.setDate(d.getDate()-days);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")})();
-const tabs=[["pl","📈 Profit & Loss"],["ap","🏭 Supplier Ledger (AP)"],["ar","🧾 Receivables (AR)"],["po","📝 Purchase Orders"],["cb","📒 Cash Book"]].concat(isOwner()?[["lim","🛡 Approval limits"]]:[]);
+const tabs=[["pl","📈 Profit & Loss"],["ap","🏭 Supplier Ledger (AP)"],["ar","🧾 Receivables (AR)"],["po","📝 Purchase Orders"],["cb","📒 Cash Book"],["lg","📚 Ledger"]].concat(isOwner()?[["lim","🛡 Approval limits"]]:[]);
 const head='<div class="card mb"><div class="card-h"><div><h2>💹 Finance &amp; Accounts</h2><div class="sub">Hospital ka hisab: nafa-nuqsan, supplier ka baqaya, mareezon ka baqaya, purchase orders</div></div><select class="inp" id="fn-rg" style="width:auto"><option value="7">7 din</option><option value="30">30 din</option><option value="90">90 din</option><option value="365">1 saal</option><option value="all">Sab</option></select></div><div class="card-b"><div class="flex g8 fw">'+tabs.map(t=>'<button class="btn '+(FIN.tab===t[0]?"btn-success":"btn-outline")+' sm" data-ft="'+t[0]+'">'+t[1]+'</button>').join("")+'</div></div></div><div id="fn-body"></div>';
 $("#page").innerHTML=head;$("#fn-rg").value=FIN.range;$("#fn-rg").onchange=e=>{FIN.range=e.target.value;pageFinance()};
 document.querySelectorAll("[data-ft]").forEach(b=>b.onclick=()=>{FIN.tab=b.dataset.ft;pageFinance()});
@@ -3692,6 +3716,20 @@ if(pos.some(o=>o.status!=="Cancelled"&&o.date===td&&sk(o.supplier)+"|"+(o.items|
 const pob=ov.querySelector("#po-ok");pob.disabled=true;
 const seq=pos.length+1,rec={id:id("po"),kind:"po",status:"Draft",poNo:"PO-"+String(seq).padStart(4,"0")+"-"+td.replace(/-/g,"").slice(2),date:td,supplier:s,items,total:items.reduce((t,x)=>t+x.qty*x.rate,0),note:ov.querySelector("#po-n").value.trim(),createdAt:new Date().toISOString(),createdBy:payBy()};
 try{await qPut("inventory",rec);await audit(app.user.username,"CREATE","inventory",rec.id,"PO "+rec.poNo+" "+s);ov.remove();toast("PO draft ban gaya");pageFinance()}catch(e){pob.disabled=false;toast("Save nahi hua: "+(e.message||e),"error")}}}}
+else if(FIN.tab==="lg"){
+const J=finJournal({visits:app.visits||[],payments:app.payments||[],expenses:app.expenses||[],purchases,spay},from,td);
+const bal=a=>a.type==="Asset"||a.type==="Expense"?a.dr-a.cr:a.cr-a.dr;
+const inc=J.tb.filter(a=>a.type==="Income").reduce((t,a)=>t+bal(a),0),exp=J.tb.filter(a=>a.type==="Expense").reduce((t,a)=>t+bal(a),0),ast=J.tb.filter(a=>a.type==="Asset").reduce((t,a)=>t+bal(a),0),lia=J.tb.filter(a=>a.type==="Liability").reduce((t,a)=>t+bal(a),0);
+body.innerHTML='<div class="card"><div class="card-h"><div><h3>📚 Ledger (double-entry) — is muddat ki harkat</h3><div class="sub">Har bill, wasooli, kharcha, khareed aur supplier payment se Debit/Credit entry khud banti hai. Koi alag data save nahi hota.</div></div><button class="btn btn-outline sm" id="lg-csv">⬇ Journal CSV</button></div><div class="card-b">'+
+'<div class="'+(J.balanced?"info-tile":"info-tile")+'" style="border-left:4px solid '+(J.balanced?"#16a34a":"#dc2626")+';margin-bottom:10px"><div class="lbl">Trial Balance</div><div class="val" style="font-weight:800">Debit '+M(J.tdr)+' = Credit '+M(J.tcr)+' '+(J.balanced?"✅ barabar":"❌ farq")+'</div><div class="hint">Nafa (Income − Expense): <b>'+M(inc-exp)+'</b> • Cash &amp; Bank ki harkat: <b>'+M(J.tb.filter(a=>a.name===LG_CASH).reduce((t,a)=>t+bal(a),0))+'</b> • Mareezon se milna: <b>'+M(J.tb.filter(a=>a.name===LG_AR).reduce((t,a)=>t+bal(a),0))+'</b> • Supplier ko dena: <b>'+M(lia)+'</b></div></div>'+
+T(["Account","Type","Debit","Credit","Balance",""],J.tb.map(a=>'<tr><td><b>'+esc(a.name)+'</b></td><td>'+a.type+'</td><td>'+fmtMoney(a.dr)+'</td><td>'+fmtMoney(a.cr)+'</td><td style="font-weight:800">'+fmtMoney(bal(a))+'</td><td><button class="btn btn-outline sm" data-lga="'+esc(a.name)+'">Khata</button></td></tr>'),"Is muddat mein koi entry nahi")+
+(J.warnings.length?'<div class="hint" style="margin-top:8px;color:#b45309"><b>⚠ Data check ('+J.warnings.length+'):</b><br>'+J.warnings.slice(0,6).map(esc).join("<br>")+(J.warnings.length>6?"<br>…":"")+'</div>':"")+
+'<h3 style="margin:16px 0 6px">Journal (aakhri 150 entries)</h3>'+T(["Date","Ref","Detail","Debit / Credit"],J.entries.slice(-150).reverse().map(e=>'<tr><td style="white-space:nowrap">'+esc(fmtDate(e.date))+'</td><td>'+esc(e.ref)+'</td><td style="font-size:12px">'+esc(e.memo)+'</td><td style="font-size:12px">'+e.lines.map(l=>(l.dr?'Dr ':'&nbsp;&nbsp;Cr ')+esc(l.acc)+' <b>'+fmtMoney(l.dr||l.cr)+'</b>').join("<br>")+'</td></tr>'),"Koi entry nahi")+
+'<div class="hint" style="margin-top:8px"><b>Dhyan:</b> yeh ledger Finance ke P&amp;L wale hi hisaab par bana hai: visit bills, mareez ki wasooli (IPD / advance / refund), expenses, stock khareed aur supplier payment. Pharmacy counter sales aur IPD ka bill (jab tak rakam wasool na ho) is mein shamil nahi. Stock khareed ko kharcha (Purchases) gina gaya hai, inventory asset nahi. Yeh rasmi audit ka replacement nahi — apne accountant se mila kar dekhein.</div></div></div>';
+$("#lg-csv").onclick=()=>{const rows=[];J.entries.forEach(e=>e.lines.forEach(l=>rows.push([e.date,e.ref,e.memo,l.acc,l.dr||"",l.cr||""])));downloadCSV("journal_"+from+"_"+td+".csv",["Date","Ref","Detail","Account","Debit","Credit"],rows)};
+body.querySelectorAll("[data-lga]").forEach(b=>b.onclick=()=>{const nm=b.dataset.lga,L=[];J.entries.forEach(e=>e.lines.filter(l=>l.acc===nm).forEach(l=>L.push({d:e.date,t:e.ref+" — "+e.memo,dr:l.dr,cr:l.cr})));const sign=lgType(nm)==="Asset"||lgType(nm)==="Expense"?1:-1;let run=0;
+const ov=openModal("Khata — "+nm,T(["Date","Detail","Debit","Credit","Balance"],L.map(r=>{run+=sign*(r.dr-r.cr);return Object.assign({},r,{run})}).slice(-300).map(r=>{return '<tr><td style="white-space:nowrap">'+esc(fmtDate(r.d))+'</td><td style="font-size:12px">'+esc(r.t)+'</td><td>'+(r.dr?fmtMoney(r.dr):"")+'</td><td>'+(r.cr?fmtMoney(r.cr):"")+'</td><td><b>'+fmtMoney(r.run)+'</b></td></tr>'})),'<button class="btn btn-neutral" data-close>Close</button>',true);
+ov.querySelector(".modal-x").onclick=()=>ov.remove();ov.querySelector("[data-close]").onclick=()=>ov.remove()})}
 else if(FIN.tab==="lim"){
 const a=(app.settings&&app.settings.approvals)||{},ap=(app.users||[]).filter(u=>u.role==="admin"&&!u.custom||u.approver);
 body.innerHTML='<div class="card"><div class="card-h"><div><h3>🛡 Refund / Discount approval limits</h3><div class="sub">Limit se bara refund ya discount sirf Admin / Approver ke password se hota hai. Khali chhorein to koi rok nahi (purana tareeqa).</div></div></div><div class="card-b"><div class="grid g2"><div class="field"><label>Refund — is rakam se upar manzoori ('+C+')</label><input class="inp" id="lm-r" type="number" min="0" step="any" placeholder="khali = band" value="'+esc(a.refundAbove===null||a.refundAbove===undefined?"":a.refundAbove)+'"></div><div class="field"><label>Discount — bill ke is % se upar manzoori</label><input class="inp" id="lm-d" type="number" min="0" max="100" step="any" placeholder="khali = band" value="'+esc(a.discountPct===null||a.discountPct===undefined?"":a.discountPct)+'"></div></div><label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:10px 0"><input type="checkbox" id="lm-sv" '+(a.strictVerify?"checked":"")+'> Strict: lab report sirf Lab Supervisor / Admin / Verifier verify kare, aur doctor approval sirf Doctor / Admin / Approver (server par lagu)</label><div class="hint mb">0 likhne par har refund / discount par manzoori lagegi. Discount ki rok abhi OPD / visit bills par hai.</div><button class="btn btn-success" id="lm-save">💾 SAVE LIMITS</button><div class="hint" style="margin-top:10px"><b>Approvers abhi:</b> '+(ap.length?ap.map(u=>esc(u.username)+(u.approver?" ✔":"")).join(", "):"koi nahi")+' — Users mein "Approver" tick karke aur log ko ye ijazat dein.</div></div></div>';
@@ -3847,7 +3885,7 @@ discharge:["Inpatient","Discharge summary banana aur print karna.","Mareez ko gh
 mar:["Nursing","Nursing: dawai dena (MAR), intake/output, care plan, vitals.","Mareez ki roz ki nigrani ka record.","Vitals likhna|Dawai di likhna|I/O|Care plan|Handover","Abnormal vitals alert|Observation history|Append-only records","Nursing Care kholen|Admitted mareez chunen|Vitals ya dawai likhein|Save","Nurse har 4 ghante BP/SpO2 likhti hai.","admission,notes","Nursing observation likhne ke baad badli nahi ja sakti — nayi likhein.","verified"],
 rxdispense:["Pharmacy","Doctor ke Rx par dawai dena.","Sahi dawai aur sahi stock se.","Rx dekhna|Dispense|Stock ghatana","FEFO (pehle expiry wali)|Controlled medicine par doctor/Rx no","Rx Dispensing kholen|Mareez/Rx chunen|Dawai dein","Mareez ki prescription par pharmacist dawai deta hai.","medstore,pharmctl","Expired stock nahi bik sakta.","verified"],
 ownerdash:["Management","Owner ke liye poora hospital ek nazar: OPD, IPD, beds, collection, baqaya, security.","Maalik ko faisle ke liye numbers.","Aaj/hafta/mahina dekhna|Doctor/nurse activity|Security status","Occupancy|Outstanding|Audit history","Owner Dashboard kholen|Date range chunen","Owner subah collection aur admitted mareez dekhta hai.","finance,reports,security","Sirf Owner/Admin.","verified"],
-finance:["Finance","Nafa-nuqsan, supplier ka hisab, mareezon ka baqaya (OPD+IPD), PO, cash book.","Paisa kahan gaya aur kahan se aana hai.","P&L|Supplier ledger|Receivables|PO|Cash book|Approval limits","Aging|CSV|Supplier payment","Finance kholen|Tab chunen|Date range","Supplier ko Rs. 20,000 dena baqi hai — Ledger mein dikhta hai.","billing,expenses,reports","Ye double-entry accounting nahi; asli accountant ki zaroorat par alag.","verified"],
+finance:["Finance","Nafa-nuqsan, supplier ka hisab, mareezon ka baqaya (OPD+IPD), PO, cash book.","Paisa kahan gaya aur kahan se aana hai.","P&L|Supplier ledger|Receivables|PO|Cash book|Ledger|Approval limits","Aging|CSV|Supplier payment","Finance kholen|Tab chunen|Date range","Supplier ko Rs. 20,000 dena baqi hai — Ledger mein dikhta hai.","billing,expenses,reports","Ledger tab transactions se double-entry (Debit/Credit + Trial Balance) khud banata hai, P&L wale hisaab par; rasmi audit ka replacement nahi — accountant se mila lein.","verified"],
 security:["Management","Security Center: logins, locked accounts, backup status.","Ghalat access pakadne ke liye.","Login history|Lock/unlock","Failed logins|Backup status","Security kholen","Raat ko ajeeb login nazar aaye to account band.","users,backup,myaccount","Sirf Owner.","verified"],
 branches:["Management","Branches ki list aur limit.","Multi-branch hospital ke liye.","Branch add/edit|Visit transfer","Branch limit (Owner set karta hai)|Branch wise data/stock","Branches kholen|Add","North aur South branch.","medstore,users","Branch user sirf apni branch ka data dekhta hai.","verified"],
 myaccount:["Account","Apna password, MFA, aur login devices.","Account mehfooz rakhne ke liye.","Password badalna|MFA|Device logout","MFA (authenticator)|Device list|Sab se logout","My Account kholen|Zaroorat ka button dabayein","Phone kho gaya to doosre devices se logout.","security","Recovery codes mehfooz rakhein.","verified"],
@@ -3862,12 +3900,12 @@ reports:["Management","Reports: collection, OPD, doctor, lab, pharmacy wagera.",
 agent:["Management","AI Agent se sawal poochna.","Jaldi jawab.","Sawal","Chat","AI Agent kholen","—","reports","AI ka jawab hamesha check karein.","partial"],
 users:["Management","Users, roles, permissions, MFA.","Kaun kya kar sakta hai.","User add|Role template|Permissions|MFA reset|Approver","Role templates|Preview|Branch/ward/shift|Server permissions","Users kholen|Add User|Role chunen|Save","Nayi cashier ka account.","security,branches","Password kisi ko na batayein. Frontend chhupana security nahi — server rokta hai.","verified"],
 settings:["Management","Hospital ki settings: naam, print, taxes, language.","System apne hisab se.","Settings badalna","Logo|Print|Language","Settings kholen|Section chunen","Letterhead logo lagana.","plan","Galat setting print par asar karti hai.","verified"],
-staff:["HR","Staff profiles, attendance, roster, ID cards.","HR ka sara hisab.","Staff add|Attendance|Roster|ID card","Staff ID|Shifts","Staff kholen|Add","Nurse ki shift roster.","users","Payroll/leave ka mukammal module abhi planned hai.","partial"],
-backup:["Management","Backup aur restore.","Data bachane ke liye.","Backup download|Restore","Encrypted backup","Backup kholen|Download","Mahine ka backup.","security","Restore se pehle naya backup lein.","verified"],
+staff:["HR","Staff profiles, attendance, roster, leave, salary, ID cards.","HR ka sara hisab.","Staff add|Attendance|Roster|Leave request/approve|ID card","Staff ID|Shifts","Staff kholen|Add","Nurse ki shift roster.","users","Payroll/leave ka mukammal module abhi planned hai.","partial"],
+backup:["Management","Backup aur restore.","Data bachane ke liye.","Backup download|Encrypted backup (.zmbak)|Restore|Storage MB","Password wala backup, compressed","Backup kholen|Download","Mahine ka backup.","security","Restore se pehle naya backup lein.","verified"],
 trash:["Management","Delete kiye record wapas laana.","Galti se delete ka ilaaj.","Restore|Permanent delete","Bin","Recycle Bin kholen","—","backup","—","verified"],
 plan:["Account","Plan, expiry aur istemal.","Subscription ka hisab.","Plan dekhna","Limits","Plan kholen","—","settings","Expiry ke baad sirf dekhna.","verified"]
 };
-const ZM_PLANNED=[["🚑 Emergency / Triage","ER ke liye alag triage screen"],["🏥 Operation Theatre","OT scheduling aur checklist"],["🩸 Blood Bank","Blood stock aur donor"],["🚐 Ambulance","Ambulance dispatch"],["📑 Insurance & Claims","Claims workflow"],["🥗 Diet & Nutrition","Mareez ki diet"],["🧼 CSSD / Infection control","Sterilization record"],["🛠 Equipment maintenance","Machine maintenance"],["🌐 Patient / Doctor portal","Online portal"],["🩻 DICOM integration","Image server"],["📚 Double-entry ledger","Asli accounting"],["📄 Real PDF generator","Server side PDF"],["☁️ Off-site backup","Cloud backup"],["💼 Payroll & Leave","Mukammal payroll"]];
+const ZM_PLANNED=[["🌐 Patient / Doctor portal","Public portal mareez ke data ka khatra — alag security review ke baad"],["🩻 DICOM integration","Alag image server chahiye"],["☁️ Auto cloud backup","Khud-ba-khud upload (abhi encrypted file haath se rakhni hoti hai)"],["💼 Payroll tax / EOBI","Salary slip maujood hai; tax/EOBI ke qawaid baqi"]];
 
 /* ===== ZainMed Module Guide: har module ki samajh, kaun use kare, kaise, example. Sirf maujooda modules; planned alag dikhaye jate hain ===== */
 function zmGuideRoles(perm){const r=["Owner","Admin"];const base={doctor:DOCTOR_PERMS,nurse:NURSE_PERMS,reception:RECEPTION_PERMS,lab:LAB_PERMS,medicalstore:MEDICAL_STORE_PERMS};
@@ -8568,10 +8606,10 @@ app.staffTab=app.staffTab||"list";
 const tabBtn=(k,label)=>'<button class="btn '+(app.staffTab===k?"btn-primary":"btn-outline")+' sm" data-stab="'+k+'">'+label+'</button>';
 const shell=()=>{
 $("#page").innerHTML='<div class="card"><div class="card-h"><div><h2>Staff Management</h2><div class="sub">Staff ID, Attendance (Present / Absent / Off), Duty Roster and automatic Salary calculation</div></div>'+
-'<div class="flex g8 fw">'+tabBtn("list","👥 Staff & ID")+tabBtn("attendance","🗓 Attendance")+tabBtn("roster","📋 Roster")+tabBtn("payroll","💰 Salary")+'</div></div>'+
+'<div class="flex g8 fw">'+tabBtn("list","👥 Staff & ID")+tabBtn("attendance","🗓 Attendance")+tabBtn("roster","📋 Roster")+tabBtn("leave","🏖 Leave")+tabBtn("payroll","💰 Salary")+'</div></div>'+
 '<div class="card-b" id="staff-body"></div></div>';
 $$("[data-stab]").forEach(b=>b.onclick=()=>{app.staffTab=b.dataset.stab;shell()});
-({attendance:drawAttendance,roster:drawRoster,payroll:drawPayroll}[app.staffTab]||drawList)();
+({attendance:drawAttendance,roster:drawRoster,leave:drawLeave,payroll:drawPayroll}[app.staffTab]||drawList)();
 };
 /* ---------- STAFF LIST + ID CARD ---------- */
 const drawList=()=>{
@@ -8593,6 +8631,60 @@ await qPut("staff",obj);await audit(app.user.username,"UPDATE","staff",st.id,st.
 $$("[data-del]").forEach(b=>b.onclick=async()=>{const st=app.staff.find(x=>x.id===b.dataset.del);
 if(!await confirmBox({title:"Delete Staff",message:"Permanently delete "+st.name+" ("+st.staffId+")? Consider Mark Left instead.",danger:true,confirmText:"DELETE",requireText:"DELETE"}))return;
 await removeRecord("staff",st.id);await audit(app.user.username,"DELETE","staff",st.id,st.name);toast("Staff deleted","info");drawList()});
+};
+/* ---------- LEAVE (chhutti): request -> approve -> attendance mein khud "L" ---------- */
+const LV_TYPES=["Annual","Sick","Casual","Unpaid"],LV_DEF={Annual:14,Sick:10,Casual:10};
+const lvQuota=()=>Object.assign({},LV_DEF,app.attendance.find(a=>a.id==="cfg_leave")||{});
+const lvCanDecide=()=>isOwner()||(app.user&&((app.user.role==="admin"&&!app.user.custom)||app.user.approver===true));
+const lvDays=(from,to)=>{const out=[];if(!from||!to||from>to)return out;const d=new Date(from+"T00:00:00");for(let i=0;i<70;i++){const ds=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");if(ds>to)break;out.push(ds);d.setDate(d.getDate()+1)}return out};
+const lvWork=(st,from,to)=>lvDays(from,to).filter(ds=>!(st&&st.roster&&st.roster[dowKey(ds)]==="Off"));
+const lvUsed=(stId,type,yr)=>app.attendance.filter(a=>a.kind==="leave"&&a.staffId===stId&&a.type===type&&a.status==="Approved"&&String(a.from).slice(0,4)===yr).reduce((t,a)=>t+num(a.days),0);
+const drawLeave=()=>{
+const q=lvQuota(),yr=today().slice(0,4),canD=lvCanDecide();
+const act=app.staff.filter(x=>x.status==="Active");
+const lv=app.attendance.filter(a=>a&&a.kind==="leave").sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
+const badge=st=>'<span class="badge '+({Pending:"amber",Approved:"green",Rejected:"red",Cancelled:"slate"}[st]||"slate")+'">'+esc(st)+'</span>';
+const bal=act.map(st=>'<tr><td>'+esc(st.name)+'</td>'+["Annual","Sick","Casual"].map(t=>'<td>'+lvUsed(st.id,t,yr)+' / '+num(q[t])+'</td>').join("")+'<td>'+lvUsed(st.id,"Unpaid",yr)+'</td></tr>').join("");
+const rows=lv.map(a=>'<tr><td><b>'+esc(a.staffName||"")+'</b></td><td>'+esc(a.type)+'</td><td style="white-space:nowrap">'+esc(fmtDate(a.from))+(a.to!==a.from?" → "+esc(fmtDate(a.to)):"")+'</td><td>'+num(a.days)+'</td><td>'+badge(a.status)+(a.decidedBy?'<div class="hint">'+esc(a.decidedBy)+'</div>':'')+'</td><td style="font-size:12px">'+esc(a.reason||"")+'</td><td><div class="flex g8 fw">'+
+(a.status==="Pending"&&canD?'<button class="btn btn-success sm" data-lva="'+a.id+'">Approve</button><button class="btn btn-danger sm" data-lvr="'+a.id+'">Reject</button>':"")+(a.status==="Pending"?'<button class="btn btn-warn sm" data-lvc="'+a.id+'">Cancel</button>':"")+'</div></td></tr>').join("");
+$("#staff-body").innerHTML='<div class="flex g8 fw" style="justify-content:flex-end;margin-bottom:10px"><button class="btn btn-success sm" id="lv-new">➕ Leave Request</button>'+(canD?'<button class="btn btn-outline sm" id="lv-cfg">⚙ Quota ('+yr+')</button>':"")+'</div>'+
+'<h3 style="margin:4px 0 6px">Leave balance — '+yr+' <span class="hint">(istemal / quota)</span></h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Staff</th><th>Annual</th><th>Sick</th><th>Casual</th><th>Unpaid (din)</th></tr></thead><tbody>'+(bal||'<tr class="empty-row"><td colspan="5">No active staff</td></tr>')+'</tbody></table></div>'+
+'<h3 style="margin:16px 0 6px">Leave requests</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Staff</th><th>Type</th><th>Dates</th><th>Din</th><th>Status</th><th>Wajah</th><th>Action</th></tr></thead><tbody>'+(rows||'<tr class="empty-row"><td colspan="7">Abhi koi leave request nahi</td></tr>')+'</tbody></table></div>'+
+'<div class="hint" style="margin-top:8px">Approve hone par un dino ki attendance mein khud "L" (Leave) lag jati hai — Unpaid leave "A" (Absent) lagti hai aur salary se kat-ti hai. Roster ke "Off" din ginti mein nahi aate. Approve / Reject sirf Owner, Admin ya Approver kar sakta hai (server par bhi).</div>';
+$("#lv-new").onclick=()=>{
+const ov=openModal("Leave Request",'<div class="field"><label>Staff *</label><select class="inp" id="lv-st">'+act.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+' ('+esc(x.staffId)+')</option>').join("")+'</select></div><div class="grid g2"><div class="field"><label>Type</label><select class="inp" id="lv-ty">'+LV_TYPES.map(t=>'<option>'+t+'</option>').join("")+'</select></div><div class="field"><label>Din</label><input class="inp" id="lv-n" disabled></div><div class="field"><label>Se *</label><input class="inp" type="date" id="lv-f" value="'+today()+'"></div><div class="field"><label>Tak *</label><input class="inp" type="date" id="lv-t" value="'+today()+'"></div></div><div class="field"><label>Wajah</label><input class="inp" id="lv-r"></div><div class="hint" id="lv-bal"></div>','<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="lv-ok">💾 REQUEST BHEJEIN</button>');
+ov.querySelector(".modal-x").onclick=()=>ov.remove();ov.querySelector("[data-close]").onclick=()=>ov.remove();
+const cur=()=>{const st=app.staff.find(x=>x.id===ov.querySelector("#lv-st").value),f=ov.querySelector("#lv-f").value,t=ov.querySelector("#lv-t").value,ty=ov.querySelector("#lv-ty").value,w=lvWork(st,f,t);return {st,f,t,ty,w}};
+const upd=()=>{const c=cur();ov.querySelector("#lv-n").value=c.w.length;const b=ov.querySelector("#lv-bal");if(c.st&&c.ty!=="Unpaid")b.textContent="Is saal "+c.ty+": "+lvUsed(c.st.id,c.ty,(c.f||yr).slice(0,4))+" / "+num(q[c.ty])+" din istemal.";else b.textContent=c.ty==="Unpaid"?"Unpaid: salary se kate gi.":""};
+["#lv-st","#lv-ty","#lv-f","#lv-t"].forEach(k=>ov.querySelector(k).onchange=upd);upd();
+const btn=ov.querySelector("#lv-ok");
+btn.onclick=async()=>{const c=cur();
+if(!c.st){toast("Staff chunein","error");return}
+if(!c.f||!c.t||c.f>c.t){toast("Tareekhein sahi likhein (Se <= Tak)","error");return}
+if(!c.w.length){toast("In dino mein sab din roster ke mutabiq Off hain — leave ki zaroorat nahi.","error");return}
+if(c.w.length>60){toast("Ek request mein 60 din se zyada nahi","error");return}
+btn.disabled=true;
+const rec={id:id("lv"),kind:"leave",staffId:c.st.id,staffName:c.st.name,type:c.ty,from:c.f,to:c.t,days:c.w.length,reason:ov.querySelector("#lv-r").value.trim(),status:"Pending",createdAt:new Date().toISOString(),createdBy:app.user.username};
+try{await qPut("attendance",rec);await audit(app.user.username,"CREATE","attendance",rec.id,"Leave request "+c.st.name+" "+c.ty+" "+c.w.length+" din");await loadData();ov.remove();toast("Leave request bhej di gayi");drawLeave()}
+catch(e){btn.disabled=false;toast("Nahi hua: "+(e.message||e),"error")}}};
+if($("#lv-cfg"))$("#lv-cfg").onclick=()=>{
+const ov=openModal("Leave quota (saal ke din)",'<div class="grid g3"><div class="field"><label>Annual</label><input class="inp" type="number" min="0" max="366" id="lq-a" value="'+num(q.Annual)+'"></div><div class="field"><label>Sick</label><input class="inp" type="number" min="0" max="366" id="lq-s" value="'+num(q.Sick)+'"></div><div class="field"><label>Casual</label><input class="inp" type="number" min="0" max="366" id="lq-c" value="'+num(q.Casual)+'"></div></div><div class="hint">Sab staff par lagu. Unpaid ki koi had nahi.</div>','<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="lq-ok">💾 SAVE</button>');
+ov.querySelector(".modal-x").onclick=()=>ov.remove();ov.querySelector("[data-close]").onclick=()=>ov.remove();
+ov.querySelector("#lq-ok").onclick=async()=>{try{await qPut("attendance",{id:"cfg_leave",Annual:num(ov.querySelector("#lq-a").value),Sick:num(ov.querySelector("#lq-s").value),Casual:num(ov.querySelector("#lq-c").value),updatedAt:new Date().toISOString()});await audit(app.user.username,"UPDATE","attendance","cfg_leave","Leave quota");await loadData();ov.remove();toast("Quota save ho gaya");drawLeave()}catch(e){toast("Nahi hua: "+(e.message||e),"error")}}};
+const decide=async(a,status)=>{
+const upd=Object.assign({},a,{status,updatedAt:new Date().toISOString()});
+try{await qPut("attendance",upd)}catch(e){toast("Nahi hua: "+(e.message||e),"error");return}
+let skipped=0,marked=0;
+if(status==="Approved"){const st=app.staff.find(x=>x.id===a.staffId);
+try{for(const ds of lvWork(st,a.from,a.to)){const ex=app.attendance.find(r=>r.id===staffAttKey(a.staffId,ds));if(ex&&(ex.status==="P"||ex.status==="H")&&!ex.leaveId){skipped++;continue}
+await qPut("attendance",{id:staffAttKey(a.staffId,ds),staffId:a.staffId,staffName:a.staffName,date:ds,status:a.type==="Unpaid"?"A":"L",leaveId:a.id,source:"leave",createdAt:new Date().toISOString()});marked++}}
+catch(e){await loadData();toast("Leave Approved ho gayi lekin sirf "+marked+" din ki attendance lagi ("+(e.message||e)+"). Attendance tab mein baqi din check karein.","error");drawLeave();return}}
+try{await audit(app.user.username,"LEAVE_"+status.toUpperCase(),"attendance",a.id,a.staffName+" "+a.type+" "+a.days+" din")}catch(e){}
+await loadData();toast(status==="Approved"?"Leave approve: "+marked+" din attendance mein lag gaye"+(skipped?" ("+skipped+" din pehle se Present the, chhode nahi)":""):"Leave "+status,"info");drawLeave()};
+const F=id=>lv.find(x=>x.id===id);
+$$("[data-lva]").forEach(b=>b.onclick=()=>decide(F(b.dataset.lva),"Approved"));
+$$("[data-lvr]").forEach(b=>b.onclick=async()=>{if(await confirmBox({title:"Leave reject",message:"Ye request reject ho jayegi.",confirmText:"REJECT",danger:true}))decide(F(b.dataset.lvr),"Rejected")});
+$$("[data-lvc]").forEach(b=>b.onclick=async()=>{if(await confirmBox({title:"Request cancel",message:"Ye leave request cancel ho jayegi.",confirmText:"CANCEL REQUEST",danger:true}))decide(F(b.dataset.lvc),"Cancelled")});
 };
 /* ---------- ATTENDANCE ---------- */
 const drawAttendance=()=>{
@@ -9360,6 +9452,54 @@ $("#tr-q").oninput=draw;
 $("#tr-empty").onclick=async()=>{if(!rows.length)return;if(!await confirmBox({title:"Empty Bin",message:"All "+rows.length+" records in the Recycle Bin will be deleted forever.",confirmText:"EMPTY BIN",danger:true,requireText:"DELETE"}))return;
 try{for(const t of rows)await _qDelRaw("trash",t.id);await audit(app.user.username,"DELETE","trash","all","Recycle Bin emptied");pageTrash()}catch(e){toast("Could not empty the Bin: "+e.message,"error")}};
 draw()}
+/* Storage meter card (Backup page): kaunsa data kitne MB — sirf dekhne ke liye */
+async function zmStorageCard(host){
+if(!host)return;const box=document.createElement("div");box.className="card";box.style.marginTop="14px";
+box.innerHTML='<div class="card-h"><h2>💾 Storage (MB)</h2><div class="sub">Database mein kaunsi cheez kitni jagah le rahi hai</div></div><div class="card-b" id="zm-stor">Loading…</div>';host.appendChild(box);
+const body=box.querySelector("#zm-stor");
+try{const r=await api("GET","/api/usage/storage");
+const mb=b=>(b/1048576).toFixed(b>=104858?1:2)+" MB";
+const NM={patdocdata:"Patient documents (files)",radimgdata:"Radiology images",xrayimg:"X-ray body photos",audit:"Audit log",patients:"Patients",visits:"Visits / bills",labreports:"Lab reports",inventory:"Pharmacy / stock",settings:"Settings (logos, backgrounds)",payments:"Payments",hms:"Hospital modules",trash:"Recycle Bin",users:"Users",login_log:"Login log"};
+const top=r.stores.filter(x=>x.bytes>0).slice(0,8),max=Math.max(1,top[0]?top[0].bytes:1);
+const filesB=r.stores.filter(x=>/^(patdocdata|radimgdata|xrayimg)$/.test(x.store)).reduce((t,x)=>t+x.bytes,0);
+body.innerHTML='<div class="sum-box mb"><div class="sum-row"><span>Kul istemal</span><b>'+mb(r.total)+'</b></div><div class="sum-row"><span>Kul records</span><b>'+r.rows+'</b></div><div class="sum-row"><span>Tasveerein / files</span><b>'+mb(filesB)+' ('+(r.total?Math.round(filesB*100/r.total):0)+'%)</b></div></div>'+
+top.map(x=>'<div style="margin:6px 0"><div style="display:flex;justify-content:space-between;font-size:12.5px"><span>'+esc(NM[x.store]||x.store)+' <span class="hint">('+x.rows+')</span></span><b>'+mb(x.bytes)+'</b></div><div style="height:7px;background:var(--slate-100,#eef2f7);border-radius:6px;overflow:hidden"><div style="height:100%;width:'+Math.max(2,Math.round(x.bytes*100/max))+'%;background:#4f46e5"></div></div></div>').join("")+
+'<div class="hint" style="margin-top:10px">MB bachane ke tareeqe: documents ki jagah saaf photo upload karein (photo khud chhoti ho jati hai); PDF 1 MB se chhoti rakhein; purani bari files jo zaroori nahi, mareez ke documents se hata dein. PDF / slip server par save nahi hoti — wo phone mein usi waqt banti hai, isliye is mein koi MB nahi lagta. Koi data khud delete nahi hota.</div>'}
+catch(e){body.textContent="Storage dekh nahi sakte: "+(e.message||e)}}
+/* ===== Encrypted backup (password se): AES-256-GCM + PBKDF2, browser mein hi — password server ko kabhi nahi jata ===== */
+const ZM_MAGIC=[90,77,69,78,67,49]; /* "ZMENC1" */
+async function zmBkKey(pass,salt,iter,usage){const km=await crypto.subtle.importKey("raw",new TextEncoder().encode(pass),"PBKDF2",false,["deriveKey"]);
+return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:iter,hash:"SHA-256"},km,{name:"AES-GCM",length:256},false,[usage])}
+async function zmGz(bytes,mode){const S=mode==="gz"?CompressionStream:DecompressionStream;return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new S("gzip"))).arrayBuffer())}
+async function zmBkEncrypt(obj,pass,iter){
+if(!pass||String(pass).length<8)throw new Error("Password kam az kam 8 harf ka ho");
+iter=iter||250000;let raw=new TextEncoder().encode(JSON.stringify(obj)),gz=0;
+if(typeof CompressionStream!=="undefined"){raw=await zmGz(raw,"gz");gz=1}
+const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+const head=new Uint8Array(6+1+4+16+12);head.set(ZM_MAGIC,0);head[6]=gz;new DataView(head.buffer).setUint32(7,iter);head.set(salt,11);head.set(iv,27);
+const key=await zmBkKey(pass,salt,iter,"encrypt");
+const ct=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:head},key,raw));
+const out=new Uint8Array(head.length+ct.length);out.set(head,0);out.set(ct,head.length);return out}
+function zmBkIsEnc(b){return b&&b.length>40&&ZM_MAGIC.every((x,i)=>b[i]===x)}
+async function zmBkDecrypt(bytes,pass){
+if(!zmBkIsEnc(bytes))throw new Error("Ye encrypted backup file nahi hai");
+const head=bytes.slice(0,39),gz=head[6],iter=new DataView(head.buffer).getUint32(7);
+if(iter<100000||iter>2000000)throw new Error("File kharab hai");
+let raw;try{const key=await zmBkKey(pass,head.slice(11,27),iter,"decrypt");raw=new Uint8Array(await crypto.subtle.decrypt({name:"AES-GCM",iv:head.slice(27,39),additionalData:head},key,bytes.slice(39)))}
+catch(e){throw new Error("Password galat hai ya file kharab / badli hui hai")}
+if(gz)raw=await zmGz(raw,"gunzip");
+return JSON.parse(new TextDecoder().decode(raw))}
+function zmAskPass(title,confirm2){return new Promise(res=>{
+const ov=openModal(title,'<div class="field"><label>Password</label><input class="inp" type="password" id="bp-1" autocomplete="new-password"></div>'+(confirm2?'<div class="field"><label>Password dobara</label><input class="inp" type="password" id="bp-2" autocomplete="new-password"></div><div class="hint" style="color:#b45309">⚠ Ye password bhool gaye to backup kholne ka koi tareeqa nahi — na mere paas, na server par. Kisi mehfooz jagah likh kar rakhein.</div>':""),'<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="bp-ok">OK</button>');
+const done=v=>{ov.remove();res(v)};ov.querySelector(".modal-x").onclick=()=>done(null);ov.querySelector("[data-close]").onclick=()=>done(null);
+ov.querySelector("#bp-ok").onclick=()=>{const a=ov.querySelector("#bp-1").value,b=confirm2?ov.querySelector("#bp-2").value:a;
+if(a.length<8){toast("Password kam az kam 8 harf ka ho","error");return}if(a!==b){toast("Dono password alag hain","error");return}done(a)}})}
+async function zmBackupRead(file){
+const buf=new Uint8Array(await file.arrayBuffer());
+if(zmBkIsEnc(buf)){const pw=await zmAskPass("Backup ka password",false);if(!pw)return null;try{return await zmBkDecrypt(buf,pw)}catch(e){toast(e.message||"Password galat hai","error");return null}}
+return JSON.parse(new TextDecoder().decode(buf))}
+async function zmBackupPkg(){const data={};for(const st of STORES){try{data[st]=await qGetAll(st)}catch(e){if(st==='patdocs'||st==='patdocdata'||st==='radimg'||st==='radimgdata')data[st]=[];else throw e}}
+return {app:"ZAINMED_MCMS",version:3,exportedAt:new Date().toISOString(),data:data}}
 function pageBackup(){
 const s=app.settings;
 const counts=[["Patients",app.patients.length],["Visits",app.visits.length],["Doctors",app.doctors.length],["Tests / Services",app.tests.length],["Payments",app.payments.length],["Expenses",app.expenses.length],["Users",app.users.length],["Audit Logs",app.audit.length]];
@@ -9367,11 +9507,11 @@ $("#page").innerHTML='<div class="grid g2" style="align-items:start">'+
 '<div class="card"><div class="card-h"><h2>Export Backup</h2><div class="sub">Download the complete database as a single backup file</div></div><div class="card-b">'+
 '<p style="font-size:13px;color:var(--slate-600);margin-bottom:12px">The backup file contains every patient, visit, bill, test, expense, user and setting stored in the server MySQL database. Keep a copy on a USB drive or another folder.</p>'+
 '<div class="sum-box mb"><div class="sum-row"><span style="color:var(--slate-600)">Last backup</span><b>'+(s.lastBackupAt?new Date(s.lastBackupAt).toLocaleString():"Never")+'</b></div><div class="sum-row"><span style="color:var(--slate-600)">Reminder interval</span><b>Every '+s.backupReminderDays+" day(s)</b></div></div>"+
-'<button class="btn btn-success lg block mb" id="bk-json">⬇ EXPORT / DOWNLOAD DATABASE BACKUP</button>'+
+'<button class="btn btn-success lg block mb" id="bk-json">⬇ EXPORT / DOWNLOAD DATABASE BACKUP</button>'+'<button class="btn btn-primary lg block mb" id="bk-enc">🔐 ENCRYPTED BACKUP (password ke saath)</button><div class="hint mb">Ye file password ke bina koi nahi khol sakta — isse Google Drive / WhatsApp / email par bina fikar rakh sakte hain (off-site copy). File chhoti bhi hoti hai (compressed).</div>'+
 '<button class="btn btn-outline lg block" id="bk-csv">⬇ EXPORT ALL DATA AS CSV FILES</button></div></div>'+
 '<div class="card"><div class="card-h"><h2>Import / Restore Backup</h2><div class="sub">Restore records from a previously exported backup file</div></div><div class="card-b">'+
 '<div class="field"><label>Restore Mode</label><select class="inp" id="rs-mode"><option value="merge">MERGE — keep current data and add records from backup</option><option value="replace">REPLACE — erase current data, then restore backup</option></select></div>'+
-'<input type="file" id="rs-file" accept="application/json,.json" style="width:100%;border:1px solid var(--slate-300);border-radius:8px;padding:8px;font-size:13px;margin-bottom:12px">'+
+'<input type="file" id="rs-file" accept="application/json,.json,.zmbak" style="width:100%;border:1px solid var(--slate-300);border-radius:8px;padding:8px;font-size:13px;margin-bottom:12px">'+
 '<button class="btn btn-primary lg block" id="rs-btn">⬆ SELECT BACKUP FILE & RESTORE</button>'+
 '<p style="background:var(--amber-bg);border:1px solid var(--amber-bd);color:#92400e;border-radius:8px;padding:12px;font-size:12px;margin-top:12px">⚠ Always export a fresh backup before restoring an old one. Restoring in REPLACE mode removes all existing records from the database.</p></div></div></div>'+
 '<div class="card"><div class="card-h"><h2>Server Database Contents</h2><div class="sub">Everything below is stored in the MySQL database on the server</div></div><div class="card-b">'+
@@ -9389,14 +9529,24 @@ counts.map(c=>"<tr><td style=\"font-weight:600\">"+c[0]+'</td><td style="font-fa
 '<div class="flex jb aic fw g12" style="background:var(--red-bg);border:1px solid var(--red-bd);border-radius:8px;padding:16px">'+
 '<div><p style="font-weight:700;color:#9f1239">Erase entire server database</p><p style="font-size:12px;color:#be123c">Removes all records from the MySQL database. Requires typing a confirmation word.</p></div>'+
 '<button class="btn btn-danger" id="bk-erase">🗑 ERASE DATABASE</button></div></div></div>';
-$("#bk-json").onclick=async()=>{
-const data={};for(const st of STORES){try{data[st]=await qGetAll(st)}catch(e){if(st==='patdocs'||st==='patdocdata'||st==='radimg'||st==='radimgdata')data[st]=[];else throw e}}
-const pkg={app:"ZAINMED_MCMS",version:3,exportedAt:new Date().toISOString(),data:data};
-download((CLINIC||"clinic").toUpperCase()+"_BACKUP_"+today()+"_"+new Date().getHours()+String(new Date().getMinutes()).padStart(2,"0")+".json",JSON.stringify(pkg,null,2),"application/json");
+zmStorageCard($("#page"));$("#bk-json").onclick=async()=>{
+const pkg=await zmBackupPkg();
+download((CLINIC||"clinic").toUpperCase()+"_BACKUP_"+today()+"_"+new Date().getHours()+String(new Date().getMinutes()).padStart(2,"0")+".json",JSON.stringify(pkg),"application/json");
 await saveSettingsObj(Object.assign({},app.settings,{lastBackupAt:new Date().toISOString()}));
 await audit(app.user.username,"BACKUP","database","all","Exported backup");
 toast("Backup file downloaded successfully");
 };
+$("#bk-enc").onclick=async()=>{
+if(!window.crypto||!crypto.subtle){toast("Is browser mein encryption available nahi (https chahiye)","error");return}
+const pw=await zmAskPass("Backup ka password set karein",true);if(!pw)return;
+const bt=$("#bk-enc");bt.disabled=true;const old=bt.textContent;bt.textContent="⏳ Backup ban raha hai…";
+try{const pkg=await zmBackupPkg(),bytes=await zmBkEncrypt(pkg,pw);
+download((CLINIC||"clinic").toUpperCase()+"_BACKUP_"+today()+"_"+new Date().getHours()+String(new Date().getMinutes()).padStart(2,"0")+".zmbak",new Blob([bytes],{type:"application/octet-stream"}));
+await saveSettingsObj(Object.assign({},app.settings,{lastBackupAt:new Date().toISOString()}));
+await audit(app.user.username,"BACKUP","database","all","Exported ENCRYPTED backup");
+toast("Encrypted backup download ho gaya ("+(bytes.length/1048576).toFixed(2)+" MB). Password mehfooz rakhein.")}
+catch(e){toast("Backup nahi bana: "+(e.message||e),"error")}
+bt.disabled=false;bt.textContent=old};
 $("#bk-csv").onclick=()=>{
 downloadCSV("patients_"+today()+".csv",["MR No","Name","Age","Unit","Gender","Mobile","Address","Registered"],app.patients.map(p=>[padMr(p.patientId),p.name,p.age,p.ageUnit,p.gender,p.mobile,p.address,(p.createdAt||"").slice(0,10)]));
 setTimeout(()=>downloadCSV("visits_"+today()+".csv",["Date","Time","Token","MR No","Patient","Doctor","OPD","Lab","Ultrasound","Other","Discount","Total","Received","Due","Status","User"],app.visits.map(v=>[v.date,v.time,v.token,padMr(v.patientId),v.patientName,v.doctorName,v.opdFee,v.labTotal,v.ultraTotal,v.otherTotal,v.discount,v.total,v.received,v.due,v.status,v.createdBy])),600);
@@ -9407,7 +9557,7 @@ $("#rs-btn").onclick=()=>$("#rs-file").click();
 $("#rs-file").addEventListener("change",async e=>{
 const file=e.target.files&&e.target.files[0];if(!file)return;
 try{
-const txt=await readAsText(file);const pkg=JSON.parse(txt);
+const pkg=await zmBackupRead(file);if(!pkg){e.target.value="";return}
 if(!pkg||!pkg.data||typeof pkg.data!=="object"){toast("This file is not a valid backup file","error");return}
 const total=Object.values(pkg.data).reduce((a,arr)=>a+(Array.isArray(arr)?arr.length:0),0);
 const mode=$("#rs-mode").value;

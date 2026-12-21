@@ -160,3 +160,100 @@ Not tested: real TiDB DELETE ... IN (...) on live data.
 | Backup/restore includes bstock + stocktransfer (same inventory store) | Passed by design (same store), restore drill Pending |
 | Live MySQL/TiDB, real 2-branch concurrent sales | Pending (staging). Note: same-branch simultaneous writes to one product can still overwrite each other (as before); cross-branch cannot |
 | ui_scope.js was already failing before this change (stale test harness) | Not related; unchanged |
+
+## v97 — ZainMed Module Guide (internal)
+| Item | Status |
+|---|---|
+| New menu "📖 Module Guide": 38 entries covering every existing module (purpose, why, tasks, who can use [computed from the real role permission presets], features, steps, hospital example, related modules, precautions) | Passed (Chromium: every NAV module has an entry; related links valid) |
+| Search, category filter, detail view, related-module buttons, "Module kholen" (respects user permission) | Passed |
+| Implemented vs partial marked separately; "Planned" list (ER/triage, OT, blood bank, ambulance, insurance, DICOM, double-entry ledger, real PDF, off-site backup, payroll/leave…) shown as NOT available | Passed |
+| Guide text is Roman Urdu/English; not in the Urdu-script dictionary | Pending |
+| Illustrations/diagrams per module | Not done (icons only) |
+
+## v98 — Lab verify / doctor-approve permissions (server-enforced, optional strict mode)
+| Item | Status |
+|---|---|
+| New user flag "Verifier"; "approver"/"verifier" changes now recorded in permission-change audit | Passed |
+| Finance → Approval limits: "Strict" switch (default OFF so current workflow is unchanged) | Passed (UI) |
+| Strict ON: verify / un-verify only Owner, real Admin, Lab Supervisor or Verifier; doctor approval only Owner, Admin, Doctor or Approver — enforced in labPrepare on the server (403) | Passed (hms.test.js, 9 cases) |
+| verifiedBy / verifiedAt of an already-verified report cannot be overwritten by client (always) | Passed |
+| Print / Export permissions | Not done: browser print/CSV cannot be enforced server-side; only data-read permissions are enforceable (already server-side) |
+| Live TiDB + real roles on staging | Pending |
+
+## v99 — Premium design layer + login upgrade
+| Item | Status |
+|---|---|
+| Premium design system (tokens --zp-*): solid surfaces, navy sidebar, clean topbar, cards, stat cards, buttons, forms, tables, badges, modals — one CSS layer for every module; light + dark scheme | Passed (screenshots: phone 390, tablet 820, desktop 1366; no horizontal overflow) |
+| Default ON; switch "Premium look" in Settings → Appearance (off = old glass look, nothing removed) | Passed |
+| Login: professional branded layout (lamp gimmick hidden), show/hide password, Remember me (username only), Forgot password (explains admin/owner reset — no fake email reset), mobile layout | Passed (Chromium) |
+| Mobile: modals become bottom sheets above the nav bar | Passed |
+| All existing UI tests (finance, MFA, sessions, users, guide, branch stock, limits, approval, dup, templates, big list, cards) + npm test 113/113 | Passed |
+| Whole-app visual review of EVERY module screen on real iPhone/Android/iPad | Pending — only dashboard, finance, guide, login, modals reviewed in sandbox; send screenshots of any screen that looks off |
+| Global search, notifications centre, breadcrumbs, per-table sorting/pagination everywhere | Not done (sidebar menu search, bell and page titles already exist; per-table sort/page only on big lists) |
+| Owner Panel (master.html) separate enterprise styling | Not done (separate file, not touched) |
+
+## v100 — Owner Panel enterprise look
+| Item | Status |
+|---|---|
+| master.html: solid navy/indigo "Enterprise" identity, dark navy menu, flat buttons, refined cards/stat cards/account cards (status-coloured edge), modals, login | Passed (Chromium screenshots phone 390 + desktop 1366; no overflow; script syntax ok; npm test 113/113) |
+| Mobile: menu becomes a scrollable tab row | Passed |
+| No Owner Panel logic/API touched | Passed (CSS only) |
+| Revenue analytics charts, payment records redesign, per-clinic stats pages | Not done (existing pages restyled by shared CSS only; Dashboard/Payments/Plans/Security screens not individually reviewed with real data) |
+
+## v101 — Admission (IPD) discount approval
+| Item | Status |
+|---|---|
+| Same "Approval limits → discount %" now also applies to admissions (gross = room rate x days + other charges); above limit needs a manager (Approver/Admin password) | Passed (approval.test.js, 8 tests: boundary 10%, owner/approver stamp, CRM leads unaffected, limit off = unchanged, unchanged discount not re-asked, forged approvedBy ignored) |
+| Client approval prompt reuses the existing qPut approval dialog | Passed by code path (saveRecord→qPut); live admission screen test on staging Pending |
+| Day count uses server UTC date (clinic is UTC+5): can differ by one day near the exact limit | Known limitation |
+
+## v102 — Duplicate tests: server auto-clean + stuck offline queue fix
+| Item | Status |
+|---|---|
+| Root cause found: queued offline saves rejected by the server as DUPLICATE stayed in the local outbox as "failed" and were re-shown in the list by the overlay, so duplicates reappeared and could not be removed | Fixed + Passed (Chromium ui_obdup: duplicate-rejected and stale failed ops are dropped from the queue) |
+| Server removes duplicate tests by itself when the test list is requested (once per 5 min per clinic, same keep-best rule, audit DEDUPE_TESTS_AUTO) | Passed (dedupe.test.js) |
+| "EK CLICK MEIN HATAYEIN" now says clearly when offline or when server.js is old (404) instead of silently doing nothing | Passed |
+| Live TiDB delete of the real 1240-row list | Pending (staging; needs new server.js + index.html uploaded) |
+| Needs internet: dedupe cannot run while the app shows 📴 Offline | Note |
+
+## v103 — Purchase Order "Maal mil gaya" -> stock auto
+| Item | Status |
+|---|---|
+| Receive form: dawa auto-match by name, qty, unit (tablet/strip/box), rate, batch, expiry, invoice, paid | Passed (Chromium ui_porecv) |
+| Stock batch-wise barhta hai (pxAdd, FEFO), Purchase record (source "po", poId) khud banta hai, PO Received (receivedBy/At/purchaseId) | Passed |
+| Double receive block (status server se dobara check) — stock dobara nahi barhta | Passed |
+| Item jis ka dawa na chuna jaye: sirf PO mein Received, stock nahi | Passed |
+| Order of writes: PO Received -> purchase -> stock; beech mein fail ho to saaf message | By design (live TiDB failure drill Pending) |
+| Multi-branch: stock selected branch mein jata hai (pxAdd view) | Live check Pending |
+
+## v104 — Staff Leave management + Module Guide "Planned" list corrected
+| Item | Status |
+|---|---|
+| Staff → 🏖 Leave tab: request (type, dates, reason), balance table (used/quota), approve / reject / cancel | Passed (Chromium ui_leave) |
+| Days count skips roster "Off" days; approve writes attendance "L" (Unpaid -> "A", salary deduction); already-Present days are not overwritten | Passed |
+| Server leaveGuard: only Owner / Admin / Approver can approve-reject or write leave-day attendance; new request must be Pending; decidedBy/At set by server; core fields locked; decided leave editable by owner only; overlap + yearly balance check; quotas (cfg_leave) approver-only | Passed (leave.test.js, 4 tests) |
+| Planned list in Module Guide no longer claims ER / OT / Blood bank / Ambulance / Insurance / Diet / CSSD / Maintenance are missing (they exist under Departments) | Fixed |
+| Live TiDB, real phone | Pending |
+
+## v105 — Storage meter + smaller uploads (MB bachat)
+| Item | Status |
+|---|---|
+| Backup page: "Storage (MB)" card — total, files share %, top stores with bars (read-only; no record content sent) | Passed (Chromium ui_stor) |
+| GET /api/usage/storage: per-clinic COUNT/SUM(LENGTH) only; Owner or non-custom Admin only | Passed (storage.test.js) |
+| Patient document / radiology photos now max 1280 px, JPEG q0.70 (was 1600 px, q0.82); PDF upload cap 2 MB -> 1 MB with clear message | Passed |
+| PDFs / slips are NOT stored on server (made in browser at the moment of printing; CDN libs cached by service worker) | Verified by code review (makePDF/lastPDF client-only) |
+| No data is deleted automatically | By design |
+| Live TiDB sizes, real phone photos | Pending |
+
+## v106 — Double-entry Ledger + Encrypted (off-site) backup
+| Item | Status |
+|---|---|
+| Finance → 📚 Ledger: journal (Dr/Cr) from visit bills, patient receipts (IPD/advance/refund), expenses, stock purchases, supplier payments; Trial Balance (Debit = Credit), per-account khata with running balance, Journal CSV, data-check warnings | Passed (ledger.test.js 2 tests + Chromium ui_ledger) |
+| Ledger is derived on screen only: nothing new stored in DB (no MB) | By design |
+| Scope limit stated on screen: pharmacy counter sales and unpaid IPD accrual not included; purchases treated as expense; not a replacement for an audited accounts | Documented |
+| 🔐 Encrypted backup (.zmbak): AES-256-GCM + PBKDF2-SHA256 (250k), gzip-compressed, header authenticated; password never leaves the browser | Passed (Chromium ui_encbk, ui_encbtn) |
+| Wrong password, tampered file, short password, cancel: all rejected without touching data; plain .json and .zmbak both restore | Passed |
+| Plain JSON backup now compact (no indentation) | Passed |
+| Real server-side PDF generator | Deliberately NOT built (would store/transfer MB); PDF/slip stay browser-made |
+| Patient/Doctor portal, DICOM, payroll tax/EOBI, automatic cloud upload | Not built (see Module Guide → Planned) |
+| Live TiDB, real phone, large real backup (memory on phone) | Pending |
