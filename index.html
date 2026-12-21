@@ -7078,14 +7078,33 @@ let APPT_BUSY=false;
 function apptSig(){return (app.appointments||[]).map(a=>a.id+":"+(a.updatedAt||"")).sort().join("|")}
 async function apptBgRefresh(){if(APPT_BUSY)return;APPT_BUSY=true;try{const before=apptSig();await apptRefresh();if(app.route==="appointments"&&apptSig()!==before&&!document.querySelector(".modal-overlay"))pageAppointments()}catch(e){}finally{APPT_BUSY=false}}
 setInterval(()=>{try{if(app&&app.user&&app.route==="appointments"&&document.visibilityState==="visible")apptBgRefresh()}catch(e){}},45000);
+
+/* TOKEN-DISPLAY-BEGIN */
+function tvShort(n){const p=String(n||"").trim().split(/\s+/);return p.length>1?p[0]+" "+p[1][0]+".":(p[0]||"")}
+function tvCompute(list,d){const docs={};list.filter(a=>a.date===d&&a.doctorId&&a.status!=="Cancelled"&&a.status!=="Missed").forEach(a=>{const k=a.doctorId;(docs[k]=docs[k]||{name:a.doctorName||"Doctor",now:[],wait:[]});
+if(a.queue==="In Consultation")docs[k].now.push(a);else if(a.queue==="Waiting")docs[k].wait.push(a)});
+return Object.keys(docs).map(k=>{const o=docs[k];o.wait.sort((x,y)=>(x.queueNo||0)-(y.queueNo||0));o.now.sort((x,y)=>(y.queueNo||0)-(x.queueNo||0));return o}).filter(o=>o.now.length||o.wait.length).sort((x,y)=>x.name<y.name?-1:1)}
+function tvHTML(rows){if(!rows.length)return '<div class="tv-empty">Abhi koi token queue mein nahi</div>';
+return rows.map(o=>{const n=o.now[0];return '<div class="tv-card"><div class="tv-doc">'+esc(o.name)+'</div><div class="tv-lbl">ABHI DOCTOR PAR</div>'+(n?'<div class="tv-now">'+(n.queueNo?"#"+n.queueNo:"—")+'</div><div class="tv-pt">'+esc(tvShort(n.name))+'</div>':'<div class="tv-now tv-dim">—</div>')+
+'<div class="tv-lbl">AGLE NUMBER</div><div class="tv-next">'+(o.wait.length?o.wait.slice(0,6).map(w=>'<span>#'+(w.queueNo||"?")+'</span>').join(""):'<em>koi nahi</em>')+(o.wait.length>6?'<small>+'+(o.wait.length-6)+' aur</small>':'')+'</div></div>'}).join("")}
+function zmTokenDisplay(){
+if($("#tv-ov"))return;
+if(!$("#tv-css")){const st=document.createElement("style");st.id="tv-css";st.textContent="#tv-ov{position:fixed;inset:0;z-index:99999;background:#0b1f1d;color:#fff;display:flex;flex-direction:column;font-family:inherit}#tv-ov .tv-top{display:flex;justify-content:space-between;align-items:center;padding:14px 22px;background:#0F766E}#tv-ov .tv-top b{font-size:22px}#tv-ov .tv-top button{background:#fff;color:#0F766E;border:0;border-radius:8px;padding:8px 14px;font-weight:800}#tv-body{flex:1;overflow:auto;padding:18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;align-content:start}.tv-card{background:#12312e;border:1px solid #1f5b55;border-radius:16px;padding:18px;text-align:center}.tv-doc{font-size:22px;font-weight:800;margin-bottom:8px}.tv-lbl{font-size:12px;letter-spacing:2px;color:#7fd6cb;margin-top:10px}.tv-now{font-size:clamp(64px,14vw,130px);font-weight:900;line-height:1.05;color:#fde68a}.tv-dim{color:#475f5c}.tv-pt{font-size:20px;opacity:.9}.tv-next{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:8px;font-size:28px;font-weight:800}.tv-next span{background:#0F766E;border-radius:10px;padding:4px 14px}.tv-next small,.tv-next em{font-size:16px;opacity:.7;align-self:center}.tv-empty{grid-column:1/-1;text-align:center;font-size:28px;opacity:.7;margin-top:60px}";document.head.appendChild(st)}
+const ov=document.createElement("div");ov.id="tv-ov";ov.innerHTML='<div class="tv-top"><b>🏥 '+esc((app.settings&&app.settings.clinicName)||"Token Display")+'</b><span id="tv-clk"></span><button id="tv-x">✕ Band</button></div><div id="tv-body"></div>';document.body.appendChild(ov);
+let busy=false;const draw=async(fetchNew)=>{if(busy)return;busy=true;try{if(fetchNew)await apptRefresh();$("#tv-body").innerHTML=tvHTML(tvCompute(apptList(),today()))}catch(e){}busy=false;const c=$("#tv-clk");if(c)c.textContent=timeNow()};
+const t=setInterval(()=>{if(!$("#tv-ov")){clearInterval(t);return}draw(true)},12000);
+$("#tv-x").onclick=()=>{clearInterval(t);if(document.fullscreenElement)try{document.exitFullscreen()}catch(e){}ov.remove()};
+try{ov.requestFullscreen&&ov.requestFullscreen().catch(()=>{})}catch(e){}
+draw(true)}
+/* TOKEN-DISPLAY-END */
 function pageAppointments(){
 if(!APST.date){APST.date=today();APST.from=addDays(today(),-7);APST.to=addDays(today(),30);APST.month=today().slice(0,7)}
 apptBgRefresh();
 const tabs=[["today","📋 Today / Queue"],["all","🗂 All"],["cal","🗓 Calendar"],["sched","⏰ Doctor Schedule"],["online","🌐 Online Booking"]];
-$("#page").innerHTML='<div class="card mb"><div class="card-h"><div><h2>Appointments</h2><div class="sub">Online and manual appointments, queue and doctor schedule • v'+APPT_VERSION+'</div></div><div class="flex g8 fw"><button class="btn btn-outline sm" id="ap-refresh">🔄 REFRESH</button><button class="btn btn-success sm" id="ap-new">＋ NEW APPOINTMENT</button></div></div><div class="card-b"><div class="flex g8 fw">'+
+$("#page").innerHTML='<div class="card mb"><div class="card-h"><div><h2>Appointments</h2><div class="sub">Online and manual appointments, queue and doctor schedule • v'+APPT_VERSION+'</div></div><div class="flex g8 fw"><button class="btn btn-outline sm" id="ap-refresh">🔄 REFRESH</button><button class="btn btn-outline sm" id="ap-tv">📺 TOKEN DISPLAY</button><button class="btn btn-success sm" id="ap-new">＋ NEW APPOINTMENT</button></div></div><div class="card-b"><div class="flex g8 fw">'+
 tabs.map(t=>'<button class="btn '+(APST.tab===t[0]?"btn-primary":"btn-outline")+' sm" data-atab="'+t[0]+'">'+t[1]+"</button>").join("")+'</div></div></div><div id="ap-body"></div>';
 $$("[data-atab]").forEach(b=>b.onclick=()=>{APST.tab=b.dataset.atab;pageAppointments()});
-$("#ap-new").onclick=()=>apptNewModal();
+$("#ap-new").onclick=()=>apptNewModal();$("#ap-tv").onclick=()=>zmTokenDisplay();
 $("#ap-refresh").onclick=async()=>{const b=$("#ap-refresh");b.disabled=true;try{await loadData();toast("Refreshed","info")}catch(e){toast("Could not refresh","error")}pageAppointments()};
 const body=$("#ap-body");
 const bindActions=()=>{body.querySelectorAll("[data-aa]").forEach(b=>b.onclick=async()=>{if(b.dataset.busy)return;b.dataset.busy="1";const a=app.appointments.find(x=>x.id===b.dataset.id);try{await apptAction(b.dataset.aa,a)}catch(e){toast(e&&e.message||String(e),"error")}finally{delete b.dataset.busy}})};
