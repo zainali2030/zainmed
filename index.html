@@ -983,6 +983,44 @@ html.zm-prem #zm-sub{border-radius:0 20px 20px 0!important}
 html.zm-nomotion.zm-prem *{transition:none!important;animation:none!important}
 @media(max-width:900px){html.zm-prem .content{padding:14px 12px}html.zm-prem .topbar{padding:10px 12px!important}html.zm-prem .sidebar{box-shadow:none!important}}
 @media(min-width:1800px){html.zm-prem .content{max-width:1700px}html.zm-prem body{font-size:15px}}
+
+/* ===== CLEAN CLINICAL (design A): hospital-white, calm teal. Sirf light scheme mein; band: Settings → Appearance → "Clean Clinical design" off ===== */
+html.zm-prem.zm-clin:not([data-zscheme="dark"]){--zp-bg:#F6F8FA;--zp-surface:#fff;--zp-surface2:#F8FAFC;--zp-line:#E3E8EE;--zp-line2:#EEF2F6;--zp-ink:#0F172A;--zp-mute:#5B6B7F;--zp-acc:#0F766E;--zp-acc2:#0F766E;--zp-ok:#15803D;--zp-sh1:0 1px 2px rgba(15,23,42,.05);--zp-sh2:0 10px 26px -14px rgba(15,23,42,.18);
+--blue-900:#134E4A;--blue-800:#115E59;--blue-700:#0F766E;--blue-600:#0F766E;--blue-500:#14B8A6;--blue-200:#B6E3DD;--blue-100:#DCF1EE;--blue-50:#F0FAF8}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sidebar{background:#fff!important;border:1px solid var(--zp-line)!important;box-shadow:var(--zp-sh1)!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sidebar .sb-name,html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sb-name{color:var(--zp-ink)!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sidebar small,html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sidebar .sb-sub,html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sidebar .sb-role{color:var(--zp-mute)!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sidebar .nav-item{color:#475569!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sidebar .nav-item:hover{background:#F1F5F9!important;color:var(--zp-ink)!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sidebar .nav-item.active{background:#E6F4F2!important;color:#0F766E!important;box-shadow:none!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sidebar .sb-sec,html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sidebar .sb-section{color:#7A8AA0!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sb-search{background:#F6F8FA!important;border-color:var(--zp-line)!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sb-search input,html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sb-search .inp{color:var(--zp-ink)!important;background:transparent!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sb-user,html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sidebar .sb-foot{background:#F6F8FA!important;border:1px solid var(--zp-line)!important;color:var(--zp-ink)!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sb-user *,html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sidebar .sb-foot *{color:inherit}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .hero{background:#0F766E!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .topbar h1{color:var(--zp-ink)}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .stat{border-radius:14px!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .badge{font-weight:600}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .card::after,html.zm-prem.zm-clin:not([data-zscheme="dark"]) .stat::after,html.zm-prem.zm-clin:not([data-zscheme="dark"]) .mini-stat::after,html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sum-box::after,html.zm-prem.zm-clin:not([data-zscheme="dark"]) .info-tile::after,html.zm-prem.zm-clin:not([data-zscheme="dark"]) .modal::after,html.zm-prem.zm-clin:not([data-zscheme="dark"]) .nav-item::after,html.zm-prem.zm-clin:not([data-zscheme="dark"]) .btn::before,html.zm-prem.zm-clin:not([data-zscheme="dark"]) .icon-btn::before,html.zm-prem.zm-clin:not([data-zscheme="dark"]) button::before{display:none!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .card:hover,html.zm-prem.zm-clin:not([data-zscheme="dark"]) .stat:hover,html.zm-prem.zm-clin:not([data-zscheme="dark"]) .btn:hover{transform:none!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .tbl tbody tr:hover td{background-image:none!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) #zm-bnav{background:#fff!important;border-top:1px solid var(--zp-line)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) #zm-bnav button{color:#5B6B7F!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) #zm-bnav button.on{background:#E6F4F2!important;color:#0F766E!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .login-wrap{background:#F6F8FA!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .login-card{border:1px solid var(--zp-line)!important;box-shadow:0 24px 60px -28px rgba(15,23,42,.28)!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .login-left{background:#0F766E!important;color:#DDF3F0!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .login-wrap .login-left h1{color:#fff!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .login-wrap .login-left ul{color:#CDEBE7!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .login-wrap .brand-tag{color:#A7F3D0!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sidebar .sb-clinic{color:#0F766E!important;font-weight:600}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sidebar .sb-time{color:var(--zp-mute)!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sidebar .sb-collapse{color:var(--zp-mute)!important;background:#F1F5F9!important;border:1px solid var(--zp-line)!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sb-search>span{color:var(--zp-mute)!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sb-search input::placeholder{color:#7A8AA0!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .sb-search kbd{background:#fff!important;color:var(--zp-mute)!important;border:1px solid var(--zp-line)!important}
+html.zm-prem.zm-clin:not([data-zscheme="dark"]) .stat .ico{box-shadow:none!important}
 </style>
 </head>
 <body>
@@ -1336,7 +1374,7 @@ if(t.id==="vip")css+=".sb-name{color:#f3d27a}.topbar{border-bottom:2px solid #c9
 return css+"/*"+v[700]+"*/"}
 function zmApplyTheme(t){try{let st=document.getElementById("zm-theme");if(!st){st=document.createElement("style");st.id="zm-theme";document.head.appendChild(st)}const css=zmThemeCSS(t);st.textContent=css;const m=document.querySelector('meta[name="theme-color"]');if(m){const mm=css.match(/--blue-900:([^;]+);/);m.setAttribute("content",mm&&mm[1].charAt(0)==="#"?mm[1]:"#1e3a8a")}}catch(e){}}
 try{zmApplyTheme(JSON.parse(localStorage.getItem("zm_theme")||"null"))}catch(e){}
-try{if(localStorage.getItem("zm_prem")!=="0")document.documentElement.classList.add("zm-prem")}catch(e){document.documentElement.classList.add("zm-prem")}
+try{if(localStorage.getItem("zm_prem")!=="0")document.documentElement.classList.add("zm-prem")}catch(e){document.documentElement.classList.add("zm-prem")}try{if(localStorage.getItem("zm_prem")!=="0"&&localStorage.getItem("zm_clin")!=="0")document.documentElement.classList.add("zm-clin")}catch(e){document.documentElement.classList.add("zm-clin")}
 const DEFAULT_SETTINGS={key:"app",tokenMode:"continuous",clinicName:"ZainMed Clinic",tagline:"General Practice • Laboratory • Ultrasound",
 address:"",phone:"",phone2:"",email:"",
 timing:"Open 24/7",logoDataUrl:"",slipTitle:"",footerText:"Thank you for visiting us.",
@@ -2248,7 +2286,7 @@ go(zmLanding());
 }
 /* ============ ZAINMED CONFIG (v1.8.0): saari nayi settings app.settings.cfg mein save hoti hain aur yahan se lagti hain ============ */
 const CFG_DEF={website:"",workDays:["Mon","Tue","Wed","Thu","Fri","Sat"],supportPhone:"",supportEmail:"",defaultDoctor:"",
-mode:"dark",premium:true,bgColor:"",font:"system",fontSize:14,radius:"normal",btn:"rounded",compact:false,scheme:"light",density:"comfortable",reduceMotion:false,playful:true,colorIcons:true,
+mode:"dark",premium:true,clinical:true,bgColor:"",font:"system",fontSize:14,radius:"normal",btn:"rounded",compact:false,scheme:"light",density:"comfortable",reduceMotion:false,playful:true,colorIcons:true,
 nav:{hidden:[],order:[],labels:{},landing:"dashboard"},
 dash:{hidden:[],range:"today",from:"",to:""},
 fmt:{date:"DD/MM/YYYY",time:"12",dec:0},
@@ -2277,7 +2315,7 @@ if(!hasPic){if(c.bgColor&&/^#[0-9a-f]{6}$/i.test(c.bgColor))css+="html,body{back
 else if(false)css+="html,body{background:linear-gradient(160deg,#eef4ff,#f8fbff 60%,#eefaf5)!important;background-image:linear-gradient(160deg,#eef4ff,#f8fbff 60%,#eefaf5)!important;background-attachment:fixed}"}
 st.textContent=css;document.documentElement.setAttribute("data-zmode",mode);
 let sch=c.scheme||"light";if(sch==="system"){try{sch=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}catch(e){sch="light"}}
-const de=document.documentElement;de.setAttribute("data-zscheme",sch);de.classList.toggle("zm-prem",c.premium!==false);try{localStorage.setItem("zm_prem",c.premium===false?"0":"1")}catch(e){}de.classList.toggle("zm-pic",hasPic);de.classList.toggle("zm-nomotion",!!c.reduceMotion);de.classList.toggle("zm-calm",c.playful===false);de.classList.toggle("zm-monoicons",c.colorIcons===false);
+const de=document.documentElement;de.setAttribute("data-zscheme",sch);de.classList.toggle("zm-prem",c.premium!==false);de.classList.toggle("zm-clin",c.premium!==false&&c.clinical!==false);try{localStorage.setItem("zm_clin",c.clinical===false?"0":"1")}catch(e){}try{localStorage.setItem("zm_prem",c.premium===false?"0":"1")}catch(e){}de.classList.toggle("zm-pic",hasPic);de.classList.toggle("zm-nomotion",!!c.reduceMotion);de.classList.toggle("zm-calm",c.playful===false);de.classList.toggle("zm-monoicons",c.colorIcons===false);
 if(!window._zmSchL){window._zmSchL=1;try{matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{if(ZC&&ZC.scheme==="system")zmApplyCfg(ZC)})}catch(e){}}
 startIdle()}
 /* ----- formats ----- */
@@ -9273,7 +9311,7 @@ host.innerHTML=
 '</div><div class="ap-col">'+
 '<div class="apc"><h3>Font Size <span class="ap-fv" id="ap-fv">'+fs+'px</span></h3><div class="d">Easy on the eyes.</div><input type="range" class="ap-rng" min="12" max="20" step="1" data-num="1" data-cfg="fontSize" value="'+fs+'"><div class="ap-fs"><span style="font-size:12px">Aa</span><span style="font-size:22px;font-weight:700">Aa</span></div><div class="ap-sample" id="ap-sample" style="font-size:'+fs+'px">The quick brown fox jumps over the lazy dog</div></div>'+
 '<div class="apc"><h3>Font Style</h3><div class="d">Applies to the whole software.</div>'+cFld("font","Font family","sel",{opts:[["system","System Default"],["arial","Arial"],["segoe","Segoe UI"],["georgia","Georgia (serif)"],["mono","Monospace"]]})+'</div>'+
-'<div class="apc"><h3>Preferences</h3>'+tog("reduceMotion","Reduce motion","Fewer wiggles, same vibes.")+tog("playful","Playful animations","Rainbow glows and hover lifts.")+tog("premium","Premium look","Solid, calm, consistent design for every screen. Off = purana glass look.")+tog("colorIcons","Colorful sidebar icons","Show icons in living colour.")+'</div>'+
+'<div class="apc"><h3>Preferences</h3>'+tog("reduceMotion","Reduce motion","Fewer wiggles, same vibes.")+tog("playful","Playful animations","Rainbow glows and hover lifts.")+tog("premium","Premium look","Solid, calm, consistent design for every screen. Off = purana glass look.")+tog("clinical","Clean Clinical design","Hospital-white look with calm teal. Premium look on ho aur Light scheme ho tab lagta hai. Off = navy premium look.")+tog("colorIcons","Colorful sidebar icons","Show icons in living colour.")+'</div>'+
 '</div>';
 host.querySelectorAll("[data-scheme]").forEach(b=>b.onclick=()=>{D.scheme=b.dataset.scheme;onCfg("scheme");render()});
 host.querySelectorAll("[data-seg]").forEach(g=>g.querySelectorAll("button").forEach(b=>b.onclick=()=>{const p=g.dataset.seg;sp(D,p,b.dataset.v);onCfg(p);render()}));
