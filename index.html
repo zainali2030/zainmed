@@ -2039,6 +2039,26 @@ if(v.isMlc)h+='<div style="border:2px solid #000;text-align:center;font-weight:9
 if(L.length)h+='<div style="text-align:center;font-weight:900;margin-top:4px;break-inside:avoid">X-RAY'+L.map((x,i)=>'<div style="display:flex;justify-content:center;align-items:center;gap:6px;margin:3px 0;break-inside:avoid">'+(i===0?'<div style="width:'+(A4?"110px":"38%")+'">'+["f","b"].filter(k=>L.some(q=>(q.v||"f")===k)).map(k=>xrSVG(L.filter(q=>(q.v||"f")===k),!A4,false,"100%")+'<div style="font-size:9px">'+(k==="f"?"FRONT":"BACK")+'</div>').join("")+'</div>':"")+'<div style="width:'+(A4?"170px":"52%")+'"><div style="border:1px solid #000">'+(xrPhoto(x,!A4)||xrSVG([x],!A4,true,"100%"))+'</div><div style="font-size:11px">'+(i+1)+'. '+esc(x.label)+'</div></div></div>').join("")+'<div style="font-size:8px">The picture only shows the location; it is not a real X-Ray film.</div></div>';
 if(v.referTo)h+='<div style="border:1px dashed #000;padding:3px;margin:4px 0;font-weight:900;word-break:break-word">REFER TO: '+esc(v.referTo)+(v.referReason?'<br><span style="font-weight:700">Wajah: '+esc(v.referReason)+'</span>':"")+'</div>';
 return h}
+
+/* RXTPL-BEGIN */
+function rxtVisible(list,docId){return (list||[]).filter(t=>t&&t.active!==false&&t.name&&Array.isArray(t.items)&&t.items.length&&(!t.doctorId||t.doctorId===docId)).sort((x,y)=>x.name<y.name?-1:1)}
+function rxtClean(items){return (items||[]).filter(x=>x&&String(x.medicine||"").trim()).map(x=>({medicine:String(x.medicine).trim(),dose:String(x.dose||"").trim(),frequency:String(x.frequency||"").trim(),duration:String(x.duration||"").trim(),instructions:String(x.instructions||"").trim()}))}
+async function rxtInit(readRows,addRow,getDoc){
+let list=[];const sel=$("#rxt-sel");if(!sel)return;
+const draw=()=>{const v=rxtVisible(list,getDoc());sel.innerHTML='<option value="">— Template chunen ('+v.length+') —</option>'+v.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+(t.doctorId?"":" (sab)")+" • "+t.items.length+" dawai</option>").join("")};
+try{list=await qGetAll("rxtemplates")}catch(e){}draw();
+const nd=$("#nv-doc");if(nd)nd.addEventListener("change",draw);
+$("#rxt-use").onclick=()=>{const t=list.find(x=>x.id===sel.value);if(!t){toast("Pehle template chunen","error");return}
+const have=new Set(readRows().map(r=>r.medicine.toLowerCase()));let n=0;t.items.forEach(it=>{if(!have.has(String(it.medicine).toLowerCase())){addRow(it);n++}});toast(n+" dawai lag gayi — zaroorat ho to badal lein","success")};
+$("#rxt-save").onclick=async()=>{const items=rxtClean(readRows());if(!items.length){toast("Pehle kam az kam ek dawai likhein","error");return}
+const name=(prompt("Template ka naam (jaise Flu / Bukhar):")||"").trim();if(!name)return;
+const shared=!getDoc()||confirm("Ye template poore clinic ke liye ho? (OK = sab doctors, Cancel = sirf is doctor ke liye)");
+const rec={id:id("rxt"),name:name.slice(0,60),doctorId:shared?"":getDoc(),items:items,active:true,createdBy:payBy(),createdAt:new Date().toISOString()};
+try{await qPut("rxtemplates",rec);list.push(rec);draw();sel.value=rec.id;toast("Template save ho gaya","success");try{await audit(app.user.username,"RXTPL_SAVE","rxtemplates",rec.id,name)}catch(e){}}catch(e){toast("Save nahi hua: "+(e&&e.message||e),"error")}};
+$("#rxt-del").onclick=async()=>{const t=list.find(x=>x.id===sel.value);if(!t){toast("Pehle template chunen","error");return}
+if(!await confirmBox({title:"Template hatayen",message:"'"+t.name+"' list se hat jaye ga. Purani prescriptions par asar nahi hoga.",confirmText:"HATAYEN"}))return;
+try{const u=Object.assign({},t,{active:false,removedBy:payBy(),removedAt:new Date().toISOString()});await qPut("rxtemplates",u);Object.assign(t,u);draw();toast("Template hat gaya","info");try{await audit(app.user.username,"RXTPL_REMOVE","rxtemplates",t.id,t.name)}catch(e){}}catch(e){toast("Nahi hata: "+(e&&e.message||e),"error")}}}
+/* RXTPL-END */
 function nvxCard(ev){
 const e=ev||{},hosp=Array.from(new Set((app.visits||[]).map(v=>v.referTo).filter(Boolean)));
 const f=(l,h)=>'<div class="field"><label>'+l+'</label>'+h+'</div>';
@@ -2651,6 +2671,7 @@ nvxCard(editVisit)+
 '<div class="field"><label>Follow-up Date</label><input class="inp" type="date" id="nv-followup" min="'+today()+'" value="'+esc(editVisit?editVisit.followUpDate||"":"")+'"></div>'+
 '<div class="field" style="grid-column:1/-1"><label>Remarks / Notes</label><textarea class="inp" id="nv-notes" placeholder="Any note for the record">'+esc(editVisit?editVisit.notes:"")+"</textarea></div></div>"+
 '<div class="flex g8 mt mb" style="justify-content:space-between"><b>Structured Medication Prescription</b><button type="button" class="btn btn-success sm" id="rx-add">+ ADD MEDICINE</button></div>'+
+'<div class="flex g8 fw mb" id="rxt-bar"><select class="inp" id="rxt-sel" style="max-width:260px"></select><button type="button" class="btn btn-outline sm" id="rxt-use">📋 TEMPLATE LAGAYEN</button><button type="button" class="btn btn-outline sm" id="rxt-save">💾 TEMPLATE SAVE</button><button type="button" class="btn btn-outline sm" id="rxt-del">🗑 HATAYEN</button></div>'+
 '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Medicine</th><th>Dose</th><th>Frequency</th><th>Duration</th><th>Instructions</th><th></th></tr></thead><tbody id="rx-rows"></tbody></table></div>'+
 '<div class="flex g8 mt"><button type="button" class="btn btn-outline sm" id="rx-print-a4">PRINT PRESCRIPTION (A4)</button><button type="button" class="btn btn-outline sm" id="rx-print-80">PRINT PRESCRIPTION (80mm)</button></div></div></div></div></div>'+
 '<div>'+
@@ -2737,6 +2758,7 @@ const bindRxDelete=()=>$$("[data-rxdel]").forEach(b=>b.onclick=()=>b.closest("tr
 (editVisit&&editVisit.rxItems||[]).forEach((r,i)=>$("#rx-rows").insertAdjacentHTML("beforeend",rxRowHTML(r,i)));
 bindRxDelete();
 $("#rx-add").onclick=()=>{const b=$("#rx-rows");b.insertAdjacentHTML("beforeend",rxRowHTML({},b.children.length));bindRxDelete()};
+rxtInit(readRxRows,item=>{const b=$("#rx-rows");b.insertAdjacentHTML("beforeend",rxRowHTML(item,b.children.length));bindRxDelete()},()=>$("#nv-doc")?$("#nv-doc").value:"");
 const updPreview=()=>{
 const v=buildVisitObj(mrNo,num($("#nv-token").value)||0,$("#nv-doc").value?activeDocs.find(d=>d.id===$("#nv-doc").value).name:"","preview");
 $("#nv-preview").innerHTML=slipHTML(v,s,"80");

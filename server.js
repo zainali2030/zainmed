@@ -77,7 +77,7 @@ const masterLimiter = sharedLim("master", { max: 8,  windowMs: 15 * 60000, lockM
 const aiLimiter     = SEC.makeLimiter({ max: 30, windowMs: 60000,      lockMs: 1000 });         /* AI / scan: 30 requests per minute per user */
 
 const STORES = ["patients","visits","doctors","tests","payments","expenses","users","settings","audit","counters",
-                "appointments","leads","inventory","staff","usreports","labreports","attendance","diststores","distorders","distledger","distmaster","trash","xrayimg","patdocs","patdocdata","radimg","radimgdata","nursing","hms"];
+                "appointments","leads","inventory","staff","usreports","labreports","attendance","diststores","distorders","distledger","distmaster","trash","xrayimg","rxtemplates","patdocs","patdocdata","radimg","radimgdata","nursing","hms"];
 const ALL_PERMS = ["distributor","dashboard","newvisit","patients","emr","doctors","lab","ultrasound","injection","billing","expenses","reports",
                    "appointments","leads","inventory","staff","agent","users","settings","backup","delete","nursing"];
 const DEFAULT_CLINIC = "abraj";
