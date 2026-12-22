@@ -1512,6 +1512,7 @@ async function sessionsSelf(req, res) {
   if (req.owner || !req.user || !req.user.id) { res.status(403).json({ error: "Sessions list is for clinic users." }); return null; }
   const u = await freshUser(req.clinic, req.user.id);
   if (!u) { res.status(404).json({ error: "Account not found." }); return null; }
+  if (!SEC.myAccOk(u)) { res.status(403).json({ error: "My Account is not enabled for you. Ask the owner." }); return null; }
   return u;
 }
 /* Storage meter: kaunsa store kitne MB le raha hai (sirf Owner / Admin). Sirf ginti aur size — koi record nahi bhejta. */
@@ -2241,6 +2242,8 @@ app.post("/api/visits/:id/transfer-branch", async (req, res) => {
 app.get("/api/me/logins", async (req, res) => {
   if (req.owner || !req.user || !req.user.username) return res.json({ rows: [], note: "owner" });
   try {
+    const me = await freshUser(req.clinic, req.user.id);
+    if (!SEC.myAccOk(me)) return res.status(403).json({ error: "My Account is not enabled for you. Ask the owner." });
     const [rows] = await pool.query("SELECT DATE_FORMAT(ts,'%Y-%m-%d %H:%i') AS ts,ip,ua,ok,reason FROM login_log WHERE clinic=? AND username=? ORDER BY id DESC LIMIT 30", [req.clinic, req.user.username]);
     const mine = String(req.get("user-agent") || "").slice(0, 200);
     let marked = false;
@@ -2272,6 +2275,21 @@ app.post("/api/me/password", async (req, res) => {
     await pool.query("INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?)", [req.clinic, "audit", aid, JSON.stringify({ id: aid, ts: new Date().toISOString(), user: u.username, action: "PASSWORD_CHANGE", entity: "users", entityId: String(u.id), details: "Password changed by the user" })]);
     const token = SEC.signToken({ c: req.clinic, u: String(u.id), v: Number(u.tokenVersion) || 0, j: OPS.newTokenId() }, SESSION_SECRET, TOKEN_TTL_SEC);
     res.json({ ok: true, token, expiresIn: TOKEN_TTL_SEC, user: SEC.publicUser(u) });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+/* Apni profile photo (chhoti, browser mein 240px square bani hui). Sirf jise Owner ne ijazat di (ya admin). */
+app.post("/api/me/photo", async (req, res) => {
+  if (req.owner || !req.user || !req.user.id) return res.status(403).json({ error: "Owner sets staff photos from Users." });
+  try {
+    const u = await freshUser(req.clinic, req.user.id);
+    if (!u) return res.status(404).json({ error: "Account not found." });
+    if (!SEC.photoOk(u)) return res.status(403).json({ error: "Profile picture is not enabled for you. Ask the owner." });
+    const img = String((req.body || {}).img == null ? "" : (req.body || {}).img);
+    if (img && (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(img) || img.length > 120000)) return res.status(400).json({ error: "Photo must be a small JPG/PNG/WEBP picture." });
+    u.photo = img; u.updatedAt = new Date().toISOString();
+    await pool.query("UPDATE records SET data=? WHERE clinic=? AND store='users' AND id=?", [JSON.stringify(u), req.clinic, String(u.id)]);
+    dropUserCache(req.clinic);
+    res.json({ ok: true, user: SEC.publicUser(u) });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 /* ---- MFA (apna) : setup -> enable -> disable ---- */

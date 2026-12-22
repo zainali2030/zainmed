@@ -112,6 +112,10 @@ function canUser(user, perm, clinicType) {
   if (user.role === "admin" && !user.custom) return true;
   return (user.permissions || []).indexOf(perm) >= 0;
 }
+/* My Account / profile photo: owner + poora admin hamesha; baqi users ko Owner ki ijazat se. myAcc purane users mein set nahi => pehle ki tarah nazar aata rehta hai. */
+const isFullAdmin = u => !!u && (u.role === "owner" || (u.role === "admin" && !u.custom));
+const myAccOk = u => !!u && (isFullAdmin(u) || u.myAcc !== false);
+const photoOk = u => !!u && (isFullAdmin(u) || u.picOk === true);
 const canAny = (user, perms, clinicType) => perms.some(p => canUser(user, p, clinicType));
 
 /* Store permissions: server-side checks are authoritative; UI hiding is not security. */
@@ -204,4 +208,4 @@ function moneyViolation(user, store, rec, old) {
   return null;
 }
 
-module.exports = { actDenied, moneyViolation, hashPassword, hashPasswordSync, verifyPassword, isHashed, signToken, verifyToken, makeLimiter, canUser, canAny, canWriteStore, canReadStore, hmsKindOk, HMS_KINDS, publicUser, STORE_WRITE, STORE_READ };
+module.exports = { myAccOk, photoOk, actDenied, moneyViolation, hashPassword, hashPasswordSync, verifyPassword, isHashed, signToken, verifyToken, makeLimiter, canUser, canAny, canWriteStore, canReadStore, hmsKindOk, HMS_KINDS, publicUser, STORE_WRITE, STORE_READ };

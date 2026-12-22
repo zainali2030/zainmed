@@ -9,7 +9,7 @@ function setup() {
     clientIp: r => r.ip, errMsg: e => String(e && e.message || e),
     freshUser: async () => JSON.parse(JSON.stringify(db.u)), saveUserRec: async (c, u) => { db.u = JSON.parse(JSON.stringify(u)); },
     auditSrv: async (...a) => audits.push(a), SESSION_SECRET: "x",
-    SEC: { verifyToken: t => ({ j: t, exp }) }, loginReply: () => ({ token: "J" + (++n) }) };
+    SEC: { verifyToken: t => ({ j: t, exp }), myAccOk: () => true }, loginReply: () => ({ token: "J" + (++n) }) };
   vm.createContext(ctx); vm.runInContext(seg, ctx);
   const call = async (key, req, body) => { const out = {}; const res = { statusCode: 200, status(c) { this.statusCode = c; return this; }, json(o) { out.body = o; out.code = this.statusCode; return this; } };
     await routes[key](Object.assign({ clinic: "c1", user: { id: "u1" }, headers: { "user-agent": "UA" }, ip: "1.1.1.1", body }, req), res); return out; };

@@ -1105,7 +1105,7 @@ const NAV=[
 {key:"finance",label:"Finance & Accounts",icon:"💹",perm:"reports"},
 {key:"security",label:"Security Center (Owner)",icon:"🔐",perm:"users"},
 {key:"branches",label:"Branches",icon:"🏢",perm:"settings"},
-{key:"myaccount",label:"My Account & Sessions",icon:"👤",perm:"dashboard"},
+{key:"myaccount",label:"My Account & Sessions",icon:"👤",perm:"myaccount"},
 {key:"guide",label:"Module Guide",icon:"📖",perm:"dashboard"},
 {key:"notes",label:"Clinical Notes (SOAP, Rounds)",icon:"📝",perm:"emr"},
 {key:"pharmctl",label:"Pharmacy Controls (Returns, Adjust)",icon:"🛡",perm:"inventory"},
@@ -1907,7 +1907,11 @@ const m=curModule();if(m==="settings"||m==="backup"||m==="agent"){if(/delete|rem
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("button");if(!b||!app.user||b.hasAttribute("data-close"))return;const a=btnAct(b);if(a&&!canAct(a)){e.stopImmediatePropagation();e.preventDefault();toast("You are not allowed to do this ("+({add:"Add",edit:"Edit",delete:"Delete"})[a]+")","error")}},true);
 let _actT=null;new MutationObserver(()=>{clearTimeout(_actT);_actT=setTimeout(()=>{const u=app.user;if(!u||!(u.denied||[]).length||(u.role==="admin"&&!u.custom)||u.role==="owner")return;document.querySelectorAll("button").forEach(b=>{if(b.dataset.zact===undefined){b.dataset.zact=btnAct(b)}const a=b.dataset.zact;if(a&&!canAct(a))b.style.display="none"})},120)}).observe(document.documentElement,{childList:true,subtree:true});
 function isDistAccount(){return !!(CLINIC_INFO&&CLINIC_INFO.type==="distributor")}
-function can(perm){if(!app.user)return false;
+function zmFullAdmin(u){return !!u&&(u.role==="owner"||(u.role==="admin"&&!u.custom))}
+function zmMyAccOk(u){return !!u&&(zmFullAdmin(u)||u.myAcc!==false)}
+function zmPhotoOk(u){return !!u&&(zmFullAdmin(u)||u.picOk===true)}
+function zmAvHTML(u,sz){const p=u&&u.photo;return p?'<img src="'+esc(p)+'" style="width:'+sz+'px;height:'+sz+'px;border-radius:50%;object-fit:cover;display:block">':esc(((u&&u.fullName)||"U").trim().charAt(0).toUpperCase())}
+function can(perm){if(!app.user)return false;if(perm==="myaccount")return zmMyAccOk(app.user);
 if(isDistAccount()){const u=app.user;if(["distributor","settings","backup","delete","users"].indexOf(perm)<0)return false;if(u.role==="owner")return true;if(perm==="users")return false;if(u.role==="admin"&&!u.custom)return true;if(u.role==="distributor"&&perm==="distributor")return true;return (u.permissions||[]).indexOf(perm)>=0}if(app.user.role==="owner")return true;if(perm==="users")return false;if(app.user.role==="medicalstore")return perm==="inventory";if(app.user.role==="lab")return perm==="lab";if(app.user.role==="distributor")return perm==="distributor"||(perm==="delete"&&(app.user.permissions||[]).indexOf("delete")>=0);if(app.user.role==="admin"&&!app.user.custom)return true;return (app.user.permissions||[]).indexOf(perm)>=0}
 function backupDue(){const s=app.settings;if(!s.backupReminderDays||!ZC.notif.backup)return false;
 if(!s.lastBackupAt)return app.visits.length>0;
@@ -2394,12 +2398,12 @@ mount('<aside class="sidebar hidden-m" id="sidebar">'+
 '<div class="sb-txt" style="min-width:0;flex:1"><div class="sb-name">ZainMed</div><div class="sb-clinic">'+esc(s.clinicName)+'</div><div class="sb-time">'+esc(s.timing)+'</div></div><button class="sb-collapse" id="sb-collapse" title="Collapse / expand menu" aria-label="Collapse menu">‹</button></div>'+
 '<div class="sb-search"><span>🔍</span><input id="sb-q" type="search" placeholder="Search menu…" autocomplete="off"><kbd>Ctrl K</kbd></div>'+
 '<nav class="sb-nav">'+navItems+'<div class="sb-empty" id="sb-empty" style="display:none">No menu item found</div></nav>'+
-'<div class="sb-foot"><div id="sb-plan"></div><div class="sb-user"><div class="sb-av">'+esc((app.user.fullName||"U").trim().charAt(0).toUpperCase())+'<span class="dot '+(API_OK?"on":"off")+'"></span></div><div class="sb-txt" style="min-width:0"><div class="sb-un">'+esc(app.user.fullName)+'</div><div class="sb-ur">'+esc(app.user.role)+' • '+(API_OK?"Online":"Offline")+'</div></div></div></div></aside>'+
+'<div class="sb-foot"><div id="sb-plan"></div><div class="sb-user"><div class="sb-av" style="overflow:visible">'+(app.user.photo?'<img src="'+esc(app.user.photo)+'" style="width:36px;height:36px;border-radius:50%;object-fit:cover">':esc((app.user.fullName||"U").trim().charAt(0).toUpperCase()))+'<span class="dot '+(API_OK?"on":"off")+'"></span></div><div class="sb-txt" style="min-width:0"><div class="sb-un">'+esc(app.user.fullName)+'</div><div class="sb-ur">'+esc(app.user.role)+' • '+(API_OK?"Online":"Offline")+'</div></div></div></div></aside>'+
 '<div class="main-wrap">'+
 '<header class="topbar"><button class="hamburger" id="hbtn">☰</button>'+
 '<div style="min-width:0;flex:1"><h1 id="page-title">Dashboard</h1><p class="sub">'+esc(s.clinicName)+" • "+esc(s.address)+"</p></div>"+
 zmLangSelect("zm-lang")+'<button class="net-pill on" id="net-pill" title="Sync status">● Online</button><span id="br-slot"></span><div class="clock" id="clock"></div>'+(can("agent")?'<button class="btn btn-primary sm" id="ai-top" style="white-space:nowrap">🤖 AI Agent</button>':"")+
-'<div class="user-chip">'+esc(app.user.fullName)+"<small>"+esc(app.user.role)+"</small></div>"+
+'<div class="user-chip">'+(app.user.photo?'<img src="'+esc(app.user.photo)+'" style="width:30px;height:30px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:8px">':"")+esc(app.user.fullName)+"<small>"+esc(app.user.role)+"</small></div>"+
 '<button class="icon-btn" id="bell-btn" title="Notifications" style="font-size:18px;position:relative">🔔</button>'+'<button class="icon-btn" id="refresh-btn" title="Refresh data" style="font-size:18px">🔄</button><button class="icon-btn" id="logout-btn" title="Logout">⏻</button></header>'+
 '<div id="plan-bar"></div><div id="banner-slot"></div><main class="content" id="page"></main>'+
 '<footer class="app-foot">'+esc(s.clinicName)+" — Management System • All records are stored centrally in the clinic server database (MySQL). Every connected computer sees the same data.</footer></div>");
@@ -4011,14 +4015,27 @@ const act=async(body,msg)=>{if(!await confirmBox({title:"Device logout",message:
 try{const r=await api("POST","/api/me/sessions/revoke",body);toast(r.revoked+" device logged out")}catch(e){toast("Could not log out: "+(e.message||e),"error")}zmSessionsCard()};
 host.querySelectorAll("[data-sess]").forEach(b=>b.onclick=()=>act({id:b.dataset.sess},"Is device ka session band ho jayega."));
 const o=$("#ma-sess-oth");if(o)o.onclick=()=>act({others:true},"Aapke baqi tamam devices logout ho jayenge (ye device chalta rahega).");}
+
+/* PROFILE-PIC-BEGIN */
+function zmPhotoCard(){
+if(!zmPhotoOk(app.user)||isOwner())return;
+const pg=$("#page");if(!pg||$("#ma-photo"))return;
+pg.insertAdjacentHTML("afterbegin",'<div class="card mb" id="ma-photo"><div class="card-h"><div><h2>🖼 Profile picture</h2><div class="sub">Upar kone mein aur sidebar mein nazar aati hai</div></div></div><div class="card-b"><div class="flex g8 aic fw"><div id="ma-pic" style="width:64px;height:64px;border-radius:50%;overflow:hidden;background:var(--slate-100);display:grid;place-items:center;font-weight:800;font-size:24px">'+zmAvHTML(app.user,64)+'</div><label class="btn btn-primary sm" style="cursor:pointer">📤 Tasveer lagayen<input type="file" accept="image/*" id="ma-file" style="display:none"></label>'+(app.user.photo?'<button class="btn btn-outline sm" id="ma-picdel">🗑 Hatayen</button>':"")+'</div></div></div>');
+const save=async img=>{const r=await api("POST","/api/me/photo",{img:img});if(r&&r.user)app.user=Object.assign({},app.user,{photo:r.user.photo||""});toast(img?"Tasveer lag gayi":"Tasveer hat gayi");try{await audit(app.user.username,"PROFILE_PHOTO","users",app.user.id,img?"set":"removed")}catch(e){}pageMyAccount()};
+$("#ma-file").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const ph=await zmPhotoSquare(f,240);await save(ph);zmRefreshAvatars()}catch(x){toast("Tasveer nahi lagi: "+(x.message||x),"error")}};
+const d=$("#ma-picdel");if(d)d.onclick=async()=>{try{await save("");zmRefreshAvatars()}catch(x){toast(x.message||String(x),"error")}}}
+function zmRefreshAvatars(){const u=app.user,chip=document.querySelector(".user-chip");if(chip){const im=chip.querySelector("img");if(u.photo){if(im)im.src=u.photo;else chip.insertAdjacentHTML("afterbegin",'<img src="'+esc(u.photo)+'" style="width:30px;height:30px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:8px">')}else if(im)im.remove()}
+const sb=document.querySelector(".sb-av");if(sb){const dot=sb.querySelector(".dot");sb.innerHTML=(u.photo?'<img src="'+esc(u.photo)+'" style="width:36px;height:36px;border-radius:50%;object-fit:cover">':esc((u.fullName||"U").trim().charAt(0).toUpperCase()))+(dot?dot.outerHTML:"")}}
+/* PROFILE-PIC-END */
 async function pageMyAccount(){
+if(!zmMyAccOk(app.user)){$("#page").innerHTML='<div class="card"><div class="card-b">My Account aap ke liye band hai. Owner se ijazat lein.</div></div>';return}
 $("#page").innerHTML='<div class="card"><div class="card-b">Loading…</div></div>';
 if(isOwner()){$("#page").innerHTML='<div class="card"><div class="card-h"><h2>👤 My Account</h2></div><div class="card-b">You are signed in as the Owner. Use the Owner panel (master page) for owner sessions, and the Security Center for this clinic.</div></div>';return}
 let d;try{d=await api("GET","/api/me/logins")}catch(e){$("#page").innerHTML='<div class="card"><div class="card-b">Could not load: '+esc(e.message||e)+'</div></div>';return}
 const rows=d.rows||[];
 $("#page").innerHTML='<div class="card"><div class="card-h"><div><h2>👤 My Account &amp; Sessions</h2><div class="sub">'+esc(app.user.fullName||app.user.username)+' • '+esc(app.user.role)+(app.user.branch?' • Branch: '+esc(app.user.branch):'')+((app.user.wards||[]).length?' • Wards: '+esc((app.user.wards||[]).map(id=>{const w=(app.leads||[]).find(x=>x.id===id);return w?w.name:id}).join(', ')):'')+(app.user.shiftStart?' • Shift: '+esc((app.user.shiftName||'')+' '+app.user.shiftStart+'–'+app.user.shiftEnd):'')+'</div></div><div class="flex g8 fw"><button class="btn btn-outline sm" id="ma-pw">🔑 Change password</button>'+(app.user.mfaEnabled?'<span class="badge green">MFA ON</span><button class="btn btn-outline sm" id="ma-mrec">🗝 New recovery codes</button>'+(app.user.mfaRequired?'':'<button class="btn btn-warn sm" id="ma-moff">MFA off</button>'):'<button class="btn btn-success sm" id="ma-mon">🔐 MFA on karein</button>')+'<button class="btn btn-warn sm" id="ma-all">Log out from ALL devices</button></div></div><div class="card-b"><p style="font-size:12px;margin-bottom:8px">If you see a login you do not recognise, log out from all devices and ask the Owner to change your password.</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Time</th><th>Device</th><th>IP</th><th>Result</th></tr></thead><tbody>'+
 (rows.length?rows.map(r=>'<tr><td style="font-size:12px;white-space:nowrap">'+esc(r.ts)+'</td><td style="font-size:12px">'+esc(uaLabel(r.ua))+(r.thisDevice?' <span class="badge blue">This device</span>':"")+'</td><td style="font-size:12px">'+esc(r.ip)+'</td><td>'+(Number(r.ok)?'<span class="badge green">'+(r.reason==="ok"?"Login":esc(r.reason||"OK"))+'</span>':'<span class="badge red">Failed</span> <span style="font-size:11px">'+esc(r.reason||"")+'</span>')+'</td></tr>').join(""):'<tr class="empty-row"><td colspan="4">No history yet</td></tr>')+'</tbody></table></div></div></div>';
-$("#ma-pw").onclick=()=>zmPwModal({});zmSessionsCard();
+$("#ma-pw").onclick=()=>zmPwModal({});zmSessionsCard();zmPhotoCard();
 if($("#ma-mon"))$("#ma-mon").onclick=()=>zmMfaSetup({});if($("#ma-moff"))$("#ma-moff").onclick=()=>zmMfaAction("disable");if($("#ma-mrec"))$("#ma-mrec").onclick=()=>zmMfaAction("recovery");
 $("#ma-all").onclick=async()=>{if(!await confirmBox({title:"Log out everywhere",message:"All your sessions, including this one, will be signed out.",confirmText:"Log out all",danger:true}))return;
 try{await api("POST","/api/logout",{all:true})}catch(e){toast("Could not log out: "+(e.message||e),"error");return}
@@ -9032,6 +9049,7 @@ const ov=openModal(u.id?"Edit User — "+u.username:"Add New User",
 '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:6px"><input type="checkbox" id="um-must" '+(u.id?(u.mustChange?"checked":""):"checked")+'> Naya / badla hua password temporary ho — pehle login par user se naya password banwayein</label>'+
 '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:6px"><input type="checkbox" id="um-mfareq" '+(u.mfaRequired?"checked":"")+'> MFA zaroori ho (user ko Authenticator app set karni paregi)</label>'+
 '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:6px"><input type="checkbox" id="um-appr" '+(u.approver?"checked":"")+'> Approver (bare refund / discount ki manzoori de sakta hai)</label><label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:6px"><input type="checkbox" id="um-ver" '+(u.verifier?"checked":"")+'> Verifier (lab report verify kar sakta hai)</label></div>'+
+'<div style="margin:6px 0 12px;border:2px solid #7c3aed;border-radius:10px;padding:10px"><b>👤 My Account / Profile picture</b><label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:8px"><input type="checkbox" id="um-myacc" '+(u.myAcc!==false?"checked":"")+'> My Account &amp; Sessions dekh sakta hai (password, MFA, devices)</label><label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:6px"><input type="checkbox" id="um-picok" '+(u.picOk===true?"checked":"")+'> Apni profile picture khud laga / badal sakta hai</label><div style="font-size:11px;color:var(--slate-500);margin-top:4px">Owner upar "Photo" se kisi ki bhi tasveer khud laga sakta hai. Admin ko dono hamesha milte hain.</div></div>'+
 '<div style="margin:6px 0 12px;border:2px solid #0d9488;border-radius:10px;padding:10px"><b>🧩 Role template</b><div style="font-size:12px;margin:4px 0 8px">Permissions ka set ek baar save karein, phir har naye user par ek click se lagayen.</div><div class="flex g8 fw"><select class="inp" id="um-tpl" style="flex:1;min-width:140px"><option value="">— template chunein —</option></select><button type="button" class="btn btn-outline sm" id="um-tpl-apply">Lagayen</button><button type="button" class="btn btn-outline sm" id="um-tpl-save">💾 Maujooda save</button><button type="button" class="btn btn-outline sm" id="um-tpl-del">🗑</button><button type="button" class="btn btn-outline sm" id="um-tpl-prev">👁 Preview</button></div></div>'+
 '<div><p style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--slate-600);margin-bottom:8px">Module Permissions</p><div id="um-perms"></div></div><div id="um-scope"></div>',
 '<button class="btn btn-neutral" data-close>Cancel</button><button class="btn btn-success" id="um-save">💾 SAVE USER</button>');
@@ -9104,7 +9122,7 @@ if(o.cnic&&!/^\d{5}-?\d{7}-?\d$/.test(o.cnic)){toast("CNIC must be 13 digits (35
 if(o.mobile&&!/^[+\d][\d\s-]{6,16}$/.test(o.mobile)){toast("Mobile number is not valid","error");return null}
 if(!o.staffId){if(u.staffId)o.staffId=u.staffId;else{const mx=app.users.map(x=>parseInt(String(x.staffId||"").replace(/\D/g,""),10)||0).reduce((a,b)=>Math.max(a,b),0);o.staffId="ST-"+String(mx+1).padStart(4,"0")}}
 if(app.users.some(x=>x.id!==u.id&&String(x.staffId||"").toLowerCase()===o.staffId.toLowerCase())){toast("That Staff ID is already used","error");return null}
-o.photo=ov._photo!==undefined?ov._photo:(u.photo||"");return o})();
+o.photo=ov._photo!==undefined?ov._photo:(u.photo||"");o.myAcc=$("#um-myacc",ov).checked;o.picOk=$("#um-picok",ov).checked;return o})();
 if(!pf)return;
 if(u.id===ADMIN_ID){const ao=Object.assign({},u,pf,{permissions:perms.slice(),denied:keepDen(),subAllow:subSave(),custom:true,setAllow:setAllow.slice(),fullName:$("#um-name",ov).value.trim()||u.fullName});await qPut("users",ao);await audit(app.user.username,"UPDATE","users",ao.id,u.username+" (admin permissions)");await loadData();toast("Administrator access updated");ov.remove();pageUsers();return}
 const un=$("#um-user",ov).value.trim(),pw=$("#um-pass",ov).value.trim();
