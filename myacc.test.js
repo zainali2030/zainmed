@@ -33,3 +33,15 @@ test("photo route: only allowed users, valid small images, owner blocked", async
   r = await run(null, { img: IMG }, true); assert.equal(r.res.code, 403);
   r = await run(null, { img: IMG }); assert.equal(r.res.code, 404);
 });
+
+/* self-signup hospital ka admin: Users page ki ijazat (selfOwner), baqi admin ko nahi */
+test("selfOwner admin gets users perm; plain admin and staff do not", () => {
+  const SECX = require("./security.js");
+  const selfAdm = { role: "admin", selfOwner: true, permissions: [] };
+  const oldAdm = { role: "admin", permissions: [] };
+  const staff = { role: "receptionist", selfOwner: true, permissions: ["users"] };
+  assert.equal(SECX.canUser(selfAdm, "users", "clinic"), true);
+  assert.equal(SECX.canUser(oldAdm, "users", "clinic"), false);
+  assert.equal(SECX.canUser(staff, "users", "clinic"), false);
+  assert.equal(SECX.canUser({ role: "owner" }, "users", "clinic"), true);
+});

@@ -99,7 +99,7 @@ function isDistClinic(clinicType) { return clinicType === "distributor"; }
 function canUser(user, perm, clinicType) {
   if (!user) return false;
   if (user.role === "owner") return true;
-  if (perm === "users") return false;
+  if (perm === "users") return user.role === "admin" && user.selfOwner === true;   /* self-signup hospital ka malik apna staff khud banata hai */
   if (isDistClinic(clinicType)) {
     if (["distributor", "settings", "backup", "delete", "users"].indexOf(perm) < 0) return false;
     if (user.role === "admin" && !user.custom) return true;

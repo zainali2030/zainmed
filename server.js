@@ -218,6 +218,7 @@ async function syncAdmin(c) {
     fullName: c.owner_name ? c.owner_name : c.admin_user + " (Administrator)", role: "admin",
     permissions: ALL_PERMS.filter(p => p !== "users" && p !== "settings"), active: true, createdAt: "2025-01-01T00:00:00.000Z"
   };
+  if (c.source === "self") user.selfOwner = true;   /* sirf self-signup hospital ke malik ko Users page */
   /* pehle ka tokenVersion / logout list barkarar rakho (warna har server start par logout wapis "khul" jata); password badla ho to purane sessions band */
   const [oldRows] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='users' AND id=?", [c.code, ADMIN_ID]);
   const old = oldRows.length ? parseRow(oldRows[0]) : null;
@@ -2201,6 +2202,7 @@ const DELETE_NEEDS_PERM = new Set(["trash","patients","visits","payments","docto
 /* users store: password hamesha hash ho kar jata hai; khali password = purana wala barkarar */
 async function prepUser(code, u) {
   u = Object.assign({}, u); delete u.passwordHash;
+  delete u.selfOwner;   /* browser ye flag nahi laga sakta; sirf server (syncAdmin) lagata hai */
   const [r] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='users' AND id=?", [code, recId(u)]);
   const old = r.length ? parseRow(r[0]) : null;
   if (u.password && !SEC.isHashed(u.password)) {
@@ -2215,6 +2217,7 @@ async function prepUser(code, u) {
     u.tokenVersion = old ? Number(old.tokenVersion) || 0 : 0;           /* browser yeh fields khud nahi badal sakta */
     u.rev = old && Array.isArray(old.rev) ? old.rev : []; u.sessions = old && Array.isArray(old.sessions) ? old.sessions : [];
   }
+  if (old && old.selfOwner === true && recId(u) === ADMIN_ID) u.selfOwner = true;
   if (old && old.mfa) u.mfa = old.mfa; else delete u.mfa;   /* MFA secret browser se nahi badalta; reset sirf Owner ke route se */
   delete u.mfaEnabled;
   Object.assign(u, SCOPE.cleanScope(u));   /* branch / wards / shift saaf */
@@ -2886,6 +2889,7 @@ app.put("/api/:store", async (req, res) => {
     if (req.params.store === "inventory") { const iErr = await invGuard(req, req.body); if (iErr) return res.status(iErr.code || 400).json({ error: iErr.msg }); }
     if (req.params.store === "inventory") { const bErr = await invBranchPrep(req, req.body); if (bErr) return res.status(bErr.code || 400).json({ error: bErr.msg }); }
     { const uErr = await uniqGuard(req, req.params.store, req.body, id); if (uErr) return res.status(409).json({ error: uErr, code: "DUPLICATE" }); }
+    if (req.params.store === "users" && !req.owner && req.body && String(req.body.role) === "owner") return res.status(403).json({ error: "Owner role can only be assigned by the software owner." });
     let body = req.params.store === "users" ? await prepUser(req.clinic, req.body) : req.body;
     let oldRec = null;
     const branchStore = req.maxBranches > 1 && (SCOPE.BRANCH_STORES.indexOf(req.params.store) >= 0 || (req.params.store === "hms" && body && !body.admissionId) || (req.params.store === "inventory" && body && SCOPE.INV_BRANCH_KINDS.indexOf(body.kind) >= 0));
@@ -2966,6 +2970,7 @@ app.post("/api/:store/bulk", async (req, res) => {
       { const lErr = await leaveGuard(req, req.params.store, obj); if (lErr) return res.status(403).json({ error: lErr }); }
       if (req.params.store === "inventory") { const iErr = await invGuard(req, obj); if (iErr) return res.status(iErr.code || 400).json({ error: iErr.msg }); }
       if (req.params.store === "inventory") { const bErr = await invBranchPrep(req, obj); if (bErr) return res.status(bErr.code || 400).json({ error: bErr.msg }); }
+      if (req.params.store === "users" && !req.owner && obj && String(obj.role) === "owner") return res.status(403).json({ error: "Owner role can only be assigned by the software owner." });
       if (req.params.store === "users") obj = await prepUser(req.clinic, obj);
       if (req.params.store === "audit") obj = Object.assign({}, obj, { user: req.user.username, ts: new Date().toISOString() });
       const data = JSON.stringify(obj);
