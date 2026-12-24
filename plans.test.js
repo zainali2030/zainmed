@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
-const P = require("../plans");
+const P = require("./plans");
 
 const cfg = P.normalizePlans(null);
 
@@ -47,4 +47,17 @@ test("month end handling", () => { assert.strictEqual(P.addMonths("2026-01-31", 
 test("startExpiry", () => {
   assert.strictEqual(P.startExpiry("trial", "2026-12-03", cfg), "2027-01-02");
   assert.strictEqual(P.startExpiry("lifetime", "2026-12-03", cfg), null);
+});
+
+test("self-signup trial: precise to the millisecond from trial_end_ms (server time), paid plan ignores it", () => {
+  const P = require("./plans.js"); const cfg = Object.assign({}, P.normalizePlans(), { _nowMs: 1000000 });
+  const base = { plan: "trial", expiry: "2099-01-01", clinic_type: "clinic" };
+  const live = P.planStatus(Object.assign({}, base, { trial_end_ms: 1000000 + 3600000 }), cfg, "2026-01-01");
+  assert.equal(live.expired, false); assert.equal(live.readOnly, false); assert.equal(live.msLeft, 3600000); assert.equal(live.trialEndMs, 4600000); assert.equal(live.daysLeft, 1);
+  const edge = P.planStatus(Object.assign({}, base, { trial_end_ms: 1000000 }), cfg, "2026-01-01");
+  assert.equal(edge.expired, true); assert.equal(edge.readOnly, true);
+  const past = P.planStatus(Object.assign({}, base, { trial_end_ms: 1000000 - 1 }), cfg, "2026-01-01"); assert.equal(past.readOnly, true); assert.ok(past.daysLeft < 0);
+  const paid = P.planStatus({ plan: "basic", expiry: "2099-01-01", trial_end_ms: 1 }, cfg, "2026-01-01"); assert.equal(paid.expired, false); assert.equal(paid.trialEndMs, null);
+  const old = P.planStatus({ plan: "trial", expiry: "2025-01-01" }, cfg, "2026-01-01"); assert.equal(old.expired, true); assert.equal(old.trialEndMs, null);   /* purane (manual) trials waise hi */
+  const old2 = P.planStatus({ plan: "trial", expiry: "2027-01-01", trial_end_ms: null }, cfg, "2026-01-01"); assert.equal(old2.expired, false);
 });

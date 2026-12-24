@@ -28,7 +28,9 @@
           "webhooks.js",
           "departments.js", "scope.js",
           "security.js",
-          "plans.js"
+          "plans.js",
+          "signup.js",
+          "mailer.js"
         ]
       }
     }

@@ -257,3 +257,53 @@ Not tested: real TiDB DELETE ... IN (...) on live data.
 | Real server-side PDF generator | Deliberately NOT built (would store/transfer MB); PDF/slip stay browser-made |
 | Patient/Doctor portal, DICOM, payroll tax/EOBI, automatic cloud upload | Not built (see Module Guide → Planned) |
 | Live TiDB, real phone, large real backup (memory on phone) | Pending |
+
+## v107 — Clean Clinical design (design option A) applied
+| Item | Status |
+|---|---|
+| Clean Clinical layer on top of Premium look: hospital-white surfaces, calm teal accent (all former blue accents -> teal), white sidebar with teal active pill, flat white bottom nav, solid teal hero, no rainbow glow, light login with teal side panel | Screenshots reviewed: laptop (dashboard, finance, login) and phone (dashboard, finance, login); no horizontal overflow |
+| Settings → Appearance → "Clean Clinical design" switch (default ON; OFF = previous navy premium look); applies in Light scheme only, dark scheme unchanged | Passed (class toggle verified in Chromium) |
+| No logic / data / API change (CSS + one cfg flag `clinical`) | By design |
+| Not yet reviewed on real iPhone/Android/iPad, and not every module page checked one by one | Pending |
+
+## v108 — Token Display (Appointments → 📺 TOKEN DISPLAY)
+- Fullscreen "now serving" screen per doctor, derived from today's appointments queue (no new storage, no public endpoint, login required).
+- Patient privacy: only first name + initial shown. Auto-refresh every 12 s.
+- Passed: Chromium logic test (tvCompute/tvHTML: now/next order, cancelled ignored, name masked, empty state), page loads without JS errors.
+- Pending: real TV/tablet check, live data.
+
+## v109 — Prescription Templates (New Visit → Structured Medication Prescription)
+- New store `rxtemplates` (server STORES + security.js read/write perms: newvisit/emr). Included in backup/restore automatically. Template "hatana" = active:false (no hard delete), audit RXTPL_SAVE / RXTPL_REMOVE.
+- Template: name, doctor (ya poore clinic ke liye), dawaiyan (medicine/dose/frequency/duration/instructions). Lagane par duplicate dawai skip, baad mein edit ho sakti hai. Koi dawai khud suggest nahi hoti.
+- Passed: npm test 122/122, Chromium logic test (visibility per doctor, clean), Chromium UI test (save → lagana → duplicate nahi → hatana).
+- Pending: live server par asli doctor user se test (permission), phone par look.
+
+## v110 — My Account & Profile picture permissions
+- User modal: do naye tick: "My Account dekh sakta hai" (purane users ke liye pehle se ON, yaani kuch nahi badla) aur "Apni profile picture laga sakta hai" (default OFF). Owner / poora admin ko dono hamesha.
+- Server enforce: /api/me/sessions, /sessions/revoke, /logins band agar My Account off; naya POST /api/me/photo sirf ijazat walay (ya admin) ke liye, sirf jpeg/png/webp data-URL, max ~120 KB; owner users ki photo Users modal se lagata hai.
+- Password badalna / MFA band nahi kiye (forced password change aur security ke liye zaroori).
+- Photo upar user-chip aur sidebar avatar mein nazar aati hai.
+- Passed: npm test 124/124 (naya myacc.test.js), Chromium: myacc UI test, ui_users (naye checkboxes save), page syntax.
+- Pending: live par asli user se (My Account chhupna, photo lagana), phone look.
+
+## v111 — PHASE 1: Self-registration + Email OTP + 72-hour Free Trial
+Status key: PASSED = sandbox mein chala; PENDING = live (MySQL/TiDB, asli Gmail, asli phone) par aap ko chalana hai.
+
+| # | Requirement | Result |
+|---|---|---|
+| 1 | Self-registration (naam, email, mobile +92, password+confirm, terms, hospital wizard, unique Hospital ID) | PASSED (signup.test.js, ui_signup.js: poora wizard asli service logic ke saath) |
+| 2 | Email OTP: expiry, resend + cooldown + cap, ghalat attempts lock, abuse limits, HMAC-hashed OTP | PASSED (signup.test.js) |
+| 3 | Automatic 72h trial (server time, Owner se badalne wala) | PASSED (signup.test.js, plans.test.js) |
+| 4 | Server-side countdown (trial_end_ms, /api/plan msLeft + serverNow; client banner device clock par nahi) | PASSED (plans.test.js, ui_trialbar.js) |
+| 5 | Duplicate-trial prevention (email incl. Gmail dots/+alias, mobile, hospital+city, IP/din cap; permanent ledger) | PASSED (signup.test.js) |
+| 6 | Automatic expiry (har request par planStatus; read-only, data safe) + reminder/expired emails (cron) | PASSED logic (plans.test.js, signup.server.test.js); cron/asli email PENDING |
+| 7 | Owner Panel: trial ghante, OTP/limits settings, email status + test email, trial barhana, trial-lock hatana | PASSED (ui_master_reg.js, route/SQL checks); live PENDING |
+| 8 | Owner Panel mein naye hospitals ki info (owner, email verified?, mobile, shehar, qisam, IP, trial baqi) + Naye Signups tab | PASSED (ui_master_reg.js) |
+| 9 | Hospital Owner ka alag account/dashboard (clinic admin role, apni clinic ka alag data) | PASSED logic; live login PENDING |
+| 10 | Existing plans/pricing integration (trial plan ki limits Plans & Prices se, upgrade purane Plan page se) | PASSED (plan 'trial' reuse; koi pricing hardcode nahi) |
+
+Automated: `npm test` 141/141 (naye: signup 8, mailer 5, signup.server 3, plans +1). Chromium: ui_signup (wizard: validation errors, OTP ghalat/sahi, hospital step, success + dashboard entry, duplicate email), ui_master_reg, ui_trialbar. Regression: ui_users, ui_myacc, ui_guide, ui_fin, ui_porecv, ui_leave, ui_rxt2, ui_tv, chk.js sab pass.
+SMTP client: fake SMTP server (plain + implicit TLS 465 with self-signed cert) par AUTH LOGIN, ghalat password, rejected recipient, header-injection tests pass. STARTTLS (587) aur Resend/Brevo sirf mock-fetch se test hue.
+
+Safety: migration v8 additive hai (do naye tables + clinics ke naye columns, koi purani row/password nahi badla); chalne se pehle app khud automatic backup leta hai. Purane clinics: source='manual', trial_end_ms NULL => bilkul pehle jaisa. Owner panel se plan/expiry badalne par hi ghanton wali ghari band hoti hai.
+NOT built in Phase 1 (jaisa agree hua): mobile OTP, Google Sign-In, online payment, invoices, subscription dashboard, SMS.

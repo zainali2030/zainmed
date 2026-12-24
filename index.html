@@ -1169,11 +1169,14 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
 
 /* ===== PLAN: trial / paid ka banner aur "Plan & Usage" page ===== */
 function planWA(txt){const m=String((app.plan&&app.plan.contact)||"").match(/0?3\d{9}/);const n=m?"92"+m[0].replace(/^0/,""):"923702906075";return "https://wa.me/"+n+"?text="+encodeURIComponent(txt)}
+function zmFmtLeft(ms){ms=Math.max(0,ms);const m=Math.floor(ms/60000),h=Math.floor(m/60),d=Math.floor(h/24);return d>=2?d+" din "+(h%24)+" ghante":h>=1?h+" ghante "+(m%60)+" minute":m+" minute"}
 function drawPlanBar(){try{zmPlanCard()}catch(e){}try{brDraw()}catch(e){}const el=document.getElementById("plan-bar");if(!el)return;const pl=app.plan;
 if(!pl||pl.lifetime||(app.user&&app.user.role==="owner")){el.innerHTML="";return}
 const wa=planWA("Assalam o Alaikum, mujhe "+(CLINIC||"")+" ZainMed plan needs to be renewed / upgraded.");
 let h="";
 if(pl.readOnly)h='<div style="margin:8px 12px;padding:10px 14px;border-radius:14px;background:#fff1f2;border:1px solid #fecdd3;color:#9f1239;font-weight:700;font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:200px">⛔ Your '+esc(pl.name)+' plan has expired. You can only view data now; new data will not be saved.</span><a class="btn btn-success sm" href="'+wa+'" target="_blank" rel="noopener">💬 Renew</a></div>';
+else if(pl.plan==="trial"&&pl.msLeft!=null&&pl.trialEndMs){if(pl.__at===undefined)pl.__at=performance.now();const L=()=>pl.msLeft-(performance.now()-pl.__at);const l0=L(),hot=l0<=86400000;h='<div style="margin:8px 12px;padding:9px 14px;border-radius:14px;background:'+(hot?"#fffbeb":"#eff6ff")+';border:1px solid '+(hot?"#fde68a":"#bfdbfe")+';color:'+(hot?"#92400e":"#1e40af")+';font-weight:700;font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:200px">🎁 Free Trial: <b id="zr-left">'+zmFmtLeft(l0)+'</b> baqi</span><button type="button" class="btn btn-outline sm" id="plan-go">💳 Plan &amp; Usage</button></div>';
+clearInterval(window._zmTrT);window._zmTrT=setInterval(async()=>{const l=L(),e2=document.getElementById("zr-left");if(l<=0){clearInterval(window._zmTrT);try{app.plan=await api("GET","/api/plan")||app.plan}catch(x){}drawPlanBar();toast("Free trial khatam ho gaya — ab sirf dekha ja sakta hai. Plan le lein.","warn");return}if(e2)e2.textContent=zmFmtLeft(l)},30000)}
 else if(pl.daysLeft!==null&&(pl.plan==="trial"||pl.daysLeft<=7))h='<div style="margin:8px 12px;padding:9px 14px;border-radius:14px;background:'+(pl.daysLeft<=7?"#fffbeb":"#eff6ff")+';border:1px solid '+(pl.daysLeft<=7?"#fde68a":"#bfdbfe")+';color:'+(pl.daysLeft<=7?"#92400e":"#1e40af")+';font-weight:700;font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:200px">'+(pl.plan==="trial"?"🎁 Free Trial":"⏳ "+esc(pl.name)+" plan")+': <b>'+pl.daysLeft+' days left</b></span><button type="button" class="btn btn-outline sm" id="plan-go">💳 Plan &amp; Usage</button></div>';
 el.innerHTML=h;const b=document.getElementById("plan-go");if(b)b.onclick=()=>go("plan");try{zmPlanCard()}catch(e){}}
 
@@ -2252,6 +2255,83 @@ function mount(html){
 $("#root").innerHTML='<div id="app"></div><div class="backdrop" id="backdrop"></div><div id="toasts"></div>';
 $("#app").innerHTML=html;
 }
+/* ============ SELF-SIGNUP WIZARD (Phase 1): register -> email OTP -> hospital -> 72h trial -> dashboard ============ */
+/* ZR-BEGIN */
+const ZR_CSS='#zr{position:fixed;inset:0;z-index:99990;background:#F6F8FA;overflow:auto;font-family:inherit;color:#0f172a}#zr .zr-top{background:#0F766E;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:18px}#zr .zr-top button{background:#fff;color:#0F766E;border:0;border-radius:8px;padding:7px 12px;font-weight:800;cursor:pointer}#zr .zr-box{max-width:480px;margin:18px auto;padding:0 14px 40px}#zr .zr-card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:20px;box-shadow:0 6px 24px rgba(15,23,42,.06)}#zr h2{margin:0 0 4px;font-size:20px}#zr .zr-sub{font-size:13px;color:#64748b;margin-bottom:14px;line-height:1.6}#zr .zr-steps{display:flex;gap:6px;margin:0 0 14px}#zr .zr-steps i{flex:1;height:5px;border-radius:5px;background:#e2e8f0}#zr .zr-steps i.on{background:#0F766E}#zr .field{margin-bottom:12px}#zr label{font-size:12px;font-weight:700;color:#334155;display:block;margin-bottom:4px}#zr .zr-err{display:none;background:#fff1f2;border:1px solid #fecdd3;color:#9f1239;border-radius:8px;padding:9px 12px;font-size:13px;font-weight:600;margin-bottom:12px}#zr .zr-otp{font-size:28px;letter-spacing:10px;text-align:center;font-weight:800}#zr .zr-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}#zr .zr-kv{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #f1f5f9;font-size:14px}#zr .zr-kv b{word-break:break-all;text-align:right}@media(max-width:420px){#zr .zr-row{grid-template-columns:1fr}}';
+async function zmRegister(){
+if(document.getElementById("zr"))return;
+if(!document.getElementById("zr-css")){const st=document.createElement("style");st.id="zr-css";st.textContent=ZR_CSS;document.head.appendChild(st)}
+const ov=document.createElement("div");ov.id="zr";document.body.appendChild(ov);
+const S={cfg:null,token:"",email:"",masked:"",hosp:null,logo:"",timer:null,left:0};
+const close=()=>{clearInterval(S.timer);ov.remove()};
+const call=(p,b)=>api("POST","/api/signup/"+p,b,{noAuth:true,force:true,timeout:25000});
+const shell=(step,inner)=>{ov.innerHTML='<div class="zr-top"><span>🏥 ZainMed — Naya Hospital</span><button type="button" id="zr-x">✕ Band</button></div><div class="zr-box"><div class="zr-steps">'+[1,2,3,4].map(i=>'<i class="'+(i<=step?"on":"")+'"></i>').join("")+'</div><div class="zr-card">'+inner+'</div></div>';ov.querySelector("#zr-x").onclick=close;ov.scrollTop=0};
+const err=m=>{const e=ov.querySelector("#zr-err");if(e){e.style.display=m?"block":"none";e.textContent=m||""}};
+const busy=(b,on,t)=>{if(!b)return;if(on){b.dataset.t=b.textContent;b.disabled=true;b.textContent=t||"Intezar…"}else{b.disabled=false;if(b.dataset.t)b.textContent=b.dataset.t}};
+shell(1,'<div class="zr-sub">Load ho raha hai…</div>');
+try{S.cfg=await api("GET","/api/signup/config",undefined,{noAuth:true,force:true})}catch(e){shell(1,'<h2>Registration</h2><div class="zr-sub" style="color:#9f1239">'+esc(e.net?"Internet nahi hai.":e.message)+'</div>');return}
+if(!S.cfg.enabled){shell(1,'<h2>Registration band hai</h2><div class="zr-sub">Naye registrations abhi band hain. Software provider se rabta karein.</div>');return}
+const hrs=S.cfg.trialHours;
+const step1=()=>{
+shell(1,'<h2>Account banayein</h2><div class="zr-sub">Aap ka <b>'+hrs+' ghante ka free trial</b> shuru hoga. Pehle apni email verify hogi.</div><div id="zr-err" class="zr-err"></div>'+
+(S.cfg.mailReady?'':'<div class="zr-err" style="display:block">⚠ Email service abhi set nahi hui — code nahi ja sakta. Software provider se rabta karein.</div>')+
+'<div class="field"><label>Poora naam *</label><input class="inp" id="zr-name" autocomplete="name" maxlength="80"></div>'+
+'<div class="field"><label>Email (Gmail ya koi bhi asli email) *</label><input class="inp" id="zr-email" type="email" autocomplete="email" inputmode="email" maxlength="120"></div>'+
+'<div class="field"><label>Mobile (country code ke saath) *</label><input class="inp" id="zr-mob" type="tel" autocomplete="tel" inputmode="tel" value="+92" maxlength="20"></div>'+
+'<div class="zr-row"><div class="field"><label>Password *</label><input class="inp" id="zr-pw" type="password" autocomplete="new-password"></div><div class="field"><label>Password dobara *</label><input class="inp" id="zr-pw2" type="password" autocomplete="new-password"></div></div>'+
+'<label style="display:flex;gap:8px;align-items:center;font-weight:600;margin-bottom:12px"><input type="checkbox" id="zr-show"> Password dikhayen</label>'+
+'<label style="display:flex;gap:8px;align-items:flex-start;font-weight:600;line-height:1.5;margin-bottom:14px"><input type="checkbox" id="zr-terms" style="margin-top:3px"> <span>Main <a href="#" id="zr-tl">Terms &amp; Conditions</a> qabool karta/karti hoon.</span></label>'+
+'<button class="btn btn-primary lg block" id="zr-go">📧 Verification code bhejein</button><div class="zr-sub" style="margin:12px 0 0;text-align:center">Pehle se account hai? <a href="#" id="zr-back">Login karein</a></div>');
+ov.querySelector("#zr-show").onchange=e=>{ov.querySelector("#zr-pw").type=ov.querySelector("#zr-pw2").type=e.target.checked?"text":"password"};
+ov.querySelector("#zr-back").onclick=e=>{e.preventDefault();close()};
+ov.querySelector("#zr-tl").onclick=e=>{e.preventDefault();openModal("Terms & Conditions",'<div style="font-size:13px;line-height:1.8">1. ZainMed ek software service hai; mareezon ka data aap ki zimmedari mein hai aur aap ka hi rehta hai.<br>2. Free trial ke baad data delete nahi hota; plan lene tak sirf dekhna chalta hai.<br>3. Ek email / mobile / hospital par sirf ek free trial milta hai.<br>4. Apna password mehfooz rakhein; staff ke accounts ki zimmedari hospital owner ki hai.<br>5. Ghalat istemal ya jhooti maloomat par account band kiya ja sakta hai.<br>6. Service mein behtari ke liye shartein badli ja sakti hain; bari tabdeeli par aap ko ittela di jaye gi.</div>')};
+ov.querySelector("#zr-go").onclick=async e=>{
+const b=e.currentTarget;err("");const v=id=>ov.querySelector("#zr-"+id).value;
+const body={fullName:v("name"),email:v("email"),mobile:v("mob"),password:v("pw"),confirm:v("pw2"),terms:ov.querySelector("#zr-terms").checked};
+busy(b,true,"Code bhej rahe hain…");
+try{const r=await call("start",body);S.token=r.signupToken;S.email=body.email;S.masked=r.emailMasked;S.ttl=r.otpTtlMin;S.left=r.resendAfterSec;step2()}
+catch(x){busy(b,false);err(x.net?"Internet nahi hai.":x.message)}}};
+const tick=()=>{clearInterval(S.timer);const upd=()=>{const b=ov.querySelector("#zr-resend");if(!b){clearInterval(S.timer);return}if(S.left>0){b.disabled=true;b.textContent="Naya code "+S.left+" second baad";S.left--}else{b.disabled=false;b.textContent="🔁 Naya code bhejein";clearInterval(S.timer)}};upd();S.timer=setInterval(upd,1000)};
+const step2=()=>{
+shell(2,'<h2>Email verify karein</h2><div class="zr-sub"><b>'+esc(S.masked)+'</b> par 6 ankon ka code bheja gaya hai. Ye <b>'+S.ttl+' minute</b> tak chalega. Spam / Promotions folder bhi dekh lein.</div><div id="zr-err" class="zr-err"></div>'+
+'<div class="field"><input class="inp zr-otp" id="zr-otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••"></div>'+
+'<button class="btn btn-primary lg block" id="zr-ver">✅ Verify karein</button>'+
+'<button class="btn btn-outline block" id="zr-resend" style="margin-top:10px" disabled></button><div class="zr-sub" style="margin:12px 0 0;text-align:center"><a href="#" id="zr-chg">Email ghalat hai? Dobara shuru karein</a></div>');
+const o=ov.querySelector("#zr-otp");o.focus();o.oninput=()=>{o.value=o.value.replace(/\D/g,"").slice(0,6)};
+ov.querySelector("#zr-chg").onclick=e=>{e.preventDefault();S.token="";step1()};
+ov.querySelector("#zr-ver").onclick=async e=>{const b=e.currentTarget;err("");busy(b,true,"Check ho raha hai…");
+try{await call("verify",{signupToken:S.token,otp:o.value});clearInterval(S.timer);step3()}catch(x){busy(b,false);err(x.net?"Internet nahi hai.":x.message)}};
+ov.querySelector("#zr-resend").onclick=async e=>{const b=e.currentTarget;err("");b.disabled=true;
+try{const r=await call("resend",{signupToken:S.token});S.left=r.resendAfterSec;S.ttl=r.otpTtlMin;toast("Naya code bhej diya","success");tick()}catch(x){err(x.net?"Internet nahi hai.":x.message);if(x.retryAfter)S.left=x.retryAfter;tick()}};
+tick()};
+const step3=()=>{
+const h=S.hosp||{};
+shell(3,'<h2>Hospital / Clinic ki tafseel</h2><div class="zr-sub">✅ Email verify ho gayi. Ab apne hospital ki maloomat likhein.</div><div id="zr-err" class="zr-err"></div>'+
+'<div class="field"><label>Hospital / Clinic ka naam *</label><input class="inp" id="zr-hn" maxlength="120" value="'+esc(h.hospitalName||"")+'"></div>'+
+'<div class="field"><label>Qisam *</label><select class="inp" id="zr-ht">'+(S.cfg.hospitalTypes||[]).map(t=>'<option'+(h.hospitalType===t?" selected":"")+'>'+esc(t)+'</option>').join("")+'</select></div>'+
+'<div class="field"><label>Pata *</label><input class="inp" id="zr-ad" maxlength="250" value="'+esc(h.address||"")+'"></div>'+
+'<div class="zr-row"><div class="field"><label>Shehar *</label><input class="inp" id="zr-ci" maxlength="60" value="'+esc(h.city||"")+'"></div><div class="field"><label>Mulk *</label><input class="inp" id="zr-co" maxlength="60" value="'+esc(h.country||"Pakistan")+'"></div></div>'+
+'<div class="field"><label>Logo (zaroori nahi)</label><input type="file" id="zr-logo" accept="image/*"><div class="zr-sub" id="zr-lgs" style="margin:4px 0 0">'+(S.logo?"Logo lag gaya ✔":"")+'</div></div>'+
+'<button class="btn btn-primary lg block" id="zr-fin">🎁 '+hrs+' ghante ka free trial shuru karein</button>');
+ov.querySelector("#zr-logo").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{S.logo=await xrResize(f,360,0.82);ov.querySelector("#zr-lgs").textContent="Logo lag gaya ✔"}catch(x){S.logo="";err("Logo nahi lagi: "+(x.message||x))}};
+ov.querySelector("#zr-fin").onclick=async e=>{const b=e.currentTarget;err("");const v=id=>ov.querySelector("#zr-"+id).value;
+S.hosp={hospitalName:v("hn"),hospitalType:v("ht"),address:v("ad"),city:v("ci"),country:v("co")};
+busy(b,true,"Hospital ban raha hai…");
+try{const r=await call("complete",Object.assign({signupToken:S.token,logo:S.logo||undefined},S.hosp));S.res=r;step4()}
+catch(x){busy(b,false);err(x.net?"Internet nahi hai.":x.message)}}};
+const step4=()=>{
+const r=S.res,end=new Date(r.trialEndMs);
+shell(4,'<h2>🎉 Mubarak! Aap ka hospital tayyar hai</h2><div class="zr-sub">Ye maloomat note kar lein — login ke liye zaroori hain. Ye email par bhi bhej di gayi hai'+(r.welcomeEmailSent?"":" (email abhi nahi ja saki)")+'.</div>'+
+'<div class="zr-kv"><span>Hospital ID</span><b>'+esc(r.code)+'</b></div><div class="zr-kv"><span>Username</span><b>'+esc(r.username)+'</b></div><div class="zr-kv"><span>Password</span><b>jo aap ne banaya</b></div><div class="zr-kv"><span>Free trial</span><b>'+r.trialHours+' ghante</b></div><div class="zr-kv" style="border:0"><span>Trial khatam</span><b>'+esc(end.toLocaleString())+'</b></div>'+
+'<button class="btn btn-primary lg block" id="zr-dash" style="margin-top:16px">🚀 Dashboard kholein</button>');
+ov.querySelector("#zr-dash").onclick=async e=>{const b=e.currentTarget;busy(b,true,"Khul raha hai…");
+try{const res=r.login,code=r.code;CLINIC=code;CLINIC_INFO=Object.assign({name:S.hosp.hospitalName,address:S.hosp.address,phone:""},res.clinic||{});try{localStorage.setItem("mcms_clinic",code);localStorage.setItem("zm_info_"+code,JSON.stringify(CLINIC_INFO))}catch(x){}
+await obLoad();setToken(res.token);const u=res.user;app.user=u;sessionStorage.setItem("abraj_session_user",u.id);
+try{await seed()}catch(se){console.warn("seed skipped:",se&&se.message)}
+await loadData();try{await audit(u.username,"LOGIN","users",u.id,"Signed in (new registration)")}catch(x){}
+close();go(zmLanding())}catch(x){busy(b,false);toast("Dashboard nahi khula: "+(x.message||x)+". Login page se Hospital ID ke saath login karein.","error")}}};
+step1()}
+/* ZR-END */
 /* ---------------- LOGIN ---------------- */
 function renderLogin(msg){
 removeChrome();
@@ -2269,7 +2349,8 @@ mount('<div class="login-wrap"><div class="login-card">'+
 '<div class="lg-opts"><label><input type="checkbox" id="lg-rem"> Remember me</label><a href="#" id="lg-forgot">Forgot password?</a></div>'+
 '<div id="lg-err" style="display:none;background:var(--red-bg);border:1px solid var(--red-bd);color:#9f1239;border-radius:8px;padding:9px 12px;font-size:13px;font-weight:600;margin-bottom:12px"></div>'+
 '<button class="btn btn-primary lg block" id="lg-btn">SIGN IN</button></form>'+
-'<div style="margin-top:18px;font-size:12px;color:var(--slate-500);text-align:center;line-height:1.7">All staff accounts are created by the clinic Admin.<br>To log in, just enter your Username and Password.</div><div style="margin-top:10px;font-size:11px;color:var(--slate-400);text-align:center">Contact the clinic administrator for the Clinic ID / access link.</div></div></div></div>');
+'<div style="margin-top:18px;font-size:12px;color:var(--slate-500);text-align:center;line-height:1.7">All staff accounts are created by the clinic Admin.<br>To log in, just enter your Username and Password.</div><div style="margin-top:10px;font-size:11px;color:var(--slate-400);text-align:center">Contact the clinic administrator for the Clinic ID / access link.</div><div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--slate-200,#e2e8f0);text-align:center"><div style="font-size:12px;color:var(--slate-500);margin-bottom:8px">Naya hospital ya clinic hai?</div><button type="button" class="btn btn-outline" id="lg-reg">🏥 Register karein — free trial</button></div></div></div></div>');
+{const rb=$("#lg-reg");if(rb)rb.onclick=()=>zmRegister()}
 (function(){const eye=$("#lg-eye"),pw=$("#lg-pass"),rem=$("#lg-rem"),un=$("#lg-user");
 if(eye)eye.onclick=()=>{const show=pw.type==="password";pw.type=show?"text":"password";eye.textContent=show?"🙈":"👁";eye.setAttribute("aria-label",show?"Hide password":"Show password")};
 try{const r=localStorage.getItem("zm_rem_user");if(r&&un&&!un.value){un.value=r;rem.checked=true}}catch(x){}

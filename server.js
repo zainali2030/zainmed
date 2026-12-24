@@ -24,6 +24,8 @@ const TZ_MIN = Number.isFinite(Number(process.env.CLINIC_TZ_OFFSET_MIN)) && proc
 const { AsyncLocalStorage } = require("async_hooks");
 const reqCtx = new AsyncLocalStorage();
 const PLANS = require("./plans");
+const SIGNUP = require("./signup");
+const MAILER = require("./mailer");
 
 /* ---------- CONFIG: config.json ya environment variables ---------- */
 let CFG = {};
@@ -213,7 +215,7 @@ async function migratePasswords() {
 async function syncAdmin(c) {
   const user = {
     id: ADMIN_ID, username: c.admin_user, password: SEC.isHashed(c.admin_pass) ? c.admin_pass : SEC.hashPasswordSync(c.admin_pass),
-    fullName: c.admin_user + " (Administrator)", role: "admin",
+    fullName: c.owner_name ? c.owner_name : c.admin_user + " (Administrator)", role: "admin",
     permissions: ALL_PERMS.filter(p => p !== "users" && p !== "settings"), active: true, createdAt: "2025-01-01T00:00:00.000Z"
   };
   /* pehle ka tokenVersion / logout list barkarar rakho (warna har server start par logout wapis "khul" jata); password badla ho to purane sessions band */
@@ -244,7 +246,7 @@ async function getClinic(code) {
   const hit = clinicCache.get(code);
   if (hit && Date.now() - hit.t < 10000) return hit.v;
   const [rows] = await pool.query(
-    "SELECT code,name,address,phone,admin_user,admin_pass,active,deleted_at,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry,note,clinic_type,plan,max_branches FROM clinics WHERE code=?", [code]);
+    "SELECT code,name,address,phone,admin_user,admin_pass,active,deleted_at,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry,note,clinic_type,plan,max_branches,trial_end_ms,owner_name,owner_email,source FROM clinics WHERE code=?", [code]);
   const v = rows.length ? rows[0] : null;
   clinicCache.set(code, { t: Date.now(), v });
   return v;
@@ -493,6 +495,158 @@ app.get("/api/clinic/:code", async (req, res) => {
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 
+/* ============================================================
+   SELF-SIGNUP (Phase 1): hospital khud register ho, email OTP, 72 ghante ka free trial.
+   Logic signup.js mein hai (test hota hai). Yahan sirf MySQL store, routes, Owner panel ke routes aur trial email cron hai.
+   ============================================================ */
+/* SIGNUP-BEGIN */
+const mailer = MAILER.createMailer({
+  MAIL_PROVIDER: pick("MAIL_PROVIDER", "mailProvider", ""), MAIL_FROM: pick("MAIL_FROM", "mailFrom", ""),
+  SMTP_HOST: pick("SMTP_HOST", "smtpHost", ""), SMTP_PORT: pick("SMTP_PORT", "smtpPort", ""), SMTP_USER: pick("SMTP_USER", "smtpUser", ""), SMTP_PASS: pick("SMTP_PASS", "smtpPass", ""),
+  RESEND_API_KEY: pick("RESEND_API_KEY", "resendApiKey", ""), BREVO_API_KEY: pick("BREVO_API_KEY", "brevoApiKey", "")
+}, { production: !!(IS_VERCEL || process.env.NODE_ENV === "production") });
+async function getSignupCfg() {
+  try { const [r] = await pool.query("SELECT v FROM platform_config WHERE k='signup_cfg'"); return SIGNUP.normalizeCfg(r.length ? JSON.parse(r[0].v) : {}); }
+  catch (e) { return SIGNUP.normalizeCfg({}); }
+}
+const SG_COLS = ["id", "email", "email_key", "full_name", "mobile", "pass_hash", "status", "otp_hash", "otp_expires_ms", "otp_attempts", "sends", "last_sent_ms", "ip", "ua", "created_ms", "verified_ms", "terms_ms", "clinic_code"];
+const sgDb = {
+  async getByHash(h) { const [r] = await pool.query("SELECT * FROM signups WHERE id=?", [String(h)]); return r[0] || null; },
+  async insert(row) { const cols = SG_COLS.filter(k => row[k] !== undefined); await pool.query("INSERT INTO signups (" + cols.join(",") + ") VALUES (" + cols.map(() => "?").join(",") + ")", cols.map(k => row[k])); },
+  async update(id, p) { const cols = Object.keys(p).filter(k => SG_COLS.indexOf(k) > 0); if (!cols.length) return; await pool.query("UPDATE signups SET " + cols.map(k => k + "=?").join(",") + " WHERE id=?", cols.map(k => p[k]).concat([id])); },
+  async countStartsByIp(ip, since) { const [r] = await pool.query("SELECT COUNT(*) n FROM signups WHERE ip=? AND created_ms>=?", [ip, since]); return Number(r[0].n); },
+  async countTrialsByIp(ip, since) { const [r] = await pool.query("SELECT COUNT(*) n FROM clinics WHERE source='self' AND signup_ip=? AND trial_started_ms>=?", [ip, since]); return Number(r[0].n); },
+  async clinicByEmailKey(k) { const [r] = await pool.query("SELECT 1 FROM clinics WHERE owner_email_key=? LIMIT 1", [k]); return r.length > 0; },
+  async ledgerHas(keys) { const [r] = await pool.query("SELECT k FROM trial_ledger WHERE k IN (" + keys.map(() => "?").join(",") + ") LIMIT 1", keys); return r.length ? r[0].k : null; },
+  async codeTaken(code) { const [r] = await pool.query("SELECT 1 FROM clinics WHERE code=?", [code]); return r.length > 0; },
+  async createClinic(c) {
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      for (const k of c.ledgerKeys) {
+        try { await conn.query("INSERT INTO trial_ledger (k,clinic,created_ms) VALUES (?,?,?)", [k, c.code, c.startMs]); }
+        catch (e) { if (e && e.code === "ER_DUP_ENTRY") { await conn.rollback(); return { dupLedger: true }; } throw e; }
+      }
+      try {
+        await conn.query("INSERT INTO clinics (code,name,address,phone,admin_user,admin_pass,active,expiry,note,clinic_type,plan,max_branches,trial_end_ms,trial_started_ms,owner_name,owner_email,owner_email_key,owner_mobile,email_verified_ms,source,facility_type,city,country,signup_ip) VALUES (?,?,?,?,?,?,1,?,?,?,?,1,?,?,?,?,?,?,?,'self',?,?,?,?)",
+          [c.code, c.name, c.address, c.mobile, c.username, c.passHash, new Date(c.trialEndMs).toISOString().slice(0, 10), "Self-signup trial", "clinic", "trial", c.trialEndMs, c.startMs, c.ownerName, c.email, c.emailKey, c.mobile, c.emailVerifiedMs || null, c.type, c.city, c.country, c.ip]);
+      } catch (e) { if (e && e.code === "ER_DUP_ENTRY") { await conn.rollback(); return { dupCode: true }; } throw e; }
+      if (c.logo) {
+        const s = { key: "app", id: "app", clinicName: c.name, address: c.address, phone: c.mobile, footerText: "Thank you for visiting " + c.name + ".", logoDataUrl: c.logo };
+        await conn.query("INSERT INTO records (clinic,store,id,data) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE data=VALUES(data)", [c.code, "settings", "app", JSON.stringify(s)]);
+      }
+      await conn.commit(); return { code: c.code };
+    } catch (e) { try { await conn.rollback(); } catch (x) { /* ignore */ } throw e; }
+    finally { conn.release(); }
+  }
+};
+let sgSvc = null;
+const sgService = () => sgSvc || (sgSvc = SIGNUP.createService({ store: sgDb, mailer, getCfg: getSignupCfg, secret: SESSION_SECRET, hashPassword: SEC.hashPassword, passwordProblem: (pw, u) => OPS.passwordProblem(pw, u) }));
+const signupLim = sharedLim("sgn", { max: 40, windowMs: 10 * 60000, lockMs: 1000 });          /* ek IP: signup ke 40 calls / 10 min */
+const sgRoute = fn => async (req, res) => {
+  try {
+    if (!SECRET_OK) return res.status(503).json({ error: "Server security setup is incomplete." });
+    if (!(await signupLim.hit(clientIp(req)))) return res.status(429).json({ error: "Bohat zyada koshishein. Thori der baad dobara try karein.", code: "RATE" });
+    const out = await fn(req); res.set("Cache-Control", "no-store"); res.json(out);
+  } catch (e) {
+    if (e && e.status && e.error) return res.status(e.status).json(Object.assign({ error: e.error }, e.code ? { code: e.code } : {}, e.retryAfter ? { retryAfter: e.retryAfter } : {}));
+    console.error("signup error:", errMsg(e)); res.status(500).json({ error: "Kuch masla aa gaya. Dobara koshish karein." });
+  }
+};
+const sgCtx = req => ({ ip: clientIp(req), ua: String(req.get("user-agent") || "") });
+app.get("/api/signup/config", sgRoute(async () => { const c = await getSignupCfg(); return { enabled: c.enabled, trialHours: c.trialHours, otpTtlMin: c.otpTtlMin, resendCooldownSec: c.resendCooldownSec, hospitalTypes: SIGNUP.HOSPITAL_TYPES, mailReady: mailer.configured }; }));
+app.post("/api/signup/start", sgRoute(req => sgService().start(req.body, sgCtx(req))));
+app.post("/api/signup/resend", sgRoute(req => sgService().resend(req.body)));
+app.post("/api/signup/verify", sgRoute(req => sgService().verify(req.body)));
+app.post("/api/signup/complete", sgRoute(async req => {
+  const r = await sgService().complete(req.body, sgCtx(req));
+  clinicCache.delete(r.code);
+  const c = await getClinic(r.code); await syncAdmin(c);
+  const u = await freshUser(r.code, ADMIN_ID);
+  await ownerLog("signup", r.code, "self-registration " + (c.owner_email || "") + " trial " + r.trialHours + "h");
+  await logLogin(req, r.code, r.username, true, "signup");
+  const login = await sessionReply(req, c, u);
+  return Object.assign({}, r, { login });                      /* client seedha dashboard mein chala jata hai */
+}));
+
+/* ---- Trial reminder / expiry emails (cron/webhooks ke andar + non-Vercel par har ghante) ---- */
+async function runTrialMail() {
+  const out = { reminded: 0, expired: 0, failed: 0 };
+  if (!mailer.configured) return Object.assign(out, { skipped: "mail not configured" });
+  const cfg = await getSignupCfg(), now = Date.now();
+  const [rows] = await pool.query("SELECT code,name,owner_name,owner_email,trial_end_ms,trial_reminded_ms,trial_expired_mail_ms FROM clinics WHERE source='self' AND plan='trial' AND trial_end_ms IS NOT NULL AND active=1 AND deleted_at IS NULL AND owner_email<>''");
+  for (const r of rows) {
+    const ends = Number(r.trial_end_ms), left = ends - now;
+    const base = { name: r.owner_name || "Doctor", hospital: r.name, endsAt: new Date(ends).toUTCString() };
+    try {
+      if (left <= 0 && !r.trial_expired_mail_ms) { const m = SIGNUP.TPL.expired(base); await mailer.send({ to: r.owner_email, subject: m.subject, text: m.text, html: m.html }); await pool.query("UPDATE clinics SET trial_expired_mail_ms=? WHERE code=?", [now, r.code]); out.expired++; }
+      else if (left > 0 && left <= cfg.remindHoursBefore * 3600000 && !r.trial_reminded_ms) { const m = SIGNUP.TPL.reminder(Object.assign({ hoursLeft: Math.max(1, Math.round(left / 3600000)) }, base)); await mailer.send({ to: r.owner_email, subject: m.subject, text: m.text, html: m.html }); await pool.query("UPDATE clinics SET trial_reminded_ms=? WHERE code=?", [now, r.code]); out.reminded++; }
+    } catch (e) { out.failed++; console.error("trial mail failed for " + r.code + ": " + errMsg(e)); }
+  }
+  return out;
+}
+
+/* ---- Owner panel (sirf master) ---- */
+app.get("/api/master/signup", masterAuth, async (req, res) => {
+  try {
+    const cfg = await getSignupCfg(), now = Date.now();
+    const [rows] = await pool.query("SELECT id,email,full_name,mobile,status,sends,otp_attempts,ip,created_ms,verified_ms,clinic_code FROM signups ORDER BY created_ms DESC LIMIT 200");
+    const [cnt] = await pool.query("SELECT status, COUNT(*) n FROM signups GROUP BY status");
+    const [tr] = await pool.query("SELECT COUNT(*) total, SUM(plan='trial' AND trial_end_ms>?) activeTrials, SUM(plan='trial' AND trial_end_ms<=?) expiredTrials, SUM(plan<>'trial') converted, SUM(created_at>=DATE_SUB(NOW(), INTERVAL 1 DAY)) last24h FROM clinics WHERE source='self'", [now, now]);
+    const [ipx] = await pool.query("SELECT ip, COUNT(*) n FROM signups WHERE created_ms>=? AND ip<>'' GROUP BY ip HAVING n>=3 ORDER BY n DESC LIMIT 20", [now - 86400000]);
+    const by = {}; cnt.forEach(x => by[x.status] = Number(x.n));
+    res.json({ cfg, mail: { configured: mailer.configured, provider: mailer.provider, from: mailer.from, reason: mailer.reason || "" },
+      stats: { signups: by, selfClinics: Number(tr[0].total || 0), activeTrials: Number(tr[0].activeTrials || 0), expiredTrials: Number(tr[0].expiredTrials || 0), converted: Number(tr[0].converted || 0), last24h: Number(tr[0].last24h || 0) },
+      suspicious: ipx.map(x => ({ ip: x.ip, count: Number(x.n) })),
+      rows: rows.map(r => ({ id: String(r.id).slice(0, 8), email: r.email, name: r.full_name, mobile: r.mobile, status: r.status, sends: r.sends, ip: r.ip, created: Number(r.created_ms), verified: Number(r.verified_ms) || 0, clinic: r.clinic_code || "" })), serverNow: now });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.put("/api/master/signup-config", masterAuth, async (req, res) => {
+  try {
+    const b = req.body || {}, old = await getSignupCfg(), v = SIGNUP.normalizeCfg(Object.assign({}, old, b));
+    await pool.query("INSERT INTO platform_config (k,v) VALUES ('signup_cfg',?) ON DUPLICATE KEY UPDATE v=VALUES(v)", [JSON.stringify(v)]);
+    const diff = Object.keys(v).filter(k => v[k] !== old[k]).map(k => k + " " + old[k] + "->" + v[k]).join(", ");
+    await ownerLog("signup-cfg", "-", diff || "no change");
+    res.json(v);
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.post("/api/master/mail-test", masterAuth, async (req, res) => {
+  try {
+    const to = String((req.body || {}).to || "").trim();
+    if (!SIGNUP.normEmail(to)) return res.status(400).json({ error: "Email sahi nahi hai." });
+    const m = SIGNUP.TPL.otp({ name: "Owner", otp: "000000", ttlMin: 10 });
+    await mailer.send({ to, subject: "ZainMed test email", text: "Ye ZainMed ki test email hai. Email service theek chal rahi hai.", html: m.html.replace(/Email verification/, "Test email").replace(/<p>Aap ka verification code:.*?<\/p>/, "<p>Ye ZainMed ki test email hai. Email service theek chal rahi hai ✅</p>") });
+    await ownerLog("mail-test", to, "provider " + mailer.provider);
+    res.json({ ok: true });
+  } catch (e) { res.status(e && e.code === "MAIL_NOT_CONFIGURED" ? 503 : 502).json({ error: errMsg(e) }); }
+});
+app.post("/api/master/clinics/:code/extend-trial", masterAuth, async (req, res) => {
+  try {
+    const code = cleanCode(req.params.code), hours = Math.floor(Number((req.body || {}).hours));
+    if (!(hours >= 1 && hours <= 24 * 90)) return res.status(400).json({ error: "Ghante 1 se 2160 ke darmiyan likhein." });
+    const [ex] = await pool.query("SELECT code,plan,trial_end_ms,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry FROM clinics WHERE code=? AND deleted_at IS NULL", [code]);
+    if (!ex.length) return res.status(404).json({ error: "Clinic not found" });
+    const c = ex[0], now = Date.now();
+    if ((c.plan || "pro") !== "trial") return res.status(400).json({ error: "Ye clinic trial plan par nahi hai. Plan badalne ke liye Edit / Renew istemal karein." });
+    const base = Math.max(now, c.trial_end_ms ? Number(c.trial_end_ms) : now), endMs = base + hours * 3600000;
+    await pool.query("UPDATE clinics SET trial_end_ms=?,expiry=?,active=1,trial_reminded_ms=NULL,trial_expired_mail_ms=NULL WHERE code=?", [endMs, new Date(endMs).toISOString().slice(0, 10), code]);
+    clinicCache.delete(code);
+    await ownerLog("trial-extend", code, "+" + hours + "h -> " + new Date(endMs).toISOString());
+    res.json({ ok: true, trialEndMs: endMs, serverNow: now });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.post("/api/master/clinics/:code/reset-trial-lock", masterAuth, async (req, res) => {
+  try {
+    const code = cleanCode(req.params.code);
+    const [r] = await pool.query("DELETE FROM trial_ledger WHERE clinic=?", [code]);
+    await ownerLog("trial-unlock", code, "ledger rows removed: " + (r.affectedRows || 0));
+    res.json({ ok: true, removed: r.affectedRows || 0 });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.post("/api/master/trial-mail-run", masterAuth, async (req, res) => { try { res.json(await runTrialMail()); } catch (e) { res.status(500).json({ error: errMsg(e) }); } });
+/* SIGNUP-END */
+
+
 
 /* ============================================================
    TASK 3 (v1.3.0): PUBLIC ONLINE APPOINTMENT BOOKING  (bina login — sirf in 7 routes)
@@ -581,12 +735,12 @@ app.get("/api/master/clinics", masterAuth, async (req, res) => {
   try {
     const [rows] = await pool.query(
       "SELECT code,name,address,phone,admin_user,active,deleted_at,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry,note,clinic_type,plan,max_branches," +
-      "DATE_FORMAT(created_at,'%Y-%m-%d') AS created FROM clinics ORDER BY created_at");
+      "DATE_FORMAT(created_at,'%Y-%m-%d') AS created,trial_end_ms,source,owner_name,owner_email,owner_mobile,email_verified_ms,city,country,facility_type,signup_ip FROM clinics ORDER BY created_at");
     const [cnt] = await pool.query("SELECT clinic, store, COUNT(*) AS n FROM records WHERE store IN ('patients','visits') GROUP BY clinic, store");
     const cfgP = await getPlansCfg(), tdy = todayStr();
     rows.forEach(r => {
       const st = PLANS.planStatus(r, cfgP, tdy);
-      r.planName = st.name; r.daysLeft = st.daysLeft; r.expired = st.expired; r.lifetime = st.lifetime;
+      r.planName = st.name; r.daysLeft = st.daysLeft; r.expired = st.expired; r.lifetime = st.lifetime; r.msLeft = st.msLeft; r.trialEndMs = st.trialEndMs;
       r.patients = 0; r.visits = 0;
       cnt.forEach(x => { if (x.clinic === r.code) r[x.store] = Number(x.n); });
     });
@@ -625,6 +779,7 @@ app.put("/api/master/clinics/:code", masterAuth, async (req, res) => {
     const [ex] = await pool.query("SELECT * FROM clinics WHERE code=?", [code]);
     if (!ex.length) return res.status(404).json({ error: "Clinic not found" });
     const c = ex[0];
+    const [oe0] = await pool.query("SELECT DATE_FORMAT(expiry,'%Y-%m-%d') AS e FROM clinics WHERE code=?", [code]), oldExpiry = oe0[0] && oe0[0].e;
     const name = b.name !== undefined ? String(b.name).trim() || c.name : c.name;
     const address = b.address !== undefined ? String(b.address).trim() : c.address;
     const phone = b.phone !== undefined ? String(b.phone).trim() : c.phone;
@@ -644,6 +799,9 @@ app.put("/api/master/clinics/:code", masterAuth, async (req, res) => {
     else
       await pool.query("UPDATE clinics SET name=?,address=?,phone=?,admin_user=?,admin_pass=?,active=?,note=?,clinic_type=?,plan=? WHERE code=?",
         [name, address, phone, adminUser, adminPass, active, note, clinicType, planKey, code]);
+    {   /* sirf tab jab Owner ne plan ya expiry sach-much badli: ghanton wali trial ki ghari band, ab expiry date chalegi (sirf naam/phone badalne se kuch nahi hota) */
+      if (planKey !== (c.plan || "pro") || (b.expiry !== undefined && (b.expiry || null) !== (oldExpiry || null))) await pool.query("UPDATE clinics SET trial_end_ms=NULL WHERE code=?", [code]);
+    }
     if (b.maxBranches !== undefined) {
       const mb = Math.floor(Number(b.maxBranches));
       if (!(mb >= 1 && mb <= 200)) return res.status(400).json({ error: "Branches must be a number from 1 to 200." });
@@ -760,9 +918,19 @@ const MIGRATIONS = [
     up: async p => {
       const [c] = await p.query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME='clinics' AND COLUMN_NAME='max_branches'", [DB.database]);
       if (!c.length) await p.query("ALTER TABLE clinics ADD COLUMN max_branches INT NOT NULL DEFAULT 1");
+    } },
+  { version: 8, name: "self-signup: signups + trial_ledger tables, clinics owner/trial columns", down: "DROP TABLE signups, trial_ledger; ALTER TABLE clinics DROP COLUMN trial_end_ms,... (purane clinics par koi asar nahi)",
+    up: async p => {
+      await p.query("CREATE TABLE IF NOT EXISTS signups (id CHAR(64) NOT NULL PRIMARY KEY, email VARCHAR(120) NOT NULL, email_key VARCHAR(120) NOT NULL, full_name VARCHAR(80) NOT NULL, mobile VARCHAR(20) NOT NULL, pass_hash VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(12) NOT NULL DEFAULT 'pending', otp_hash CHAR(64) NOT NULL DEFAULT '', otp_expires_ms BIGINT NOT NULL DEFAULT 0, otp_attempts INT NOT NULL DEFAULT 0, sends INT NOT NULL DEFAULT 0, last_sent_ms BIGINT NOT NULL DEFAULT 0, ip VARCHAR(64) NOT NULL DEFAULT '', ua VARCHAR(160) NOT NULL DEFAULT '', created_ms BIGINT NOT NULL DEFAULT 0, verified_ms BIGINT NOT NULL DEFAULT 0, terms_ms BIGINT NOT NULL DEFAULT 0, clinic_code VARCHAR(40) NOT NULL DEFAULT '', KEY idx_sg_ip (ip, created_ms), KEY idx_sg_email (email_key), KEY idx_sg_created (created_ms))");
+      await p.query("CREATE TABLE IF NOT EXISTS trial_ledger (k VARCHAR(190) NOT NULL PRIMARY KEY, clinic VARCHAR(40) NOT NULL DEFAULT '', created_ms BIGINT NOT NULL DEFAULT 0, KEY idx_tl_clinic (clinic))");
+      const want = { trial_end_ms: "BIGINT NULL", trial_started_ms: "BIGINT NULL", owner_name: "VARCHAR(80) NOT NULL DEFAULT ''", owner_email: "VARCHAR(120) NOT NULL DEFAULT ''", owner_email_key: "VARCHAR(120) NOT NULL DEFAULT ''", owner_mobile: "VARCHAR(20) NOT NULL DEFAULT ''", email_verified_ms: "BIGINT NULL", source: "VARCHAR(12) NOT NULL DEFAULT 'manual'", facility_type: "VARCHAR(30) NOT NULL DEFAULT ''", city: "VARCHAR(60) NOT NULL DEFAULT ''", country: "VARCHAR(60) NOT NULL DEFAULT ''", signup_ip: "VARCHAR(64) NOT NULL DEFAULT ''", trial_reminded_ms: "BIGINT NULL", trial_expired_mail_ms: "BIGINT NULL" };
+      const [have] = await p.query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME='clinics'", [DB.database]);
+      const names = new Set(have.map(x => x.COLUMN_NAME));
+      for (const k of Object.keys(want)) if (!names.has(k)) await p.query("ALTER TABLE clinics ADD COLUMN " + k + " " + want[k]);
+      try { await p.query("ALTER TABLE clinics ADD KEY idx_clinics_emailkey (owner_email_key)"); } catch (e) { /* pehle se hai */ }
     } }
 ];
-const BACKUP_FULL_TABLES = ["clinics", "records", "counters", "platform_config", "pay_requests", "ai_usage", "owner_log", "notices", "notice_reads", "webhooks"];   /* webhooks mein secrets hain: BACKUP_KEY zaroor lagayein */
+const BACKUP_FULL_TABLES = ["clinics", "records", "counters", "platform_config", "pay_requests", "ai_usage", "owner_log", "notices", "notice_reads", "webhooks", "signups", "trial_ledger"];   /* webhooks mein secrets hain: BACKUP_KEY zaroor lagayein */
 async function snapshotTables(code) {
   let conn, inTx = false;
   try {
@@ -924,7 +1092,7 @@ app.get("/api/cron/webhooks", async (req, res) => {
   try {
     if (!CRON_SECRET) return res.status(503).json({ error: "CRON_SECRET is not configured" });
     if (!safeEq(String(req.get("authorization") || ""), "Bearer " + CRON_SECRET)) return res.status(401).json({ error: "Unauthorized" });
-    res.json({ ok: true, retried: await whRetryDue(null) });
+    res.json({ ok: true, retried: await whRetryDue(null), trialMail: await runTrialMail().catch(e => ({ error: errMsg(e) })) });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 app.get("/api/cron/backup", async (req, res) => {
@@ -945,7 +1113,7 @@ function noticeMatch(c, t) {
 app.get("/api/master/dashboard", masterAuth, async (req, res) => {
   try {
     const cfg = await getPlansCfg(), tdy = todayStr();
-    const [rows] = await pool.query("SELECT code,name,phone,clinic_type,plan,active,deleted_at,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry FROM clinics");
+    const [rows] = await pool.query("SELECT code,name,phone,clinic_type,plan,active,deleted_at,trial_end_ms,DATE_FORMAT(expiry,'%Y-%m-%d') AS expiry FROM clinics");
     const out = { total: rows.length, active: 0, suspended: 0, archived: 0, expired: 0, trial: 0, expiring: [], byType: { clinic: 0, medicalstore: 0, distributor: 0 }, byPlan: {} };
     rows.forEach(r => {
       const st = PLANS.planStatus(r, cfg, tdy), ty = r.clinic_type || "clinic";
@@ -1657,7 +1825,7 @@ app.get("/api/plan", async (req, res) => {
     const c = await getClinic(req.clinic);
     const st = PLANS.planStatus(c, cfg, todayStr());
     const all = PLANS.PLAN_ORDER.map(k => Object.assign({ key: k }, cfg.plans[k]));
-    res.json(Object.assign({}, st, { usage: await usageFor(req.clinic), plans: all, yearMonths: cfg.yearMonths, payInfo: cfg.payInfo || "", contact: DEV_CONTACT }));
+    res.json(Object.assign({}, st, { serverNow: Date.now(), usage: await usageFor(req.clinic), plans: all, yearMonths: cfg.yearMonths, payInfo: cfg.payInfo || "", contact: DEV_CONTACT }));
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 /* Owner ke messages: sirf clinic ke Admin ko (software ke andar bell mein dikhte hain) */
@@ -3094,6 +3262,7 @@ if (IS_VERCEL || require.main !== module) {
         const tick = async () => { try { await runScheduledBackups(); } catch (e) { console.error("auto-backup failed:", errMsg(e)); } };
         setTimeout(tick, 120000); setInterval(tick, 3600000);
       }
+      setInterval(() => { runTrialMail().catch(e => console.error("trial mail:", errMsg(e))); }, 3600000);
       app.listen(PORT, () => {
         console.log("==================================================");
         console.log(" ZainMed (Multi-Clinic) server RUNNING");

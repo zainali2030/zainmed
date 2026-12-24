@@ -63,11 +63,19 @@ function planStatus(clinic, cfg, today) {
   const p = plans[key];
   const type = (clinic && clinic.clinic_type) || "clinic";
   const lifetime = key === "lifetime";
-  const exp = lifetime ? null : (clinic && clinic.expiry) || null;
-  const expired = !!(exp && exp < today);
-  const daysLeft = exp ? daysBetween(today, exp) : null;
+  let exp = lifetime ? null : (clinic && clinic.expiry) || null;
+  let expired = !!(exp && exp < today);
+  let daysLeft = exp ? daysBetween(today, exp) : null;
+  /* Self-signup free trial: ghanton mein, server ke waqt se (trial_end_ms). Sirf "trial" plan par; paid plan lagte hi ye ignore hota hai. */
+  const tms = clinic && clinic.trial_end_ms != null && clinic.trial_end_ms !== "" ? Number(clinic.trial_end_ms) : null;
+  let trialEndMs = null, msLeft = null;
+  if (key === "trial" && Number.isFinite(tms) && tms > 0) {
+    const nowMs = cfg && Number.isFinite(cfg._nowMs) ? cfg._nowMs : Date.now();
+    trialEndMs = tms; msLeft = tms - nowMs; expired = msLeft <= 0; exp = ymd(new Date(tms));
+    daysLeft = expired ? -Math.max(1, Math.ceil(-msLeft / 86400000)) : Math.ceil(msLeft / 86400000);
+  }
   return {
-    plan: key, name: p.name, price: p.price, lifetime, expiry: exp, expired, daysLeft,
+    plan: key, name: p.name, price: p.price, lifetime, expiry: exp, expired, daysLeft, trialEndMs, msLeft,
     readOnly: expired,
     limits: { users: p.users, patients: p.patients, ai: p.ai },
     modules: { store: p.store || type === "medicalstore", distributor: p.distributor || type === "distributor" }

@@ -154,7 +154,7 @@ function status(c){
   return '<span class="badge b-on">ACTIVE</span>';
 }
 var VIEW="dash",FQ="",FT="",FS="",FP="",PREFS={},HIST=[],DEFTPL="Assalam o Alaikum {name}! Aap ka ZainMed {plan} plan {days} din mein ({expiry}) khatam ho raha hai. Barah-e-meharbani renew kar lein taake software chalta rahe. Shukriya.";
-var NAV=[["dash","📊","Dashboard"],["acc","🏥","Accounts"],["pay","💳","Payments"],["plans","💰","Plans & Prices"],["msg","📢","Messages"],["set","⚙️","Settings"],["sec","🛡","Security & Backups"],["log","🧾","Activity Log"]];
+var NAV=[["dash","📊","Dashboard"],["acc","🏥","Accounts"],["reg","🆕","Naye Signups"],["pay","💳","Payments"],["plans","💰","Plans & Prices"],["msg","📢","Messages"],["set","⚙️","Settings"],["sec","🛡","Security & Backups"],["log","🧾","Activity Log"]];
 function waPhone(p){var d=String(p||"").replace(/\D/g,"");if(!d)return"";if(d.indexOf("0")===0)d="92"+d.slice(1);return d}
 function waMsg(c){var t=(PREFS&&PREFS.waTemplate)||DEFTPL;return t.replace(/\{name\}/g,c.name||"").replace(/\{days\}/g,c.daysLeft==null?"":c.daysLeft).replace(/\{plan\}/g,pname(c.plan||"pro")).replace(/\{expiry\}/g,c.expiry||"")}
 function waBtn(c){var p=waPhone(c.phone);return p?'<a class="btn g sm" target="_blank" rel="noopener" href="https://wa.me/'+p+'?text='+encodeURIComponent(waMsg(c))+'">💬 WhatsApp</a>':''}
@@ -174,7 +174,7 @@ function draw(){
 }
 function show(v){VIEW=v;document.querySelectorAll("#nav [data-v]").forEach(function(b){b.classList.toggle("on",b.dataset.v===v)});
   var el=$("#view");el.innerHTML='<div class="card">Loading…</div>';
-  try{({dash:vDash,acc:vAcc,pay:vPay,plans:vPlans,msg:vMsg,set:vSet,sec:vSec,log:vLog})[v](el)}catch(e){el.innerHTML='<div class="card">'+esc(e.message)+'</div>'}}
+  try{({dash:vDash,acc:vAcc,reg:vReg,pay:vPay,plans:vPlans,msg:vMsg,set:vSet,sec:vSec,log:vLog})[v](el)}catch(e){el.innerHTML='<div class="card">'+esc(e.message)+'</div>'}}
 function prBadge(){var n=$("#pr-n");if(n)n.innerHTML=PR.length?'<span class="bd">'+PR.length+'</span>':""}
 
 /* ---------- 1. Dashboard ---------- */
@@ -194,13 +194,16 @@ async function vDash(el){
 }
 
 /* ---------- 2. Accounts ---------- */
+function fmtLeftMs(ms){ms=Math.max(0,ms);var m=Math.floor(ms/60000),h=Math.floor(m/60),d=Math.floor(h/24);return d>=2?d+" din "+(h%24)+" ghante":h>=1?h+" ghante "+(m%60)+" min":m+" min"}
+function selfInfo(c){var t=c.trialEndMs&&c.plan==="trial"?(c.msLeft>0?'⏳ '+fmtLeftMs(c.msLeft)+' baqi':'⛔ Trial khatam'):'';
+  return '<div class="kv" style="margin-top:8px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:10px;padding:8px"><div><span>🆕 Self-signup</span><b>'+esc(c.owner_name||"-")+'</b></div><div><span>Email</span><b>'+esc(c.owner_email||"-")+' '+(c.email_verified_ms?'<span style="color:#059669">✔ verified</span>':'<span style="color:#e11d48">✖ unverified</span>')+'</b></div><div><span>Mobile</span><b>'+esc(c.owner_mobile||"-")+'</b></div><div><span>Shehar / Mulk</span><b>'+esc(c.city||"-")+' / '+esc(c.country||"-")+'</b></div><div><span>Qisam</span><b>'+esc(c.facility_type||"-")+'</b></div>'+(t?'<div><span>Trial</span><b>'+t+'</b></div>':'')+'<div><span>Signup IP</span><b>'+esc(c.signup_ip||"-")+'</b></div></div>'}
 function accCard(c){var ty=c.clinic_type==="distributor"?"🚚 Distributor":c.clinic_type==="medicalstore"?"🏪 Medical Store":"🏥 Clinic";
   var actions=c.deleted_at?
     '<button class="btn g sm" data-a="restore" data-c="'+esc(c.code)+'">↩ Restore account</button>':
-    '<button class="btn sm" data-a="open" data-c="'+esc(c.code)+'">Open Clinic</button><button class="btn n sm" data-a="link" data-c="'+esc(c.code)+'">🔗 Link</button><button class="btn a sm" data-a="edit" data-c="'+esc(c.code)+'">Edit</button><button class="btn sm '+(c.active?"r":"g")+'" data-a="tog" data-c="'+esc(c.code)+'">'+(c.active?"Suspend":"Activate")+'</button><button class="btn g sm" data-a="renew" data-c="'+esc(c.code)+'">🔄 Renew</button>'+waBtn(c)+'<button class="btn r sm" data-a="del" data-c="'+esc(c.code)+'">📦 Archive</button>';
+    '<button class="btn sm" data-a="open" data-c="'+esc(c.code)+'">Open Clinic</button><button class="btn n sm" data-a="link" data-c="'+esc(c.code)+'">🔗 Link</button><button class="btn a sm" data-a="edit" data-c="'+esc(c.code)+'">Edit</button>'+(c.source==="self"&&c.plan==="trial"?'<button class="btn n sm" data-a="xtrial" data-c="'+esc(c.code)+'">⏱ Trial barhayen</button>':'')+(c.source==="self"?'<button class="btn n sm" data-a="unlock" data-c="'+esc(c.code)+'">🔓 Trial lock hatayen</button>':'')+'<button class="btn sm '+(c.active?"r":"g")+'" data-a="tog" data-c="'+esc(c.code)+'">'+(c.active?"Suspend":"Activate")+'</button><button class="btn g sm" data-a="renew" data-c="'+esc(c.code)+'">🔄 Renew</button>'+waBtn(c)+'<button class="btn r sm" data-a="del" data-c="'+esc(c.code)+'">📦 Archive</button>';
   return '<div class="clinic '+(c.active&&!c.deleted_at?"":"off")+'"><div class="ch"><div><h3>'+esc(c.name)+' '+status(c)+' '+planBadge(c)+'</h3><div style="font-size:12px;font-weight:800;color:#1e3a8a">'+ty+'</div><div style="color:#64748b;font-size:12px">'+esc(c.address||"")+' '+esc(c.phone||"")+'</div></div>'+
   '<div class="acts">'+actions+'</div></div>'+
-  '<div class="kv"><div><span>Clinic ID</span><b>'+esc(c.code)+'</b></div><div><span>Admin Username</span><b>'+esc(c.admin_user)+'</b></div><div><span>Patients / Visits</span><b>'+c.patients+' / '+c.visits+'</b></div><div><span>Plan / Expiry</span><b>'+esc(pname(c.plan||"pro"))+" · "+esc(c.plan==="lifetime"?"Lifetime ♾":(c.expiry||"Unlimited"))+'</b></div><div><span>Created</span><b>'+esc(c.created)+'</b></div>'+(c.deleted_at?'<div><span>Archived</span><b>'+esc(String(c.deleted_at).replace("T"," ").slice(0,16))+'</b></div>':'')+'</div>'+(c.note?'<div style="font-size:12px;color:#64748b">Note: '+esc(c.note)+'</div>':'')+'</div>'}
+  '<div class="kv"><div><span>Clinic ID</span><b>'+esc(c.code)+'</b></div><div><span>Admin Username</span><b>'+esc(c.admin_user)+'</b></div><div><span>Patients / Visits</span><b>'+c.patients+' / '+c.visits+'</b></div><div><span>Plan / Expiry</span><b>'+esc(pname(c.plan||"pro"))+" · "+esc(c.plan==="lifetime"?"Lifetime ♾":(c.expiry||"Unlimited"))+'</b></div><div><span>Created</span><b>'+esc(c.created)+'</b></div>'+(c.deleted_at?'<div><span>Archived</span><b>'+esc(String(c.deleted_at).replace("T"," ").slice(0,16))+'</b></div>':'')+'</div>'+(c.source==="self"?selfInfo(c):'')+(c.note?'<div style="font-size:12px;color:#64748b">Note: '+esc(c.note)+'</div>':'')+'</div>'}
 function accList(){var q=FQ.trim().toLowerCase();
   return CL.filter(function(c){var st=stOf(c);
     if(q&&(c.name+" "+c.code+" "+(c.phone||"")+" "+(c.admin_user||"")).toLowerCase().indexOf(q)<0)return false;
@@ -230,9 +233,37 @@ function vAcc(el){
     if(a==="open"){try{localStorage.setItem("mcms_owner_handoff",JSON.stringify({u:U,k:K,code:c.code,t:Date.now()}))}catch(x){}window.open("/","_blank")}
     else if(a==="link"){var l=location.origin+"/?c="+c.code;if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(l).then(function(){toast("Link copied: "+l)},function(){prompt("Copy the clinic link:",l)})}else prompt("Copy the clinic link:",l)}
     else if(a==="edit")edit(c);else if(a==="renew")renew(c);else if(a==="del")delClinic(c);
+    else if(a==="xtrial"){var hh=prompt("Trial kitne ghante barhana hai? (1 se 2160)","24");if(!hh)return;try{await api("POST","/api/master/clinics/"+c.code+"/extend-trial",{hours:Number(hh)});toast("Trial barh gaya ✔");reload()}catch(x){toast(x.message)}}
+    else if(a==="unlock"){if(!confirm("Is hospital ki email / mobile / naam par se 'trial pehle le chuka' ka lock hata dein? (Sirf tab karein jab ye jaiz dobara registration ho.)"))return;try{var r=await api("POST","/api/master/clinics/"+c.code+"/reset-trial-lock",{});toast("Lock hat gaya ("+r.removed+")")}catch(x){toast(x.message)}}
     else if(a==="restore"){if(!confirm("Archived account "+c.code+" ko restore karna hai? Existing patient aur billing records preserved hain."))return;try{await api("POST","/api/master/clinics/"+c.code+"/restore",{confirm:c.code});toast("Account restored ✔");reload()}catch(x){toast(x.message)}}
     else if(a==="tog"){if(c.active&&!confirm(c.name+" — suspend karna hai? Is ke users login nahi kar sakenge (data mehfooz rahega). Baad mein Activate kar sakte hain."))return;
       try{await api("PUT","/api/master/clinics/"+c.code,{active:!c.active});toast("Updated");reload()}catch(x){toast(x.message)}}};
+}
+
+
+/* ---------- Naye Signups (self-registration): settings, email service, stats, recent signups ---------- */
+async function vReg(el){
+  if(OFFLINE){el.innerHTML=head("🆕 Naye Signups","Hospitals ki khud registration")+offMsg();return}
+  var D;try{D=await api("GET","/api/master/signup")}catch(e){el.innerHTML='<div class="card">'+esc(e.message)+'</div>';return}
+  var c=D.cfg,st=D.stats,sg=st.signups||{},m=D.mail;
+  var tl=function(cls,n,t){return '<div class="stat '+cls+'"><b>'+n+'</b>'+t+'</div>'};
+  var CH={pending:"⏳ OTP baqi",verified:"✔ Email verified",completed:"✅ Mukammal",mailfail:"✖ Email nahi gayi"};
+  var fd=function(ms){return ms?new Date(ms).toLocaleString():"-"};
+  var nf=function(id,l,v,h){return '<div><label>'+l+'</label><input class="inp" type="number" id="'+id+'" value="'+v+'"><div style="font-size:11px;color:#64748b">'+h+'</div></div>'};
+  el.innerHTML=head("🆕 Naye Signups","Hospital khud register hote hain: email OTP + free trial. Sab control yahan se.")+
+  '<div class="stats">'+tl("",st.selfClinics,"Self-signup hospitals")+tl("good",st.activeTrials,"Active free trials")+tl("warn",st.expiredTrials,"Expired trials")+tl("good",st.converted,"Paid ban chuke")+tl("",st.last24h,"Pichle 24 ghante")+tl("warn",(sg.pending||0)+(sg.verified||0),"Adhoori registrations")+'</div>'+
+  '<div class="card"><h2>⚙️ Registration ki settings</h2><label style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><input type="checkbox" id="r-en" '+(c.enabled?"checked":"")+'> Naye registrations chalu hain</label><div class="grid">'+
+  nf("r-th","Free trial (ghante)",c.trialHours,"Default 72 = 3 din. Naye registrations par lagta hai.")+nf("r-ot","OTP kitne minute chale",c.otpTtlMin,"2 se 60")+nf("r-oa","Ghalat OTP ki hadd",c.otpMaxAttempts,"3 se 10, phir naya code")+nf("r-rc","Dobara code ke beech (second)",c.resendCooldownSec,"20 se 600")+nf("r-ms","Ek registration par kul codes",c.maxSendsPerSignup,"2 se 10")+nf("r-ip","Ek IP se registrations / din",c.maxStartsPerIpDay,"abuse se bachao")+nf("r-it","Ek IP se trials / din",c.maxTrialsPerIpDay,"ek network par bohat trials na hon")+nf("r-rh","Reminder email (ghante pehle)",c.remindHoursBefore,"trial khatam hone se pehle")+
+  '</div><label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" id="r-dp" '+(c.blockDisposable?"checked":"")+'> Temporary / fake email domains band</label><button class="btn g" id="r-save">💾 Save</button></div>'+
+  '<div class="card"><h2>📧 Email service</h2><p style="font-size:13px;margin-bottom:8px">Status: '+(m.configured?'<b style="color:#059669">✔ Chal rahi hai</b> — '+esc(m.provider)+' · '+esc(m.from):'<b style="color:#e11d48">✖ Set nahi hui</b> — '+esc(m.reason)+'<br><span style="color:#64748b">Vercel mein ye Environment Variables lagayein: <code>SMTP_USER</code> (Gmail), <code>SMTP_PASS</code> (Gmail <b>App Password</b>), optional <code>MAIL_FROM</code>. Phir Redeploy.</span>')+'</p>'+
+  '<div class="fl"><input class="inp" id="r-to" placeholder="Test email kis ko bhejni hai?"><button class="btn a" id="r-test">📨 Test email bhejein</button><button class="btn n" id="r-run">🔔 Trial reminders abhi chalayein</button></div></div>'+
+  (D.suspicious.length?'<div class="card"><h2>⚠️ Shak wali activity (pichle 24 ghante, ek IP se 3+ registrations)</h2>'+D.suspicious.map(function(x){return '<div style="padding:4px 0">'+esc(x.ip)+' — <b>'+x.count+'</b> registrations</div>'}).join("")+'</div>':'')+
+  '<div class="card"><h2>🧾 Aakhri registrations ('+D.rows.length+')</h2><div class="tbw"><table class="tb"><thead><tr><th>Waqt</th><th>Naam</th><th>Email</th><th>Mobile</th><th>Halat</th><th>Codes</th><th>IP</th><th>Hospital ID</th></tr></thead><tbody>'+
+  (D.rows.map(function(r){return '<tr><td style="white-space:nowrap">'+esc(fd(r.created))+'</td><td>'+esc(r.name)+'</td><td>'+esc(r.email)+'</td><td>'+esc(r.mobile)+'</td><td>'+esc(CH[r.status]||r.status)+'</td><td>'+r.sends+'</td><td>'+esc(r.ip)+'</td><td>'+esc(r.clinic||"-")+'</td></tr>'}).join("")||'<tr><td colspan="8" style="color:#64748b">Abhi koi registration nahi.</td></tr>')+'</tbody></table></div></div>';
+  var n=function(id){return Number($("#"+id,el).value)};
+  $("#r-save",el).onclick=async function(){try{await api("PUT","/api/master/signup-config",{enabled:$("#r-en",el).checked,trialHours:n("r-th"),otpTtlMin:n("r-ot"),otpMaxAttempts:n("r-oa"),resendCooldownSec:n("r-rc"),maxSendsPerSignup:n("r-ms"),maxStartsPerIpDay:n("r-ip"),maxTrialsPerIpDay:n("r-it"),remindHoursBefore:n("r-rh"),blockDisposable:$("#r-dp",el).checked});toast("Save ho gaya ✔");vReg(el)}catch(e){toast(e.message)}};
+  $("#r-test",el).onclick=async function(){var b=this;b.disabled=true;try{await api("POST","/api/master/mail-test",{to:$("#r-to",el).value});toast("Test email bhej di ✔ — inbox / spam dekhein")}catch(e){toast(e.message)}b.disabled=false};
+  $("#r-run",el).onclick=async function(){try{var r=await api("POST","/api/master/trial-mail-run",{});toast(r.skipped?"Email service set nahi":"Reminder "+r.reminded+", expired "+r.expired+", failed "+r.failed)}catch(e){toast(e.message)}};
 }
 
 /* ---------- 3. Payments ---------- */
@@ -314,7 +345,7 @@ function vSet(el){
 async function vLog(el){
   if(OFFLINE){el.innerHTML=head("🧾 Activity Log","Kis ne kab kya kiya")+offMsg();return}
   var act=el.dataset.act||"",L=[];try{L=await api("GET","/api/master/log"+(act?"?action="+act:""))}catch(e){el.innerHTML='<div class="card">'+esc(e.message)+'</div>';return}
-  var IC={create:"➕ Banaya",edit:"✏️ Edit",suspend:"⏸ Suspend",activate:"▶️ Activate",renew:"🔄 Renew",delete:"🗑 Delete",approve:"✅ Approve",reject:"❌ Reject",plans:"💰 Plans",message:"📢 Message",backup:"💾 Backup","backup-failed":"⚠️ Backup failed","backup-download":"⬇️ Backup download",restore:"♻️ Restore","restore-failed":"⚠️ Restore failed",archive:"📦 Archive",prefs:"⚙️ Settings"};
+  var IC={signup:"🆕 Self-signup","signup-cfg":"⚙️ Signup settings","mail-test":"📨 Test email","trial-extend":"⏱ Trial barhaya","trial-unlock":"🔓 Trial lock hata",create:"➕ Banaya",edit:"✏️ Edit",suspend:"⏸ Suspend",activate:"▶️ Activate",renew:"🔄 Renew",delete:"🗑 Delete",approve:"✅ Approve",reject:"❌ Reject",plans:"💰 Plans",message:"📢 Message",backup:"💾 Backup","backup-failed":"⚠️ Backup failed","backup-download":"⬇️ Backup download",restore:"♻️ Restore","restore-failed":"⚠️ Restore failed",archive:"📦 Archive",prefs:"⚙️ Settings"};
   el.innerHTML=head("🧾 Activity Log","Owner panel mein kya kya hua (aakhri 300)")+'<div class="card"><div class="fl"><select class="inp" id="l-a"><option value="">Sab kaam</option>'+Object.keys(IC).map(function(k){return '<option value="'+k+'">'+IC[k]+'</option>'}).join("")+'</select></div><div class="tbw"><table class="tb"><thead><tr><th>Waqt</th><th>Kaam</th><th>Account</th><th>Tafseel</th></tr></thead><tbody>'+
   (L.map(function(r){return '<tr><td style="white-space:nowrap">'+esc(r.ts)+'</td><td>'+esc(IC[r.action]||r.action)+'</td><td>'+esc(r.target)+'</td><td>'+esc(r.detail)+(r.ip?'<div style="font-size:11px;color:#64748b">IP '+esc(r.ip)+'</div>':'')+'</td></tr>'}).join("")||'<tr><td colspan="4" style="color:#64748b">Abhi kuch nahi</td></tr>')+'</tbody></table></div></div>';
   $("#l-a",el).value=act;$("#l-a",el).onchange=function(){el.dataset.act=this.value;vLog(el)};
