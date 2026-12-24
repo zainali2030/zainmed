@@ -810,9 +810,82 @@ app.put("/api/master/clinics/:code", masterAuth, async (req, res) => {
       if (mb !== Number(c.max_branches || 1)) await ownerLog("branches", code, "max branches " + (c.max_branches || 1) + " -> " + mb);
     }
     clinicCache.delete(code);
-    await syncAdmin({ code, admin_user: adminUser, admin_pass: adminPass });
+    await syncAdmin({ code, admin_user: adminUser, admin_pass: adminPass, source: c.source, owner_name: c.owner_name });
     await ownerLog(active !== c.active ? (active ? "activate" : "suspend") : "edit", code, name + (b.plan ? " · plan " + planKey : ""));
     res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+
+/* ---- OWNER CONTROL (har hospital): staff dekhna, password reset, sab ko logout, staff band/chalu. Patient data kabhi nahi dikhta. ---- */
+const ctlClinic = async (req, res) => {
+  const code = cleanCode(req.params.code);
+  const [ex] = await pool.query("SELECT * FROM clinics WHERE code=?", [code]);
+  if (!ex.length) { res.status(404).json({ error: "Clinic not found" }); return null; }
+  return ex[0];
+};
+function makeTempPassword(username) {
+  const U = "ABCDEFGHJKMNPQRSTUVWXYZ", L = "abcdefghijkmnpqrstuvwxyz", D = "23456789", S = "@#$%&*!?";
+  const pick1 = set => set[crypto.randomInt(set.length)];
+  for (let i = 0; i < 50; i++) {
+    const a = [pick1(U), pick1(L), pick1(D), pick1(S)];
+    const all = U + L + D;
+    while (a.length < 12) a.push(pick1(all));
+    for (let k = a.length - 1; k > 0; k--) { const j = crypto.randomInt(k + 1); [a[k], a[j]] = [a[j], a[k]]; }
+    const pw = a.join("");
+    if (!OPS.passwordProblem(pw, username)) return pw;
+  }
+  throw new Error("Could not generate a password.");
+}
+app.get("/api/master/clinics/:code/staff", masterAuth, async (req, res) => {
+  try {
+    const c = await ctlClinic(req, res); if (!c) return;
+    const users = await loadStore(c.code, "users");
+    const [ll] = await pool.query("SELECT LOWER(username) u, DATE_FORMAT(MAX(ts),'%Y-%m-%d %H:%i') ts FROM login_log WHERE clinic=? AND ok=1 GROUP BY LOWER(username)", [c.code]);
+    const last = {}; ll.forEach(r => { last[r.u] = r.ts; });
+    const [hist] = await pool.query("SELECT username, ok, reason, ip, DATE_FORMAT(ts,'%Y-%m-%d %H:%i') ts FROM login_log WHERE clinic=? ORDER BY ts DESC LIMIT 15", [c.code]);
+    res.json({
+      clinic: { code: c.code, name: c.name, admin_user: c.admin_user, source: c.source || "manual" },
+      staff: users.map(u => ({ id: u.id, username: u.username, fullName: u.fullName || "", role: u.role || "", active: u.active !== false && u.status !== "Suspended" && u.status !== "Archived", status: u.status || "", isAdmin: u.id === ADMIN_ID, mfa: !!(u.mfa && u.mfa.enabled), lastLogin: last[String(u.username || "").toLowerCase()] || "" })),
+      history: hist
+    });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.post("/api/master/clinics/:code/reset-password", masterAuth, async (req, res) => {
+  try {
+    const c = await ctlClinic(req, res); if (!c) return;
+    if (c.deleted_at) return res.status(409).json({ error: "Archived account. Restore it first." });
+    const pw = makeTempPassword(c.admin_user);
+    await pool.query("UPDATE clinics SET admin_pass=? WHERE code=?", [await SEC.hashPassword(pw), c.code]);
+    clinicCache.delete(c.code);
+    const fresh = await getClinic(c.code);
+    await syncAdmin(fresh);   /* password badla => tokenVersion barhta hai, purane sessions band */
+    await ownerLog("reset-password", c.code, "Admin password reset by owner");
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true, username: c.admin_user, tempPassword: pw });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.post("/api/master/clinics/:code/force-logout", masterAuth, async (req, res) => {
+  try {
+    const c = await ctlClinic(req, res); if (!c) return;
+    const users = await loadStore(c.code, "users");
+    let n = 0;
+    for (const u of users) { u.tokenVersion = (Number(u.tokenVersion) || 0) + 1; u.rev = []; u.sessions = []; await saveUserRec(c.code, u); n++; }
+    await ownerLog("force-logout", c.code, n + " users logged out by owner");
+    res.json({ ok: true, users: n });
+  } catch (e) { res.status(500).json({ error: errMsg(e) }); }
+});
+app.post("/api/master/clinics/:code/staff/:id/active", masterAuth, async (req, res) => {
+  try {
+    const c = await ctlClinic(req, res); if (!c) return;
+    if (String(req.params.id) === ADMIN_ID) return res.status(400).json({ error: "Hospital admin ko yahan se band nahi kar sakte. Poore hospital ko Suspend karein." });
+    const u = await freshUser(c.code, req.params.id);
+    if (!u) return res.status(404).json({ error: "User not found" });
+    const on = !!(req.body && req.body.active);
+    u.active = on;
+    if (on) { if (u.status === "Suspended") u.status = "Active"; } else { u.tokenVersion = (Number(u.tokenVersion) || 0) + 1; u.rev = []; u.sessions = []; }
+    await saveUserRec(c.code, u);
+    await ownerLog(on ? "staff-enable" : "staff-disable", c.code, String(u.username));
+    res.json({ ok: true, active: on });
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 

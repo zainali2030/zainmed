@@ -200,7 +200,7 @@ function selfInfo(c){var t=c.trialEndMs&&c.plan==="trial"?(c.msLeft>0?'⏳ '+fmt
 function accCard(c){var ty=c.clinic_type==="distributor"?"🚚 Distributor":c.clinic_type==="medicalstore"?"🏪 Medical Store":"🏥 Clinic";
   var actions=c.deleted_at?
     '<button class="btn g sm" data-a="restore" data-c="'+esc(c.code)+'">↩ Restore account</button>':
-    '<button class="btn sm" data-a="open" data-c="'+esc(c.code)+'">Open Clinic</button><button class="btn n sm" data-a="link" data-c="'+esc(c.code)+'">🔗 Link</button><button class="btn a sm" data-a="edit" data-c="'+esc(c.code)+'">Edit</button>'+(c.source==="self"&&c.plan==="trial"?'<button class="btn n sm" data-a="xtrial" data-c="'+esc(c.code)+'">⏱ Trial barhayen</button>':'')+(c.source==="self"?'<button class="btn n sm" data-a="unlock" data-c="'+esc(c.code)+'">🔓 Trial lock hatayen</button>':'')+'<button class="btn sm '+(c.active?"r":"g")+'" data-a="tog" data-c="'+esc(c.code)+'">'+(c.active?"Suspend":"Activate")+'</button><button class="btn g sm" data-a="renew" data-c="'+esc(c.code)+'">🔄 Renew</button>'+waBtn(c)+'<button class="btn r sm" data-a="del" data-c="'+esc(c.code)+'">📦 Archive</button>';
+    '<button class="btn sm" data-a="open" data-c="'+esc(c.code)+'">Open Clinic</button><button class="btn n sm" data-a="link" data-c="'+esc(c.code)+'">🔗 Link</button><button class="btn a sm" data-a="edit" data-c="'+esc(c.code)+'">Edit</button>'+'<button class="btn n sm" data-a="ctl" data-c="'+esc(c.code)+'">🛡 Control</button>'+(c.source==="self"&&c.plan==="trial"?'<button class="btn n sm" data-a="xtrial" data-c="'+esc(c.code)+'">⏱ Trial barhayen</button>':'')+(c.source==="self"?'<button class="btn n sm" data-a="unlock" data-c="'+esc(c.code)+'">🔓 Trial lock hatayen</button>':'')+'<button class="btn sm '+(c.active?"r":"g")+'" data-a="tog" data-c="'+esc(c.code)+'">'+(c.active?"Suspend":"Activate")+'</button><button class="btn g sm" data-a="renew" data-c="'+esc(c.code)+'">🔄 Renew</button>'+waBtn(c)+'<button class="btn r sm" data-a="del" data-c="'+esc(c.code)+'">📦 Archive</button>';
   return '<div class="clinic '+(c.active&&!c.deleted_at?"":"off")+'"><div class="ch"><div><h3>'+esc(c.name)+' '+status(c)+' '+planBadge(c)+'</h3><div style="font-size:12px;font-weight:800;color:#1e3a8a">'+ty+'</div><div style="color:#64748b;font-size:12px">'+esc(c.address||"")+' '+esc(c.phone||"")+'</div></div>'+
   '<div class="acts">'+actions+'</div></div>'+
   '<div class="kv"><div><span>Clinic ID</span><b>'+esc(c.code)+'</b></div><div><span>Admin Username</span><b>'+esc(c.admin_user)+'</b></div><div><span>Patients / Visits</span><b>'+c.patients+' / '+c.visits+'</b></div><div><span>Plan / Expiry</span><b>'+esc(pname(c.plan||"pro"))+" · "+esc(c.plan==="lifetime"?"Lifetime ♾":(c.expiry||"Unlimited"))+'</b></div><div><span>Created</span><b>'+esc(c.created)+'</b></div>'+(c.deleted_at?'<div><span>Archived</span><b>'+esc(String(c.deleted_at).replace("T"," ").slice(0,16))+'</b></div>':'')+'</div>'+(c.source==="self"?selfInfo(c):'')+(c.note?'<div style="font-size:12px;color:#64748b">Note: '+esc(c.note)+'</div>':'')+'</div>'}
@@ -232,7 +232,7 @@ function vAcc(el){
   $("#f-list",el).onclick=async function(e){var b=e.target.closest("button[data-a]");if(!b)return;var c=CL.find(function(x){return x.code===b.dataset.c}),a=b.dataset.a;if(!c)return;
     if(a==="open"){try{localStorage.setItem("mcms_owner_handoff",JSON.stringify({u:U,k:K,code:c.code,t:Date.now()}))}catch(x){}window.open("/","_blank")}
     else if(a==="link"){var l=location.origin+"/?c="+c.code;if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(l).then(function(){toast("Link copied: "+l)},function(){prompt("Copy the clinic link:",l)})}else prompt("Copy the clinic link:",l)}
-    else if(a==="edit")edit(c);else if(a==="renew")renew(c);else if(a==="del")delClinic(c);
+    else if(a==="ctl")ctlOpen(c);else if(a==="edit")edit(c);else if(a==="renew")renew(c);else if(a==="del")delClinic(c);
     else if(a==="xtrial"){var hh=prompt("Trial kitne ghante barhana hai? (1 se 2160)","24");if(!hh)return;try{await api("POST","/api/master/clinics/"+c.code+"/extend-trial",{hours:Number(hh)});toast("Trial barh gaya ✔");reload()}catch(x){toast(x.message)}}
     else if(a==="unlock"){if(!confirm("Is hospital ki email / mobile / naam par se 'trial pehle le chuka' ka lock hata dein? (Sirf tab karein jab ye jaiz dobara registration ho.)"))return;try{var r=await api("POST","/api/master/clinics/"+c.code+"/reset-trial-lock",{});toast("Lock hat gaya ("+r.removed+")")}catch(x){toast(x.message)}}
     else if(a==="restore"){if(!confirm("Archived account "+c.code+" ko restore karna hai? Existing patient aur billing records preserved hain."))return;try{await api("POST","/api/master/clinics/"+c.code+"/restore",{confirm:c.code});toast("Account restored ✔");reload()}catch(x){toast(x.message)}}
@@ -240,6 +240,38 @@ function vAcc(el){
       try{await api("PUT","/api/master/clinics/"+c.code,{active:!c.active});toast("Updated");reload()}catch(x){toast(x.message)}}};
 }
 
+
+
+/* ---------- 🛡 Hospital Control: staff, password reset, logout, security ---------- */
+async function ctlOpen(c){
+  var m=document.createElement("div");m.className="modal";document.body.appendChild(m);
+  var close=function(){m.remove()};
+  var paint=async function(note){
+    var D;try{D=await api("GET","/api/master/clinics/"+c.code+"/staff")}catch(e){m.innerHTML='<div class="mbox"><p>'+esc(e.message)+'</p><button class="btn n" id="cx">Band</button></div>';$("#cx",m).onclick=close;return}
+    m.innerHTML='<div class="mbox"><h2 style="color:#1e3a8a;margin-bottom:4px">🛡 Control — '+esc(D.clinic.name)+'</h2><div style="font-size:12px;color:#64748b;margin-bottom:10px">Hospital ID: <b>'+esc(D.clinic.code)+'</b> · Admin username: <b>'+esc(D.clinic.admin_user)+'</b></div>'+
+    (note?'<div style="background:#ecfdf5;border:1px solid #6ee7b7;border-radius:10px;padding:10px;margin-bottom:10px;font-size:13px">'+note+'</div>':'')+
+    '<div class="fl" style="margin-bottom:10px"><button class="btn a sm" id="c-pw">🔑 Admin password reset</button><button class="btn r sm" id="c-lo">🚪 Sab ko logout karein</button></div>'+
+    '<p style="font-size:11px;color:#64748b;margin-bottom:10px">Asli password kisi ko nazar nahi aata (sab ka hash save hota hai). Reset par ek naya temporary password sirf ek baar yahan dikhta hai: usay hospital ko bata dein, wo login ke baad apna password badal le.</p>'+
+    '<h3 style="margin:8px 0 6px">👥 Staff accounts ('+D.staff.length+')</h3><div class="tbw"><table class="tb"><thead><tr><th>Username</th><th>Naam</th><th>Role</th><th>Aakhri login</th><th>Halat</th><th></th></tr></thead><tbody>'+
+    (D.staff.map(function(s){return '<tr><td>'+esc(s.username)+(s.isAdmin?' 👑':'')+'</td><td>'+esc(s.fullName)+'</td><td>'+esc(s.role)+'</td><td style="white-space:nowrap">'+esc(s.lastLogin||"-")+'</td><td>'+(s.active?'<span style="color:#059669">Chalu</span>':'<span style="color:#e11d48">Band</span>')+'</td><td>'+(s.isAdmin?'':'<button class="btn sm '+(s.active?'r':'g')+'" data-id="'+esc(s.id)+'" data-on="'+(s.active?0:1)+'">'+(s.active?'Band':'Chalu')+'</button>')+'</td></tr>'}).join("")||'<tr><td colspan="6">Koi staff nahi.</td></tr>')+
+    '</tbody></table></div>'+
+    '<h3 style="margin:12px 0 6px">🕘 Aakhri login koshishein</h3><div class="tbw"><table class="tb"><thead><tr><th>Waqt</th><th>User</th><th>Nateeja</th><th>IP</th></tr></thead><tbody>'+
+    (D.history.map(function(x){return '<tr><td style="white-space:nowrap">'+esc(x.ts)+'</td><td>'+esc(x.username)+'</td><td>'+(x.ok?'<span style="color:#059669">✔ ok</span>':'<span style="color:#e11d48">✖ '+esc(x.reason||"fail")+'</span>')+'</td><td>'+esc(x.ip)+'</td></tr>'}).join("")||'<tr><td colspan="4">Abhi koi record nahi.</td></tr>')+
+    '</tbody></table></div><div style="margin-top:12px"><button class="btn n" id="c-x">Band</button></div></div>';
+    $("#c-x",m).onclick=close;
+    $("#c-pw",m).onclick=async function(){
+      if(!confirm("Is hospital ke Admin ka password reset karna hai? Purana password foran band ho jayega aur Admin logout ho jayega."))return;
+      try{var r=await api("POST","/api/master/clinics/"+c.code+"/reset-password",{});
+        paint('<b>Naya temporary password</b> (sirf ab dikh raha hai, copy kar lein):<br>Username: <b>'+esc(r.username)+'</b><br>Password: <b style="font-size:17px;user-select:all">'+esc(r.tempPassword)+'</b>')}
+      catch(e){toast(e.message)}};
+    $("#c-lo",m).onclick=async function(){
+      if(!confirm("Is hospital ke SAB users (admin, doctor, nurse…) abhi logout ho jayenge. Data mehfooz rahega. Jari rakhein?"))return;
+      try{var r=await api("POST","/api/master/clinics/"+c.code+"/force-logout",{});paint(r.users+' users logout kar diye gaye ✔')}catch(e){toast(e.message)}};
+    m.querySelectorAll("button[data-id]").forEach(function(b){b.onclick=async function(){
+      try{await api("POST","/api/master/clinics/"+c.code+"/staff/"+encodeURIComponent(b.dataset.id)+"/active",{active:b.dataset.on==="1"});paint(b.dataset.on==="1"?"Staff chalu kar diya ✔":"Staff band kar diya aur logout ho gaya ✔")}catch(e){toast(e.message)}}});
+  };
+  paint();
+}
 
 /* ---------- Naye Signups (self-registration): settings, email service, stats, recent signups ---------- */
 async function vReg(el){
