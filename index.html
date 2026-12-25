@@ -9478,17 +9478,18 @@ bindCfg(host)};
 render();return host}
 /* ---- tree ---- */
 function stcTree(){
+const _AT=CLINIC_INFO&&CLINIC_INFO.type,_nc=_AT==="distributor"||_AT==="medicalstore",_bn=_AT==="distributor"?"Distributor":_AT==="medicalstore"?"Medical Store":"Clinic / Hospital";
 const s=app.settings,u=app.user||{},pl=app.plan,canU=can("users"),canB=can("backup");
 const roles={};(app.users||[]).forEach(x=>{const r=x.role||"user";roles[r]=(roles[r]||0)+1});
 const docs=(app.doctors||[]).filter(d=>d.active);
 const wd=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 const lng=(ZM_LANGS.find(l=>l[0]===ZM_LANG)||["en","English"])[1];
 return [
-{k:"general",ic:"🏥",col:"#2563eb",bg:"#dbeafe",t:"General Settings",d:"Clinic info, timings, basic setup",reset:{legacy:["tagline","timing","footerText","tokenMode","defaultOpdFee","shifts","paymentMethods","expenseCategories"],cfg:["website","workDays","supportPhone","supportEmail","defaultDoctor"]},subs:[
- {k:"clinic",t:"Clinic Information",kw:"clinic hospital name tagline address",b:()=>[sCardNodes("Clinic / Hospital","Appears on every printed slip and report",[lf("#st-name"),lf("#st-tag"),lf("#st-addr")])]},
+{k:"general",ic:"🏥",col:"#2563eb",bg:"#dbeafe",t:"General Settings",d:_nc?"Business info, timings, basic setup":"Clinic info, timings, basic setup",reset:{legacy:["tagline","timing","footerText","tokenMode","defaultOpdFee","shifts","paymentMethods","expenseCategories"],cfg:["website","workDays","supportPhone","supportEmail","defaultDoctor"]},subs:[
+ {k:"clinic",t:_nc?"Business Information":"Clinic Information",kw:"clinic hospital name tagline address",b:()=>[sCardNodes(_bn,"Appears on every printed slip and report",[lf("#st-name"),lf("#st-tag"),lf("#st-addr")])]},
  {k:"contact",t:"Contact & Support",kw:"phone email website support whatsapp",b:()=>[sCardNodes("Contact Information","Shown on slips and reports",[lf("#st-phone"),lf("#st-phone2"),lf("#st-email"),mk(cFld("website","Website","text",{ph:"www.example.com"}))]),sCardNodes("Support Information","Your support contact for staff",[mk(cFld("supportPhone","Support Phone","text")),mk(cFld("supportEmail","Support Email","text"))])]},
- {k:"hours",t:"Working Hours & Days",kw:"opening hours timing working days",b:()=>[sCardNodes("Opening Hours","Printed on the OPD slip",[lf("#st-timing")],1),sCard("Working Days","Select the days your clinic is open",'<div class="stc-chips" data-chips="workDays">'+wd.map(d=>'<button type="button" data-v="'+d+'">'+d+'</button>').join("")+'</div>')]},
- {k:"defaults",t:"Defaults & Tokens",kw:"default doctor consultation fee mr prefix token shifts payment methods expense categories",b:()=>[sCardNodes("Defaults","Pre-filled when you register a visit",[mk(cFld("defaultDoctor","Default OPD Doctor","sel",{opts:[["","— None —"]].concat(docs.map(d=>[d.id,d.name]))})),lf("#st-opd"),lf("#st-prefix")]),lcard("#st-tokmode"),lcard("#st-shifts")]}]},
+ {k:"hours",t:"Working Hours & Days",kw:"opening hours timing working days",b:()=>[sCardNodes("Opening Hours","Printed on the OPD slip",[lf("#st-timing")],1),sCard("Working Days",_nc?"Select the days your business is open":"Select the days your clinic is open",'<div class="stc-chips" data-chips="workDays">'+wd.map(d=>'<button type="button" data-v="'+d+'">'+d+'</button>').join("")+'</div>')]},
+ {k:"defaults",t:"Defaults & Tokens",hide:_nc,kw:"default doctor consultation fee mr prefix token shifts payment methods expense categories",b:()=>[sCardNodes("Defaults","Pre-filled when you register a visit",[mk(cFld("defaultDoctor","Default OPD Doctor","sel",{opts:[["","— None —"]].concat(docs.map(d=>[d.id,d.name]))})),lf("#st-opd"),lf("#st-prefix")]),lcard("#st-tokmode"),lcard("#st-shifts")]}]},
 {k:"users",ic:"👥",col:"#7c3aed",bg:"#ede9fe",t:"Users & Permissions",d:"Roles, users, access control",hide:!canU,subs:[
  {k:"users",t:"Users & Roles",kw:"users roles permissions access",b:()=>[sCard("Users & Permissions","Create users, choose their role and switch each module ON / OFF for them.",stcRow("Total users",(app.users||[]).length)+Object.keys(roles).map(r=>stcRow(esc(r.charAt(0).toUpperCase()+r.slice(1)),roles[r])).join("")+'<button class="btn btn-primary mt" data-golink="users" type="button">Open Users & Permissions</button>')]}]},
 {k:"appearance",ic:"🎨",col:"#db2777",bg:"#fce7f3",t:"Appearance & Branding",d:"Theme, colors, logo, background",reset:{legacy:["theme","bgImage","bgDim","sbImage","sbDim"],cfg:["mode","bgColor","font","fontSize","radius","btn","compact","scheme","density","reduceMotion","playful","colorIcons"],theme:1},subs:[
@@ -9503,7 +9504,7 @@ return [
  {k:"range",t:"Date Range",kw:"dashboard date range today week month year",b:()=>[sCardNodes("Default Date Range","The dashboard cards show this period when it opens",[mk(cFld("dash.range","Default range","sel",{opts:[["today","Today"],["yesterday","Yesterday"],["7d","Last 7 Days"],["30d","Last 30 Days"],["month","This Month"],["year","This Year"],["custom","Custom Range"]]})),mk(cFld("dash.from","Custom: From","text",{ph:"YYYY-MM-DD"})),mk(cFld("dash.to","Custom: To","text",{ph:"YYYY-MM-DD"}))])]}]},
 {k:"printing",ic:"🖨",col:"#ea580c",bg:"#ffedd5",t:"Print & Invoice Settings",d:"Receipts, slips, logos, footer",reset:{legacy:["printSize","usThermalSize","slipFontSize","reportFontSize","logoSize","showMrOnSlip","slipLogos","msName","msAddress","msPhone","msFooter","devFooter","slipTitle","footerText","dutyStaffName"],cfg:["prn"]},subs:[
  {k:"paper",t:"Receipt & Paper",kw:"paper size thermal 58 80 a4 font test print mr number",b:()=>[lcard("#st-size")]},
- {k:"sliplogos",t:"Slip Logos",kw:"slip logo per slip",b:()=>[lcard("#sl-prev-opd")]},
+ {k:"sliplogos",t:"Slip Logos",hide:_nc,kw:"slip logo per slip",b:()=>[lcard("#sl-prev-opd")]},
  {k:"hf",t:"Header & Footer",kw:"header footer slip title duty staff store developer",b:()=>[sCardNodes("Slip Header & Footer","Printed on the clinic slip",[lf("#st-slip"),lf("#st-foot"),lf("#st-duty")]),lcard("#st-msname"),lcard("#st-dev")]},
  {k:"sig",t:"Signature & Stamp",kw:"signature stamp seal",b:()=>[sCardNodes("Signature & Stamp","Printed at the bottom of slips and reports",[imgBox("prn.sig","Signature image"),mk(cFld("prn.showSig","Print the signature","tog")),imgBox("prn.stamp","Stamp image"),mk(cFld("prn.showStamp","Print the stamp","tog"))])]}]},
 {k:"notify",ic:"🔔",col:"#16a34a",bg:"#dcfce7",t:"Notifications",d:"Alerts, WhatsApp, SMS",reset:{cfg:["notif"]},subs:[
@@ -9521,7 +9522,7 @@ return [
 {k:"logs",ic:"📋",col:"#2563eb",bg:"#dbeafe",t:"Activity & Audit Logs",d:"User activity, system logs",subs:[
  {k:"all",t:"Activity Log",kw:"activity audit logs user action",b:()=>{const c=sCard("Activity Log","Who did what and when",'<div id="al-host"></div>');setTimeout(()=>stcLogs(c.querySelector("#al-host"),""),0);return[c]}}]},
 {k:"system",ic:"⚙️",col:"#475569",bg:"#e2e8f0",t:"System Preferences",d:"Modules, maintenance, info",reset:{cfg:["sys"]},subs:[
- {k:"mods",t:"Modules",kw:"enable disable modules",b:()=>[modEditor()]},
+ {k:"mods",t:"Modules",hide:_nc,kw:"enable disable modules",b:()=>[modEditor()]},
  {k:"maint",t:"Maintenance Mode",kw:"maintenance mode",b:()=>[sCardNodes("Maintenance Mode","Only the Owner and Admin can use the software while it is ON",[mk(cFld("sys.maint","Maintenance mode","tog",{d:"Other users see the message below"})),mk(cFld("sys.maintMsg","Message shown to users","area",{span:1}))],1)]},
  {k:"about",t:"Application Information",kw:"version about application info",b:()=>[sCard("Application Information","Details about this installation",stcRow("Software","ZainMed")+stcRow("Version",esc(ZM_VERSION))+stcRow("Clinic code",esc(CLINIC||"-"))+stcRow("Signed in as",esc(u.fullName||u.username||"-")+" ("+esc(u.role||"-")+")")+stcRow("Server",API_OK?"Connected":"Offline"))]}]},
 {k:"plan",ic:"💳",col:"#0d9488",bg:"#ccfbf1",t:"Plan & Usage",d:"Plan, usage, payment",subs:[
@@ -9550,7 +9551,7 @@ const OV=(n,c,body,btn)=>'<div class="stc-ov"><div class="stc-ovh"><span class="
 const th=ZM_THEMES.find(x=>x.id===((s.theme||{}).id||"blue"))||ZM_THEMES[0];
 const modeN={dark:"Dark",light:"Light",system:"System"}[D.scheme]||"Light";
 const SUM={
-general:stcRow("Clinic",'<span class="stc-v">'+esc(s.clinicName||"-")+'</span>')+stcRow("Phone",'<span class="stc-v">'+esc(s.phone||"—")+'</span>')+stcRow("Timing",'<span class="stc-v">'+esc(s.timing||"—")+'</span>')+stcRow("Working days",esc((D.workDays||[]).join(", ")||"—")),
+general:stcRow((CLINIC_INFO&&CLINIC_INFO.type==="distributor")?"Distributor":(CLINIC_INFO&&CLINIC_INFO.type==="medicalstore")?"Medical Store":"Clinic",'<span class="stc-v">'+esc(s.clinicName||"-")+'</span>')+stcRow("Phone",'<span class="stc-v">'+esc(s.phone||"—")+'</span>')+stcRow("Timing",'<span class="stc-v">'+esc(s.timing||"—")+'</span>')+stcRow("Working days",esc((D.workDays||[]).join(", ")||"—")),
 users:stcRow("Total users",(app.users||[]).length)+Object.keys(roles0()).slice(0,3).map(r=>stcRow(esc(r.charAt(0).toUpperCase()+r.slice(1)),roles0()[r])).join(""),
 appearance:stcRow("Mode",modeN)+stcRow("Theme",'<span class="stc-sw" style="background:'+esc((s.theme&&s.theme.custom&&s.theme.color)||th.c)+'"></span> '+esc(th.n))+stcRow("Font",esc(D.font))+stcRow("Density",esc((D.density||"comfortable").replace(/^./,x=>x.toUpperCase()))),
 sidebar:stcRow("Hidden items",(D.nav.hidden||[]).length)+stcRow("Renamed items",Object.keys(D.nav.labels||{}).length)+stcRow("Landing page",esc((NAV.find(n=>n.key===D.nav.landing)||{label:"Dashboard"}).label)),
@@ -9570,7 +9571,7 @@ wrap.querySelector("#stc-q").value="";
 menu.querySelectorAll(".stc-m,.stc-mh").forEach(b=>b.classList.toggle("on",b.dataset.c===_stcCat));
 _moved.forEach(n=>{if(work.contains(n))legacy.appendChild(n)});work.innerHTML="";tabs.innerHTML="";
 const bc=wrap.querySelector("#stc-bc"),rb=wrap.querySelector("#stc-reset"),phE=wrap.querySelector("#stc-ph");phE.innerHTML="";wrap.querySelector("#stc-banner").style.display=_stcCat==="overview"?"flex":"none";
-if(_stcCat==="overview"){bc.textContent="Manage your clinic / hospital system settings and preferences";rb.style.display="none";
+if(_stcCat==="overview"){bc.textContent="Manage your "+((CLINIC_INFO&&(CLINIC_INFO.type==="distributor"||CLINIC_INFO.type==="medicalstore"))?"business":"clinic / hospital")+" settings and preferences";rb.style.display="none";
 const g=document.createElement("div");g.className="stc-ovgrid";g.innerHTML=tree.map((c,i)=>OV(i+1,c,SUM[c.k]||"")).join("")+'<div class="stc-ov stc-short"><div class="stc-ovh"><span class="stc-ovi" style="background:#dbeafe;color:#2563eb">ℹ️</span><h3>Settings Control — In Short</h3></div><div class="stc-ovb"><div class="stc-sl">✔ Every category has its own sub-pages</div><div class="stc-sl">✔ Changes apply after <b>Save Changes</b></div><div class="stc-sl">✔ Reset works per category — clinic data stays safe</div><div class="stc-sl">✔ Menu, dashboard, formats, alerts and security are live</div></div></div>';work.appendChild(g);
 g.addEventListener("click",e=>{const b=e.target.closest("[data-go]");if(b)nav(b.dataset.go)});return}
 const c=cat(_stcCat),sub=c.subs.find(x=>x.k===_stcSub);phE.innerHTML="<h2>"+c.ic+" "+esc(c.subs.length>1?c.t:sub.t)+"</h2><p>"+esc(c.d)+"</p>";
