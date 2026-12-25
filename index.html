@@ -1880,7 +1880,7 @@ try{document.title=(app.settings.clinicName||"Clinic")+" • ZainMed"}catch(e){}
 }
 async function seed(){
 if(!netOK())return;
-if(isDistAccount())return;   /* distributor account mein clinic ke doctors/tests ki zaroorat nahi */   /* offline: data pehle se maujood hota hai, seed ki zaroorat nahi */
+if(isDistAccount()||isMsAccount())return;   /* distributor account mein clinic ke doctors/tests ki zaroorat nahi */   /* offline: data pehle se maujood hota hai, seed ki zaroorat nahi */
 if(!(await qGet("settings","app"))){
 const ci=CLINIC_INFO||{};
 await qPut("settings",Object.assign({},DEFAULT_SETTINGS,ci.name?{clinicName:ci.name,footerText:"Thank you for visiting "+ci.name+".",address:ci.address||DEFAULT_SETTINGS.address,phone:ci.phone||DEFAULT_SETTINGS.phone}:{}));}
@@ -1912,11 +1912,18 @@ const m=curModule();if(m==="settings"||m==="backup"||m==="agent"){if(/delete|rem
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("button");if(!b||!app.user||b.hasAttribute("data-close"))return;const a=btnAct(b);if(a&&!canAct(a)){e.stopImmediatePropagation();e.preventDefault();toast("You are not allowed to do this ("+({add:"Add",edit:"Edit",delete:"Delete"})[a]+")","error")}},true);
 let _actT=null;new MutationObserver(()=>{clearTimeout(_actT);_actT=setTimeout(()=>{const u=app.user;if(!u||!(u.denied||[]).length||(u.role==="admin"&&!u.custom)||u.role==="owner")return;document.querySelectorAll("button").forEach(b=>{if(b.dataset.zact===undefined){b.dataset.zact=btnAct(b)}const a=b.dataset.zact;if(a&&!canAct(a))b.style.display="none"})},120)}).observe(document.documentElement,{childList:true,subtree:true});
 function isDistAccount(){return !!(CLINIC_INFO&&CLINIC_INFO.type==="distributor")}
+function isMsAccount(){return !!(CLINIC_INFO&&CLINIC_INFO.type==="medicalstore")}
+/* Account type profile: har type ko sirf apni zaroori cheezen (users / permissions / settings mein) */
+function acctProf(){const t=CLINIC_INFO&&CLINIC_INFO.type;
+if(t==="medicalstore")return{t:t,perms:["inventory","settings","backup","delete"],roles:["admin","medicalstore"],grp:["ms"],setParts:["clinic","print","bg","ms","theme","dev"],slips:["store","rep"]};
+if(t==="distributor")return{t:t,perms:["distributor","settings","backup","delete"],roles:["admin","distributor"],grp:["dist"],setParts:["clinic","print","bg","theme","dev"],slips:["dist","rep"]};
+return null}
 function zmFullAdmin(u){return !!u&&(u.role==="owner"||(u.role==="admin"&&!u.custom))}
 function zmMyAccOk(u){return !!u&&(zmFullAdmin(u)||u.myAcc!==false)}
 function zmPhotoOk(u){return !!u&&(zmFullAdmin(u)||u.picOk===true)}
 function zmAvHTML(u,sz){const p=u&&u.photo;return p?'<img src="'+esc(p)+'" style="width:'+sz+'px;height:'+sz+'px;border-radius:50%;object-fit:cover;display:block">':esc(((u&&u.fullName)||"U").trim().charAt(0).toUpperCase())}
 function can(perm){if(!app.user)return false;if(perm==="myaccount")return zmMyAccOk(app.user);
+if(isMsAccount()){const u=app.user;if(["inventory","settings","backup","delete","users"].indexOf(perm)<0)return false;if(u.role==="owner")return true;if(perm==="users")return u.role==="admin"&&u.selfOwner===true;if(u.role==="admin"&&!u.custom)return true;if(u.role==="medicalstore")return perm==="inventory"||(perm==="delete"&&(u.permissions||[]).indexOf("delete")>=0);return (u.permissions||[]).indexOf(perm)>=0}
 if(isDistAccount()){const u=app.user;if(["distributor","settings","backup","delete","users"].indexOf(perm)<0)return false;if(u.role==="owner")return true;if(perm==="users")return u.role==="admin"&&u.selfOwner===true;if(u.role==="admin"&&!u.custom)return true;if(u.role==="distributor"&&perm==="distributor")return true;return (u.permissions||[]).indexOf(perm)>=0}if(app.user.role==="owner")return true;if(perm==="users")return app.user.role==="admin"&&app.user.selfOwner===true;if(app.user.role==="medicalstore")return perm==="inventory";if(app.user.role==="lab")return perm==="lab";if(app.user.role==="distributor")return perm==="distributor"||(perm==="delete"&&(app.user.permissions||[]).indexOf("delete")>=0);if(app.user.role==="admin"&&!app.user.custom)return true;return (app.user.permissions||[]).indexOf(perm)>=0}
 function backupDue(){const s=app.settings;if(!s.backupReminderDays||!ZC.notif.backup)return false;
 if(!s.lastBackupAt)return app.visits.length>0;
@@ -2474,7 +2481,7 @@ let _clockTimer=null;
 function renderShell(){
 const s=app.settings;try{if(s.theme){zmApplyTheme(s.theme);localStorage.setItem("zm_theme",JSON.stringify(s.theme))}}catch(e){}
 const navBtn=n=>'<button class="nav-item'+(app.route===n.key?" active":"")+'" data-nav="'+n.key+'" title="'+esc(n.label)+'"><span class="ni">'+n.icon+'</span><span class="nl">'+esc(n.label)+"</span></button>";
-try{zmApplyCfg()}catch(e){}const visNav=zmNavList(NAV.filter(n=>can(n.perm)&&subOK(n))),flatMs=!!(app.user&&app.user.role==="medicalstore");
+try{zmApplyCfg()}catch(e){}const visNav=zmNavList(NAV.filter(n=>can(n.perm)&&subOK(n)&&!(isMsAccount()&&n.key==="rxdispense"))),flatMs=!!(isMsAccount()||(app.user&&app.user.role==="medicalstore"));
 const flatDist=!!(isDistAccount()||(app.user&&app.user.role==="distributor"));
 const GRPS={ms:{icon:"💊",label:"Medical Store",pre:"ms_",flat:flatMs},dist:{icon:"🚚",label:"Distributor",pre:"dist",flat:flatDist}};
 app.grpOpen=app.grpOpen||{};const grpDone={};
@@ -2611,6 +2618,7 @@ if(app.user&&app.user.role==="medicalstore"&&String(route).indexOf("ms_")!==0)ro
 if(app.user&&app.user.role==="lab")route="lab";
 if(app.user&&app.user.role==="distributor"&&!/^dist/.test(route))route="dist_dash";
 if(isDistAccount()&&!can((NAV.find(n=>n.key===route)||{}).perm||"dashboard"))route="dist_dash";
+if(isMsAccount()&&String(route).indexOf("ms_")!==0&&!/^(settings|users|backup|myaccount|guide|branches|security)$/.test(route))route="ms_dashboard";
 app.route=route;
 if(!can((NAV.find(n=>n.key===route)||{}).perm||"dashboard")&&route!=="dashboard"){route="dashboard";app.route=route}
 try{if(app.user&&route!=="__maint")sessionStorage.setItem("zm_route_"+(CLINIC||""),route)}catch(e){}
@@ -9115,7 +9123,7 @@ $("#page").innerHTML='<div class="grid mb" style="grid-template-columns:repeat(a
 '<tr><td style="font-size:12px;white-space:nowrap">'+new Date(a.ts).toLocaleString()+'</td><td style="font-size:12px;font-weight:600">'+esc(a.user)+"</td>"+
 '<td><span class="badge '+(a.action==="DELETE"?"red":a.action==="CREATE"?"green":"blue")+'">'+esc(a.action)+'</span></td><td style="font-size:12px">'+esc(a.entity)+'</td><td style="font-family:ui-monospace,monospace;font-size:11px">'+esc(a.entityId)+'</td><td style="font-size:12px;color:var(--slate-600)">'+esc(a.details)+"</td></tr>").join(""):
 '<tr class="empty-row"><td colspan="6">No activity yet</td></tr>')+"</tbody></table></div></div></div></div>";
-$("#us-add").onclick=()=>userModal({id:"",username:"",password:"",fullName:"",role:"reception",permissions:RECEPTION_PERMS.slice(),active:true,status:"Active",mustChange:true});
+$("#us-add").onclick=()=>userModal({id:"",username:"",password:"",fullName:"",role:acctProf()?acctProf().roles[1]:"reception",permissions:acctProf()?(acctProf().t==="medicalstore"?MEDICAL_STORE_PERMS.slice():["distributor"]):RECEPTION_PERMS.slice(),active:true,status:"Active",mustChange:true});
 $("#us-exp").onclick=uExport;
 fillFilters();
 [["#uf-dept","dept"],["#uf-role","role"],["#uf-st","st"],["#uf-br","br"],["#uf-ward","ward"],["#uf-shift","shift"]].forEach(x=>{const e=$(x[0]);if(e)e.onchange=()=>{F[x[1]]=e.value;draw()}});
@@ -9167,10 +9175,10 @@ if(role==="nurse"){perms=NURSE_PERMS.slice();box.innerHTML='<p style="background
 if(role==="distributor"){const del=perms.indexOf("delete")>=0;perms=del?["distributor","delete"]:["distributor"];box.innerHTML='<p style="background:rgba(219,234,254,.65);border:1px solid #bfdbfe;border-radius:10px;padding:12px;font-size:13px;color:#1e40af">This account will only get the Distributor Portal.</p><label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px"><input type="checkbox" id="um-dpdel" '+(del?"checked":"")+'> 🗑 Order / Store delete karne ki ijazat</label>'+subHTML(["dist"]);$("#um-dpdel",ov).onchange=e=>{perms=e.target.checked?["distributor","delete"]:["distributor"]};wireSub();wireActs();return}
 if(role==="lab"){perms=LAB_PERMS.slice();box.innerHTML='<p style="background:rgba(219,234,254,.65);border:1px solid #bfdbfe;border-radius:10px;padding:12px;font-size:13px;color:#1e40af">This account will only get access to the Lab module (Lab work list, lab reports, test list). Other modules, users and settings stay hidden.</p><div style="margin-top:10px;border:1px solid var(--slate-200);border-radius:8px;padding:9px 12px;font-size:13px;display:flex;flex-wrap:wrap;align-items:center;gap:8px"><b>🧪 Lab</b>'+actRow("lab",true)+'</div>';wireActs();return}
 if(role==="admin"&&u.id!==ADMIN_ID){box.innerHTML='<p style="background:var(--violet-bg);border:1px solid #ddd6fe;border-radius:8px;padding:12px;font-size:13px;color:#5b21b6">Administrators automatically have full access to every module including delete and backup.</p>';return}
-box.innerHTML='<div class="grid g2">'+ALL_PERMS.map(p=>
+box.innerHTML='<div class="grid g2">'+(acctProf()?acctProf().perms:ALL_PERMS).map(p=>
 '<label style="display:flex;align-items:center;gap:8px;border:1px solid var(--slate-200);border-radius:8px;padding:9px 12px;font-size:13px;cursor:pointer"><input type="checkbox" data-perm="'+p+'" '+(perms.indexOf(p)>=0?"checked":"")+' style="width:16px;height:16px"><span'+(p==="delete"?' style="font-weight:600;color:#be123c"':"")+">"+(PERM_LABELS[p]||p)+"</span>"+(["delete","users"].indexOf(p)<0?'<span class="uacts" style="margin-left:auto;display:flex;gap:8px;font-size:11px;'+(perms.indexOf(p)>=0?"":"opacity:.35;pointer-events:none")+'">'+[["add","➕ Add"],["edit","✏️ Edit"],["delete","🗑 Delete"]].map(a=>'<label style="display:flex;align-items:center;gap:3px;cursor:pointer"><input type="checkbox" data-act="'+a[0]+":"+p+'" '+(denied.indexOf(a[0]+":"+p)<0?"checked":"")+' style="width:14px;height:14px">'+a[1]+"</label>").join("")+"</span>":"")+"</label>").join("")+"</div><p style=\"font-size:11px;color:var(--slate-600);margin-top:8px\">With each module you can allow or block ➕ Add / ✏️ Edit / 🗑 Delete separately. If a tick is removed, that button will not be visible to the user.</p>";
-box.insertAdjacentHTML("beforeend",subHTML(["dist","ms"]));wireSub();
-const items=SET_PARTS.map(p=>[p[0],p[1]]).concat(SLIP_KINDS.map(k=>["sl:"+k[0],k[1]]));
+box.insertAdjacentHTML("beforeend",subHTML(acctProf()?acctProf().grp:["dist","ms"]));wireSub();
+const _P=acctProf();const items=SET_PARTS.filter(p=>!_P||_P.setParts.indexOf(p[0])>=0).map(p=>[p[0],p[1]]).concat(SLIP_KINDS.filter(k=>!_P||_P.slips.indexOf(k[0])>=0).map(k=>["sl:"+k[0],k[1]]));
 const tick=x=>'<label style="display:flex;gap:8px;align-items:center;border:1px solid var(--slate-200);border-radius:8px;padding:8px 10px;font-size:13px;cursor:pointer"><input type="checkbox" data-setk="'+x[0]+'" '+(setAllow.indexOf(x[0])>=0?"checked":"")+'> '+x[1]+'</label>';
 box.insertAdjacentHTML("beforeend",'<div id="um-setbox" style="margin-top:12px;border:2px solid #2563eb;border-radius:10px;padding:10px;'+(perms.indexOf("settings")>=0?"":"display:none")+'"><b>⚙️ What to allow inside Settings?</b><div style="font-size:12px;margin:4px 0 8px">Only ticked sections are visible to this user.</div><div style="display:flex;gap:8px;margin-bottom:8px"><button type="button" class="btn btn-neutral sm" id="um-setall">Tick all</button><button type="button" class="btn btn-neutral sm" id="um-setnone">Clear all</button></div><div class="grid g2">'+items.slice(0,SET_PARTS.length).map(tick).join("")+'</div><div style="font-weight:700;margin:10px 0 6px">🖼 Har Slip ka Alag Logo &amp; Text</div><div class="grid g2">'+items.slice(SET_PARTS.length).map(tick).join("")+'</div></div>');
 const monChk=(k,lab)=>'<label style="display:flex;gap:8px;align-items:center;border:1px solid var(--slate-200);border-radius:8px;padding:8px 10px;font-size:13px;cursor:pointer"><input type="checkbox" data-act="'+k+'" '+(denied.indexOf(k)<0?"checked":"")+'> '+lab+'</label>';
@@ -9184,6 +9192,7 @@ $$("[data-act]",ov).forEach(cb=>cb.addEventListener("change",()=>{const k=cb.dat
 $$("[data-perm]",ov).forEach(cb=>cb.addEventListener("change",()=>{
 const p=cb.dataset.perm;if(p==="settings")$("#um-setbox",ov).style.display=cb.checked?"":"none";$$("[data-subperm]",ov).forEach(sb=>{if(sb.dataset.subperm===p)sb.style.display=cb.checked?"":"none"});if(cb.checked){if(perms.indexOf(p)<0)perms.push(p)}else perms=perms.filter(x=>x!==p);const ua=cb.closest("label").querySelector(".uacts");if(ua){ua.style.opacity=cb.checked?"":".35";ua.style.pointerEvents=cb.checked?"":"none"}}));
 };
+{const _P=acctProf();if(_P)Array.from($("#um-role",ov).options).forEach(o=>{if(_P.roles.indexOf(o.value)<0&&o.value!==role)o.remove()})}
 $("#um-role",ov).addEventListener("change",e=>{role=e.target.value;
 perms=role==="admin"?ALL_PERMS.slice():role==="doctor"?DOCTOR_PERMS.slice():role==="nurse"?NURSE_PERMS.slice():role==="medicalstore"?MEDICAL_STORE_PERMS.slice():role==="lab"?LAB_PERMS.slice():role==="distributor"?["distributor"]:ROLE_PRESETS[role]?ROLE_PRESETS[role].slice():RECEPTION_PERMS.slice();drawPerms()});
 /* ===== Role templates (settings store, id "roletpl") + permission preview ===== */
@@ -9421,7 +9430,7 @@ host.querySelector("#lg-csv").onclick=()=>downloadCSV("zainmed-activity-"+today(
 /* ---- sidebar menu editor ---- */
 function navEditor(){
 const wrap=mk('<div class="card stc-c"><div class="card-h"><div><h2>Menu Items</h2><div class="sub">Show or hide items, rename them and change their order. Hiding an item never deletes its data.</div></div></div><div class="card-b"><div id="ne-list"></div></div></div>');
-const all=NAV.slice();let ord=(D.nav.order||[]).filter(k=>all.some(n=>n.key===k));all.forEach(n=>{if(ord.indexOf(n.key)<0)ord.push(n.key)});
+const all=NAV.filter(n=>!acctProf()||can(n.perm));let ord=(D.nav.order||[]).filter(k=>all.some(n=>n.key===k));all.forEach(n=>{if(ord.indexOf(n.key)<0)ord.push(n.key)});
 const sorted=()=>ord.slice().sort((a,b)=>ZM_SEC_ORDER.indexOf(zmSecOf(a))-ZM_SEC_ORDER.indexOf(zmSecOf(b))||ord.indexOf(a)-ord.indexOf(b));
 const draw=()=>{const L=sorted();let last="";const host=wrap.querySelector("#ne-list");
 host.innerHTML=L.map(k=>{const n=all.find(x=>x.key===k),sec=zmSecOf(k),h=(D.nav.hidden||[]).indexOf(k)>=0,lock=(k==="settings"||k==="dashboard");let hd="";if(sec!==last){hd='<div class="stc-nsec">'+sec+'</div>';last=sec}
@@ -9499,7 +9508,7 @@ return [
 {k:"sidebar",ic:"🧭",col:"#0891b2",bg:"#cffafe",t:"Sidebar & Navigation",d:"Menu items, order, landing page",reset:{cfg:["nav"]},subs:[
  {k:"items",t:"Menu Items",kw:"show hide reorder rename menu items",b:()=>[navEditor()]},
  {k:"landing",t:"Default Landing Page",kw:"landing page home start after login",b:()=>[sCardNodes("Default Landing Page","The page that opens right after login",[mk(cFld("nav.landing","Open this page after login","sel",{opts:NAV.filter(n=>can(n.perm)).map(n=>[n.key,n.label])}))],1)]}]},
-{k:"dashboard",ic:"📊",col:"#4f46e5",bg:"#e0e7ff",t:"Dashboard Customization",d:"Widgets and default date range",reset:{cfg:["dash"]},subs:[
+{k:"dashboard",ic:"📊",col:"#4f46e5",bg:"#e0e7ff",hide:_nc,t:"Dashboard Customization",d:"Widgets and default date range",reset:{cfg:["dash"]},subs:[
  {k:"widgets",t:"Widgets",kw:"dashboard cards charts widgets show hide",b:()=>[dashEditor()]},
  {k:"range",t:"Date Range",kw:"dashboard date range today week month year",b:()=>[sCardNodes("Default Date Range","The dashboard cards show this period when it opens",[mk(cFld("dash.range","Default range","sel",{opts:[["today","Today"],["yesterday","Yesterday"],["7d","Last 7 Days"],["30d","Last 30 Days"],["month","This Month"],["year","This Year"],["custom","Custom Range"]]})),mk(cFld("dash.from","Custom: From","text",{ph:"YYYY-MM-DD"})),mk(cFld("dash.to","Custom: To","text",{ph:"YYYY-MM-DD"}))])]}]},
 {k:"printing",ic:"🖨",col:"#ea580c",bg:"#ffedd5",t:"Print & Invoice Settings",d:"Receipts, slips, logos, footer",reset:{legacy:["printSize","usThermalSize","slipFontSize","reportFontSize","logoSize","showMrOnSlip","slipLogos","msName","msAddress","msPhone","msFooter","devFooter","slipTitle","footerText","dutyStaffName"],cfg:["prn"]},subs:[

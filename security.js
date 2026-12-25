@@ -96,6 +96,7 @@ function makeLimiter({ max, windowMs, lockMs, maxEntries = 10000 }) {
 
 /* ---------- permissions: index.html ke can() ka server-side copy ---------- */
 function isDistClinic(clinicType) { return clinicType === "distributor"; }
+function isMsClinic(clinicType) { return clinicType === "medicalstore"; }
 function canUser(user, perm, clinicType) {
   if (!user) return false;
   if (user.role === "owner") return true;
@@ -104,6 +105,12 @@ function canUser(user, perm, clinicType) {
     if (["distributor", "settings", "backup", "delete", "users"].indexOf(perm) < 0) return false;
     if (user.role === "admin" && !user.custom) return true;
     if (user.role === "distributor" && perm === "distributor") return true;
+    return (user.permissions || []).indexOf(perm) >= 0;
+  }
+  if (isMsClinic(clinicType)) {   /* Medical Store account: sirf store ki cheezen, clinic ke modules nahi */
+    if (["inventory", "settings", "backup", "delete", "users"].indexOf(perm) < 0) return false;
+    if (user.role === "admin" && !user.custom) return true;
+    if (user.role === "medicalstore") return perm === "inventory" || (perm === "delete" && (user.permissions || []).indexOf("delete") >= 0);
     return (user.permissions || []).indexOf(perm) >= 0;
   }
   if (user.role === "medicalstore") return perm === "inventory";
