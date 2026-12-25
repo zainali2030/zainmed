@@ -2275,8 +2275,13 @@ shell(1,'<div class="zr-sub">Loading…</div>');
 try{S.cfg=await api("GET","/api/signup/config",undefined,{noAuth:true,force:true})}catch(e){shell(1,'<h2>Registration</h2><div class="zr-sub" style="color:#9f1239">'+esc(e.net?"No internet connection.":e.message)+'</div>');return}
 if(!S.cfg.enabled){shell(1,'<h2>Registration is closed</h2><div class="zr-sub">New registrations are currently closed. Please contact the software provider.</div>');return}
 const hrs=S.cfg.trialHours;
+const KINDS=[["Hospital","🏥","Hospital","Wards, OPD, labs, billing"],["Clinic","🩺","Clinic","OPD, appointments, billing"],["Medical Store","💊","Medical Store","Pharmacy stock and sales"],["Distributor","🚚","Distributor","Orders, stores and ledger"],["Other healthcare facility","➕","Other","Lab, diagnostic or other facility"]];
+const step0=()=>{
+shell(1,'<h2>What type of account do you need?</h2><div class="zr-sub">Choose one. You will see only the features of that type.</div>'+KINDS.map((k,i)=>'<button type="button" class="btn btn-outline block" data-k="'+i+'" style="text-align:left;margin-bottom:10px;padding:14px 16px;display:flex;gap:12px;align-items:center"><span style="font-size:26px">'+k[1]+'</span><span><b style="display:block;font-size:16px">'+k[2]+'</b><span style="font-weight:500;font-size:12.5px;opacity:.75">'+k[3]+'</span></span></button>').join("")+'<div class="zr-sub" style="margin:12px 0 0;text-align:center">Already have an account? <a href="#" id="zr-back">Sign in</a></div>');
+ov.querySelector("#zr-back").onclick=e=>{e.preventDefault();close()};
+ov.querySelectorAll("[data-k]").forEach(b=>b.onclick=()=>{const k=KINDS[+b.dataset.k];S.kind=k[0];S.kindLabel=k[2];step1()})};
 const step1=()=>{
-shell(1,'<h2>Create your account</h2><div class="zr-sub">Your <b>'+hrs+'-hour free trial</b> starts as soon as you verify your email.</div><div id="zr-err" class="zr-err"></div>'+
+shell(1,'<h2>Create your account</h2><div class="zr-sub" style="margin-top:-4px">Account type: <b>'+esc(S.kindLabel||"")+'</b> · <a href="#" id="zr-ct">Change</a></div><div class="zr-sub">Your <b>'+hrs+'-hour free trial</b> starts as soon as you verify your email.</div><div id="zr-err" class="zr-err"></div>'+
 (S.cfg.mailReady?'':'<div class="zr-err" style="display:block">⚠ The email service is not set up yet, so a code cannot be sent. Please contact the software provider.</div>')+
 '<div class="field"><label>Full name *</label><input class="inp" id="zr-name" autocomplete="name" maxlength="80"></div>'+
 '<div class="field"><label>Email address *</label><input class="inp" id="zr-email" type="email" autocomplete="email" inputmode="email" maxlength="120"></div>'+
@@ -2285,6 +2290,7 @@ shell(1,'<h2>Create your account</h2><div class="zr-sub">Your <b>'+hrs+'-hour fr
 '<label style="display:flex;gap:8px;align-items:center;font-weight:600;margin-bottom:12px"><input type="checkbox" id="zr-show"> Show password</label>'+
 '<label style="display:flex;gap:8px;align-items:flex-start;font-weight:600;line-height:1.5;margin-bottom:14px"><input type="checkbox" id="zr-terms" style="margin-top:3px"> <span>I accept the <a href="#" id="zr-tl">Terms &amp; Conditions</a>.</span></label>'+
 '<button class="btn btn-primary lg block" id="zr-go">📧 Send verification code</button><div class="zr-sub" style="margin:12px 0 0;text-align:center">Already have an account? <a href="#" id="zr-back">Sign in</a></div>');
+ov.querySelector("#zr-ct").onclick=e=>{e.preventDefault();step0()};
 ov.querySelector("#zr-show").onchange=e=>{ov.querySelector("#zr-pw").type=ov.querySelector("#zr-pw2").type=e.target.checked?"text":"password"};
 ov.querySelector("#zr-back").onclick=e=>{e.preventDefault();close()};
 ov.querySelector("#zr-tl").onclick=e=>{e.preventDefault();openModal("Terms & Conditions",'<div style="font-size:13px;line-height:1.8">1. ZainMed is a software service. Patient data is your responsibility and remains yours.<br>2. Your data is not deleted when the free trial ends; until you choose a plan the account is read-only.<br>3. One free trial is allowed per email, mobile number and hospital.<br>4. Keep your password safe. The hospital owner is responsible for the accounts of their staff.<br>5. Accounts may be suspended for misuse or false information.<br>6. These terms may be updated to improve the service; you will be notified of major changes.</div>')};
@@ -2309,9 +2315,9 @@ try{const r=await call("resend",{signupToken:S.token});S.left=r.resendAfterSec;S
 tick()};
 const step3=()=>{
 const h=S.hosp||{};
-shell(3,'<h2>Hospital / Clinic details</h2><div class="zr-sub">✅ Email verified. Now tell us about your hospital.</div><div id="zr-err" class="zr-err"></div>'+
-'<div class="field"><label>Hospital / Clinic name *</label><input class="inp" id="zr-hn" maxlength="120" value="'+esc(h.hospitalName||"")+'"></div>'+
-'<div class="field"><label>Facility type *</label><select class="inp" id="zr-ht">'+(S.cfg.hospitalTypes||[]).map(t=>'<option'+(h.hospitalType===t?" selected":"")+'>'+esc(t)+'</option>').join("")+'</select></div>'+
+shell(3,'<h2>'+esc(S.kindLabel||"Business")+' details</h2><div class="zr-sub">✅ Email verified. Now tell us about your '+esc((S.kindLabel||"business").toLowerCase())+'.</div><div id="zr-err" class="zr-err"></div>'+
+'<div class="field"><label>'+esc(S.kindLabel||"Business")+' name *</label><input class="inp" id="zr-hn" maxlength="120" value="'+esc(h.hospitalName||"")+'"></div>'+
+(S.kind==="Hospital"||S.kind==="Clinic"?'<div class="field"><label>Facility type *</label><select class="inp" id="zr-ht">'+["Hospital","Clinic","Medical Centre","Diagnostic Centre"].map(t=>'<option'+((h.hospitalType||S.kind)===t?" selected":"")+'>'+esc(t)+'</option>').join("")+'</select></div>':'<input type="hidden" id="zr-ht" value="'+esc(S.kind||"Other healthcare facility")+'">')+
 '<div class="field"><label>Address *</label><input class="inp" id="zr-ad" maxlength="250" value="'+esc(h.address||"")+'"></div>'+
 '<div class="zr-row"><div class="field"><label>City *</label><input class="inp" id="zr-ci" maxlength="60" value="'+esc(h.city||"")+'"></div><div class="field"><label>Country *</label><input class="inp" id="zr-co" maxlength="60" value="'+esc(h.country||"Pakistan")+'"></div></div>'+
 '<div class="field"><label>Logo (optional)</label><input type="file" id="zr-logo" accept="image/*"><div class="zr-sub" id="zr-lgs" style="margin:4px 0 0">'+(S.logo?"Logo added ✔":"")+'</div></div>'+
@@ -2333,7 +2339,7 @@ await obLoad();setToken(res.token);const u=res.user;app.user=u;sessionStorage.se
 try{await seed()}catch(se){console.warn("seed skipped:",se&&se.message)}
 await loadData();try{await audit(u.username,"LOGIN","users",u.id,"Signed in (new registration)")}catch(x){}
 close();go(zmLanding())}catch(x){busy(b,false);toast("Could not open the dashboard: "+(x.message||x)+". Please sign in from the login page with your Hospital ID.","error")}}};
-step1()}
+step0()}
 /* ZR-END */
 /* ---------------- LOGIN ---------------- */
 function renderLogin(msg){

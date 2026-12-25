@@ -38,7 +38,8 @@ function normalizeCfg(s) {
   };
 }
 
-const HOSPITAL_TYPES = ["Hospital", "Clinic", "Medical Centre", "Diagnostic Centre", "Other healthcare facility"];
+const HOSPITAL_TYPES = ["Hospital", "Clinic", "Medical Centre", "Diagnostic Centre", "Other healthcare facility", "Medical Store", "Distributor"];
+const clinicTypeOf = t => t === "Medical Store" ? "medicalstore" : t === "Distributor" ? "distributor" : "clinic";
 const DISPOSABLE = new Set(["mailinator.com", "guerrillamail.com", "10minutemail.com", "tempmail.com", "temp-mail.org", "yopmail.com", "trashmail.com", "sharklasers.com", "getnada.com", "dispostable.com", "throwawaymail.com", "maildrop.cc", "fakeinbox.com", "mintemail.com", "mailnesia.com", "tempail.com", "emailondeck.com", "mohmal.com", "burnermail.io", "discard.email"]);
 
 /* ---- email / phone / names ---- */
@@ -190,7 +191,7 @@ function createService(deps) {
       const { row, cfg } = await load(b.signupToken, "verified");
       if (!cfg.enabled) throw E(403, "New registrations are currently closed.");
       const name = String(b.hospitalName || "").trim().replace(/\s+/g, " ");
-      if (name.length < 3 || name.length > 120) throw E(400, "Please enter the hospital / clinic name (3 to 120 characters).");
+      if (name.length < 3 || name.length > 120) throw E(400, "Please enter the business name (3 to 120 characters).");
       const type = String(b.hospitalType || ""); if (HOSPITAL_TYPES.indexOf(type) < 0) throw E(400, "Please choose a facility type.");
       const city = String(b.city || "").trim(), country = String(b.country || "").trim(), address = String(b.address || "").trim();
       if (city.length < 2 || city.length > 60) throw E(400, "Please enter the city."); if (country.length < 2 || country.length > 60) throw E(400, "Please enter the country.");
@@ -209,7 +210,7 @@ function createService(deps) {
         code = clinicCodeBase(name) + String(crypto.randomInt(100, 1000)) + (i > 3 ? String(crypto.randomInt(10, 100)) : "");
         if (await store.codeTaken(code)) continue;
         const username = row.email.length <= 60 ? row.email : "owner" + crypto.randomInt(1000, 9999);
-        const r = await store.createClinic({ code, name, type, city, country, address, logo, ownerName: row.full_name, email: row.email, emailKey: row.email_key, mobile: row.mobile,
+        const r = await store.createClinic({ code, name, type, clinicType: clinicTypeOf(type), city, country, address, logo, ownerName: row.full_name, email: row.email, emailKey: row.email_key, mobile: row.mobile,
           passHash: row.pass_hash, username, trialEndMs: endMs, startMs: start, ip, ledgerKeys: keys, emailVerifiedMs: row.verified_ms });
         if (r && r.dupLedger) throw E(409, "A free trial has already been used with this email / mobile / hospital.", { code: "TRIAL_USED" });
         dup = !!(r && r.dupCode);
@@ -223,4 +224,4 @@ function createService(deps) {
   };
 }
 
-module.exports = { DEFAULT_CFG, normalizeCfg, HOSPITAL_TYPES, DISPOSABLE, normEmail, normMobile, maskEmail, hospKey, makeOtp, hashOtp, trialEndMs, clinicCodeBase, TPL, createService, sha, esc };
+module.exports = { clinicTypeOf, DEFAULT_CFG, normalizeCfg, HOSPITAL_TYPES, DISPOSABLE, normEmail, normMobile, maskEmail, hospKey, makeOtp, hashOtp, trialEndMs, clinicCodeBase, TPL, createService, sha, esc };

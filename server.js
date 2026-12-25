@@ -530,7 +530,7 @@ const sgDb = {
       }
       try {
         await conn.query("INSERT INTO clinics (code,name,address,phone,admin_user,admin_pass,active,expiry,note,clinic_type,plan,max_branches,trial_end_ms,trial_started_ms,owner_name,owner_email,owner_email_key,owner_mobile,email_verified_ms,source,facility_type,city,country,signup_ip) VALUES (?,?,?,?,?,?,1,?,?,?,?,1,?,?,?,?,?,?,?,'self',?,?,?,?)",
-          [c.code, c.name, c.address, c.mobile, c.username, c.passHash, new Date(c.trialEndMs).toISOString().slice(0, 10), "Self-signup trial", "clinic", "trial", c.trialEndMs, c.startMs, c.ownerName, c.email, c.emailKey, c.mobile, c.emailVerifiedMs || null, c.type, c.city, c.country, c.ip]);
+          [c.code, c.name, c.address, c.mobile, c.username, c.passHash, new Date(c.trialEndMs).toISOString().slice(0, 10), "Self-signup trial", c.clinicType || "clinic", "trial", c.trialEndMs, c.startMs, c.ownerName, c.email, c.emailKey, c.mobile, c.emailVerifiedMs || null, c.type, c.city, c.country, c.ip]);
       } catch (e) { if (e && e.code === "ER_DUP_ENTRY") { await conn.rollback(); return { dupCode: true }; } throw e; }
       if (c.logo) {
         const s = { key: "app", id: "app", clinicName: c.name, address: c.address, phone: c.mobile, footerText: "Thank you for visiting " + c.name + ".", logoDataUrl: c.logo };
