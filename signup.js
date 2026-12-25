@@ -85,22 +85,22 @@ function clinicCodeBase(name) {
 /* ---- email templates (ZainMed branding) ---- */
 function layout(title, bodyHtml) {
   return '<div style="font-family:Arial,Helvetica,sans-serif;background:#f1f5f9;padding:24px"><div style="max-width:520px;margin:auto;background:#fff;border-radius:14px;overflow:hidden;border:1px solid #e2e8f0">' +
-    '<div style="background:#0F766E;color:#fff;padding:18px 24px;font-size:20px;font-weight:800">ZainMed</div><div style="padding:24px;color:#0f172a;font-size:15px;line-height:1.6"><h2 style="margin:0 0 12px;font-size:18px">' + esc(title) + "</h2>" + bodyHtml +
-    '</div><div style="padding:14px 24px;background:#f8fafc;color:#64748b;font-size:12px">Ye email ZainMed Hospital Management System ki taraf se hai. Agar ye aap ne nahi mangwayi to ise nazar-andaz kar dein.</div></div></div>';
+    '<div style="background:#1d4ed8;color:#fff;padding:18px 24px;font-size:20px;font-weight:800">ZainMed</div><div style="padding:24px;color:#0f172a;font-size:15px;line-height:1.6"><h2 style="margin:0 0 12px;font-size:18px">' + esc(title) + "</h2>" + bodyHtml +
+    '</div><div style="padding:14px 24px;background:#f8fafc;color:#64748b;font-size:12px">This email was sent by the ZainMed Hospital Management System. If you did not request it, you can safely ignore it.</div></div></div>';
 }
 const TPL = {
   otp: (o) => ({ subject: "ZainMed verification code: " + o.otp,
-    text: "Assalam o Alaikum " + o.name + ",\n\nAap ka ZainMed verification code: " + o.otp + "\nYe code " + o.ttlMin + " minute tak chalega. Ye code kisi ko na batayein.\n\n— ZainMed",
-    html: layout("Email verification", "<p>Assalam o Alaikum " + esc(o.name) + ",</p><p>Aap ka verification code:</p><p style=\"font-size:32px;letter-spacing:8px;font-weight:800;color:#0F766E;margin:8px 0\">" + esc(o.otp) + "</p><p>Ye code <b>" + o.ttlMin + " minute</b> tak chalega. Ye code kisi ko na batayein.</p>") }),
-  welcome: (o) => ({ subject: "Welcome to ZainMed — aap ka " + o.hours + " ghante ka trial shuru ho gaya",
-    text: "Assalam o Alaikum " + o.name + ",\n\n" + o.hospital + " ka ZainMed account tayyar hai.\n\nHospital ID: " + o.code + "\nUsername: " + o.username + "\nTrial khatam hone ka waqt: " + o.endsAt + "\n\nLogin ke liye Hospital ID, username aur apna password istemal karein. Trial ke baad data mehfooz rehta hai; sirf dekhna chalta hai jab tak plan na lein.\n\n— ZainMed",
-    html: layout("Trial shuru ho gaya 🎉", "<p>Assalam o Alaikum " + esc(o.name) + ",</p><p><b>" + esc(o.hospital) + "</b> ka ZainMed account tayyar hai.</p><table style=\"font-size:14px\"><tr><td style=\"padding:3px 12px 3px 0;color:#64748b\">Hospital ID</td><td><b>" + esc(o.code) + "</b></td></tr><tr><td style=\"padding:3px 12px 3px 0;color:#64748b\">Username</td><td><b>" + esc(o.username) + "</b></td></tr><tr><td style=\"padding:3px 12px 3px 0;color:#64748b\">Trial khatam</td><td><b>" + esc(o.endsAt) + "</b></td></tr></table><p>Login ke liye Hospital ID, username aur apna password istemal karein. Trial ke baad aap ka data mehfooz rehta hai; plan lene tak sirf dekhna chalta hai.</p>") }),
-  reminder: (o) => ({ subject: "ZainMed: aap ka trial " + o.hoursLeft + " ghante mein khatam ho raha hai",
-    text: "Assalam o Alaikum " + o.name + ",\n\n" + o.hospital + " ka free trial taqreeban " + o.hoursLeft + " ghante mein (" + o.endsAt + ") khatam ho jaye ga. Kaam jari rakhne ke liye ZainMed ke andar Plan page se plan le lein.\n\n— ZainMed",
-    html: layout("Trial khatam hone wala hai ⏳", "<p>Assalam o Alaikum " + esc(o.name) + ",</p><p><b>" + esc(o.hospital) + "</b> ka free trial taqreeban <b>" + o.hoursLeft + " ghante</b> mein (" + esc(o.endsAt) + ") khatam ho jaye ga.</p><p>Kaam jari rakhne ke liye ZainMed ke andar <b>Plan</b> page se plan le lein.</p>") }),
-  expired: (o) => ({ subject: "ZainMed: aap ka free trial khatam ho gaya",
-    text: "Assalam o Alaikum " + o.name + ",\n\n" + o.hospital + " ka free trial khatam ho gaya. Aap ka tamam data mehfooz hai. Abhi sirf dekhna (read-only) chalta hai. Dobara mukammal istemal ke liye ZainMed ke andar Plan page se plan le lein.\n\n— ZainMed",
-    html: layout("Trial khatam ho gaya", "<p>Assalam o Alaikum " + esc(o.name) + ",</p><p><b>" + esc(o.hospital) + "</b> ka free trial khatam ho gaya. Aap ka <b>tamam data mehfooz</b> hai; abhi sirf dekhna (read-only) chalta hai.</p><p>Mukammal istemal ke liye ZainMed ke andar <b>Plan</b> page se plan le lein.</p>") })
+    text: "Hello " + o.name + ",\n\nYour ZainMed verification code is: " + o.otp + "\nIt is valid for " + o.ttlMin + " minutes. Please do not share this code with anyone.\n\n— ZainMed",
+    html: layout("Email verification", "<p>Hello " + esc(o.name) + ",</p><p>Your verification code is:</p><p style=\"font-size:32px;letter-spacing:8px;font-weight:800;color:#1d4ed8;margin:8px 0\">" + esc(o.otp) + "</p><p>This code is valid for <b>" + o.ttlMin + " minutes</b>. Please do not share it with anyone.</p>") }),
+  welcome: (o) => ({ subject: "Welcome to ZainMed — your " + o.hours + "-hour free trial has started",
+    text: "Hello " + o.name + ",\n\nYour ZainMed account for " + o.hospital + " is ready.\n\nHospital ID: " + o.code + "\nUsername: " + o.username + "\nTrial ends: " + o.endsAt + "\n\nSign in with your Hospital ID, username and the password you created. After the trial your data stays safe; the account is read-only until you choose a plan.\n\n— ZainMed",
+    html: layout("Your free trial has started 🎉", "<p>Hello " + esc(o.name) + ",</p><p>Your ZainMed account for <b>" + esc(o.hospital) + "</b> is ready.</p><table style=\"font-size:14px\"><tr><td style=\"padding:3px 12px 3px 0;color:#64748b\">Hospital ID</td><td><b>" + esc(o.code) + "</b></td></tr><tr><td style=\"padding:3px 12px 3px 0;color:#64748b\">Username</td><td><b>" + esc(o.username) + "</b></td></tr><tr><td style=\"padding:3px 12px 3px 0;color:#64748b\">Trial ends</td><td><b>" + esc(o.endsAt) + "</b></td></tr></table><p>Sign in with your Hospital ID, username and the password you created. After the trial your data stays safe; the account is read-only until you choose a plan.</p>") }),
+  reminder: (o) => ({ subject: "ZainMed: your free trial ends in about " + o.hoursLeft + " hours",
+    text: "Hello " + o.name + ",\n\nThe free trial for " + o.hospital + " ends in about " + o.hoursLeft + " hours (" + o.endsAt + "). To keep working without interruption, choose a plan from the Plan page inside ZainMed.\n\n— ZainMed",
+    html: layout("Your trial is ending soon ⏳", "<p>Hello " + esc(o.name) + ",</p><p>The free trial for <b>" + esc(o.hospital) + "</b> ends in about <b>" + o.hoursLeft + " hours</b> (" + esc(o.endsAt) + ").</p><p>To keep working without interruption, choose a plan from the <b>Plan</b> page inside ZainMed.</p>") }),
+  expired: (o) => ({ subject: "ZainMed: your free trial has ended",
+    text: "Hello " + o.name + ",\n\nThe free trial for " + o.hospital + " has ended. All your data is safe and the account is now read-only. To use ZainMed fully again, choose a plan from the Plan page inside ZainMed.\n\n— ZainMed",
+    html: layout("Your free trial has ended", "<p>Hello " + esc(o.name) + ",</p><p>The free trial for <b>" + esc(o.hospital) + "</b> has ended. <b>All your data is safe</b>; the account is now read-only.</p><p>To use ZainMed fully again, choose a plan from the <b>Plan</b> page inside ZainMed.</p>") })
 };
 
 const E = (status, error, extra) => Object.assign(new Error(error), { status, error }, extra || {});
@@ -128,14 +128,14 @@ function createService(deps) {
     await store.update(row.id, upd);
     return upd;
   }
-  const mailFail = e => e && e.code === "MAIL_NOT_CONFIGURED" ? E(503, "Email service abhi set nahi hui. Software provider se rabta karein.") : E(502, "Verification email nahi ja saki. Thori der baad dobara koshish karein.");
+  const mailFail = e => e && e.code === "MAIL_NOT_CONFIGURED" ? E(503, "The email service is not set up yet. Please contact the software provider.") : E(502, "The verification email could not be sent. Please try again in a moment.");
   async function load(token, wantStatus) {
-    if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) throw E(400, "Registration session sahi nahi. Dobara shuru karein.");
+    if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) throw E(400, "Invalid registration session. Please start again.");
     const row = await store.getByHash(idOf(token));
-    if (!row) throw E(404, "Registration session nahi mili. Dobara shuru karein.");
+    if (!row) throw E(404, "Registration session not found. Please start again.");
     const cfg = await getCfg();
-    if (now() > Number(row.created_ms) + cfg.signupTtlHours * 3600000 && row.status !== "completed") throw E(410, "Registration ka waqt khatam ho gaya. Dobara shuru karein.");
-    if (wantStatus && row.status !== wantStatus) throw E(409, row.status === "completed" ? "Ye registration mukammal ho chuki hai. Login karein." : row.status === "pending" ? "Pehle email verify karein." : "Registration ka marhala sahi nahi.");
+    if (now() > Number(row.created_ms) + cfg.signupTtlHours * 3600000 && row.status !== "completed") throw E(410, "This registration has expired. Please start again.");
+    if (wantStatus && row.status !== wantStatus) throw E(409, row.status === "completed" ? "This registration is already complete. Please sign in." : row.status === "pending" ? "Please verify your email first." : "This step is not valid for your registration.");
     return { row, cfg };
   }
 
@@ -143,19 +143,19 @@ function createService(deps) {
     async start(b, ctx) {
       b = b || {}; ctx = ctx || {};
       const cfg = await getCfg();
-      if (!cfg.enabled) throw E(403, "Naye registrations abhi band hain.");
+      if (!cfg.enabled) throw E(403, "New registrations are currently closed.");
       const fullName = String(b.fullName || "").trim().replace(/\s+/g, " ");
-      if (fullName.length < 2 || fullName.length > 80) throw E(400, "Apna poora naam likhein (2 se 80 huroof).");
-      const em = normEmail(b.email); if (!em) throw E(400, "Email sahi nahi hai.");
-      if (cfg.blockDisposable && DISPOSABLE.has(em.domain)) throw E(400, "Temporary email qabool nahi. Apni asli email (Gmail waghera) istemal karein.");
-      const mobile = normMobile(b.mobile); if (!mobile) throw E(400, "Mobile number country code ke saath likhein, jaise +923001234567.");
+      if (fullName.length < 2 || fullName.length > 80) throw E(400, "Please enter your full name (2 to 80 characters).");
+      const em = normEmail(b.email); if (!em) throw E(400, "Please enter a valid email address.");
+      if (cfg.blockDisposable && DISPOSABLE.has(em.domain)) throw E(400, "Temporary email addresses are not accepted. Please use your real email (Gmail etc.).");
+      const mobile = normMobile(b.mobile); if (!mobile) throw E(400, "Please enter your mobile number with country code, e.g. +923001234567.");
       const pw = String(b.password == null ? "" : b.password);
-      if (pw !== String(b.confirm == null ? "" : b.confirm)) throw E(400, "Dono password aik jaise nahi.");
+      if (pw !== String(b.confirm == null ? "" : b.confirm)) throw E(400, "The two passwords do not match.");
       const pp = deps.passwordProblem ? deps.passwordProblem(pw, em.email) : ""; if (pp) throw E(400, pp);
-      if (b.terms !== true) throw E(400, "Terms & Conditions qabool karna zaroori hai.");
+      if (b.terms !== true) throw E(400, "You must accept the Terms & Conditions.");
       const ip = String(ctx.ip || "").slice(0, 64);
-      if (await store.countStartsByIp(ip, now() - 86400000) >= cfg.maxStartsPerIpDay) throw E(429, "Is network se aaj bohat registrations ho chuki hain. Kal dobara koshish karein.");
-      if (await store.clinicByEmailKey(em.key)) throw E(409, "Is email se hospital pehle se registered hai. Login karein.", { code: "EMAIL_REGISTERED" });
+      if (await store.countStartsByIp(ip, now() - 86400000) >= cfg.maxStartsPerIpDay) throw E(429, "Too many registrations from this network today. Please try again tomorrow.");
+      if (await store.clinicByEmailKey(em.key)) throw E(409, "A hospital is already registered with this email. Please sign in.", { code: "EMAIL_REGISTERED" });
       const token = randToken(), id = idOf(token);
       const row = { id, email: em.email, email_key: em.key, full_name: fullName, mobile, pass_hash: await deps.hashPassword(pw), status: "pending",
         otp_hash: "", otp_expires_ms: 0, otp_attempts: 0, sends: 0, last_sent_ms: 0, ip, ua: String(ctx.ua || "").slice(0, 160), created_ms: now(), verified_ms: 0, terms_ms: now() };
@@ -166,21 +166,21 @@ function createService(deps) {
     async resend(b) {
       const { row, cfg } = await load(b && b.signupToken, "pending");
       const wait = Math.ceil((Number(row.last_sent_ms) + cfg.resendCooldownSec * 1000 - now()) / 1000);
-      if (wait > 0) throw E(429, "Naya code " + wait + " second baad mangwa sakte hain.", { retryAfter: wait });
-      if ((row.sends || 0) >= cfg.maxSendsPerSignup) throw E(429, "Code bhejne ki hadd poori ho gayi. Dobara registration shuru karein.");
+      if (wait > 0) throw E(429, "You can request a new code in " + wait + " seconds.", { retryAfter: wait });
+      if ((row.sends || 0) >= cfg.maxSendsPerSignup) throw E(429, "The limit for sending codes has been reached. Please start the registration again.");
       try { await sendOtp(row, cfg); } catch (e) { throw mailFail(e); }
       return { ok: true, otpTtlMin: cfg.otpTtlMin, resendAfterSec: cfg.resendCooldownSec };
     },
     async verify(b) {
       const { row, cfg } = await load(b && b.signupToken, "pending");
       const otp = String(b.otp == null ? "" : b.otp).trim();
-      if (!/^\d{6}$/.test(otp)) throw E(400, "6 ankon ka code likhein.");
-      if (!row.otp_hash || now() > Number(row.otp_expires_ms)) throw E(410, "Code ka waqt khatam ho gaya. Naya code mangwayen.", { code: "OTP_EXPIRED" });
-      if ((row.otp_attempts || 0) >= cfg.otpMaxAttempts) throw E(429, "Ghalat koshishon ki hadd poori ho gayi. Naya code mangwayen.", { code: "OTP_LOCKED" });
+      if (!/^\d{6}$/.test(otp)) throw E(400, "Please enter the 6-digit code.");
+      if (!row.otp_hash || now() > Number(row.otp_expires_ms)) throw E(410, "This code has expired. Please request a new code.", { code: "OTP_EXPIRED" });
+      if ((row.otp_attempts || 0) >= cfg.otpMaxAttempts) throw E(429, "Too many wrong attempts. Please request a new code.", { code: "OTP_LOCKED" });
       if (!safeEq(hashOtp(otp, row.id, secret), row.otp_hash)) {
         const att = (row.otp_attempts || 0) + 1; await store.update(row.id, { otp_attempts: att });
         const left = cfg.otpMaxAttempts - att;
-        throw E(400, left > 0 ? "Code ghalat hai. " + left + " koshish baqi." : "Ghalat koshishon ki hadd poori ho gayi. Naya code mangwayen.", { code: left > 0 ? "OTP_BAD" : "OTP_LOCKED" });
+        throw E(400, left > 0 ? "Incorrect code. " + left + " attempt(s) left." : "Too many wrong attempts. Please request a new code.", { code: left > 0 ? "OTP_BAD" : "OTP_LOCKED" });
       }
       await store.update(row.id, { status: "verified", verified_ms: now(), otp_hash: "", otp_attempts: 0 });
       return { ok: true, emailVerified: true };
@@ -188,21 +188,21 @@ function createService(deps) {
     async complete(b, ctx) {
       b = b || {}; ctx = ctx || {};
       const { row, cfg } = await load(b.signupToken, "verified");
-      if (!cfg.enabled) throw E(403, "Naye registrations abhi band hain.");
+      if (!cfg.enabled) throw E(403, "New registrations are currently closed.");
       const name = String(b.hospitalName || "").trim().replace(/\s+/g, " ");
-      if (name.length < 3 || name.length > 120) throw E(400, "Hospital / clinic ka naam likhein (3 se 120 huroof).");
-      const type = String(b.hospitalType || ""); if (HOSPITAL_TYPES.indexOf(type) < 0) throw E(400, "Hospital type chunein.");
+      if (name.length < 3 || name.length > 120) throw E(400, "Please enter the hospital / clinic name (3 to 120 characters).");
+      const type = String(b.hospitalType || ""); if (HOSPITAL_TYPES.indexOf(type) < 0) throw E(400, "Please choose a facility type.");
       const city = String(b.city || "").trim(), country = String(b.country || "").trim(), address = String(b.address || "").trim();
-      if (city.length < 2 || city.length > 60) throw E(400, "Shehar likhein."); if (country.length < 2 || country.length > 60) throw E(400, "Mulk likhein.");
-      if (address.length < 5 || address.length > 250) throw E(400, "Poora pata likhein (5 se 250 huroof).");
+      if (city.length < 2 || city.length > 60) throw E(400, "Please enter the city."); if (country.length < 2 || country.length > 60) throw E(400, "Please enter the country.");
+      if (address.length < 5 || address.length > 250) throw E(400, "Please enter the full address (5 to 250 characters).");
       let logo = "";
-      if (b.logo) { logo = String(b.logo); if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(logo) || logo.length > 160000) throw E(400, "Logo chhoti JPG/PNG/WEBP tasveer honi chahiye."); }
+      if (b.logo) { logo = String(b.logo); if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(logo) || logo.length > 160000) throw E(400, "The logo must be a small JPG / PNG / WEBP image."); }
       const ip = String(ctx.ip || row.ip || "").slice(0, 64);
-      if (await store.countTrialsByIp(ip, now() - 86400000) >= cfg.maxTrialsPerIpDay) throw E(429, "Is network se aaj bohat trials ho chuke hain. Rabta karein ya kal koshish karein.", { code: "IP_LIMIT" });
-      if (await store.clinicByEmailKey(row.email_key)) throw E(409, "Is email se hospital pehle se registered hai. Login karein.", { code: "EMAIL_REGISTERED" });
+      if (await store.countTrialsByIp(ip, now() - 86400000) >= cfg.maxTrialsPerIpDay) throw E(429, "Too many free trials from this network today. Please contact us or try again tomorrow.", { code: "IP_LIMIT" });
+      if (await store.clinicByEmailKey(row.email_key)) throw E(409, "A hospital is already registered with this email. Please sign in.", { code: "EMAIL_REGISTERED" });
       const keys = ["e:" + row.email_key, "m:" + row.mobile, "h:" + hospKey(name, city)];
       const used = await store.ledgerHas(keys);
-      if (used) throw E(409, "Is " + (used[0] === "e" ? "email" : used[0] === "m" ? "mobile number" : "hospital") + " par free trial pehle istemal ho chuka hai. Paid plan ke liye ZainMed se rabta karein.", { code: "TRIAL_USED" });
+      if (used) throw E(409, "This " + (used[0] === "e" ? "email" : used[0] === "m" ? "mobile number" : "hospital") + " has already been used for a free trial. Please contact ZainMed for a paid plan.", { code: "TRIAL_USED" });
       const start = now(), endMs = trialEndMs(start, cfg.trialHours);
       let code = "", dup = true;
       for (let i = 0; i < 8 && dup; i++) {
@@ -211,11 +211,11 @@ function createService(deps) {
         const username = row.email.length <= 60 ? row.email : "owner" + crypto.randomInt(1000, 9999);
         const r = await store.createClinic({ code, name, type, city, country, address, logo, ownerName: row.full_name, email: row.email, emailKey: row.email_key, mobile: row.mobile,
           passHash: row.pass_hash, username, trialEndMs: endMs, startMs: start, ip, ledgerKeys: keys, emailVerifiedMs: row.verified_ms });
-        if (r && r.dupLedger) throw E(409, "Is email / mobile / hospital par free trial pehle istemal ho chuka hai.", { code: "TRIAL_USED" });
+        if (r && r.dupLedger) throw E(409, "A free trial has already been used with this email / mobile / hospital.", { code: "TRIAL_USED" });
         dup = !!(r && r.dupCode);
         if (!dup) { await store.update(row.id, { status: "completed", clinic_code: code, pass_hash: "" }); row.__username = username; }
       }
-      if (dup) throw E(500, "Hospital ID nahi ban saki. Dobara koshish karein.");
+      if (dup) throw E(500, "Could not generate a Hospital ID. Please try again.");
       const m = TPL.welcome({ name: row.full_name, hospital: name, code, username: row.__username, endsAt: new Date(endMs).toUTCString(), hours: cfg.trialHours });
       let mailed = true; try { await mailer.send({ to: row.email, subject: m.subject, text: m.text, html: m.html }); } catch (e) { mailed = false; }
       return { code, username: row.__username, trialEndMs: endMs, serverNow: start, trialHours: cfg.trialHours, welcomeEmailSent: mailed };

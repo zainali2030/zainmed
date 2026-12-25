@@ -1357,6 +1357,8 @@ app.post("/api/master/clinics/:code/restore", masterAuth, async (req, res) => {
 });
 
 /* ---------- OWNER GUARD: users aur settings sirf owner badal sakta hai ---------- */
+/* software Owner, ya self-signup hospital ka malik (sirf apne hospital ke andar) */
+function ownerLike(req) { return !!(req.owner || (req.user && req.user.role === "admin" && req.user.selfOwner === true)); }
 function isOwnerReq(req) {
   if (WEAK_MASTER) return false;
   const u = String(req.get("x-master-user") || "").trim().toLowerCase();
@@ -1862,7 +1864,7 @@ app.use("/api", async (req, res, next) => {
     /* Users: sirf Owner (plan ki limit owner ke haath mein). Settings: Admin (ya jis user ko "settings" ki ijazat ho) bhi badal sakta hai,
        yani owner aur admin ek hi settings dekhte aur badalte hain; ijazat ka asal check storeWriteOk() mein hota hai. */
     const gm = req.path.match(/^\/(users)(\/|$)/);
-    if (gm && req.method !== "GET" && !isOwnerReq(req)) {
+    if (gm && req.method !== "GET" && !ownerLike(req)) {
       return res.status(403).json({ error: "Only the Owner can change Users. Please contact the software provider: " + DEV_CONTACT });
     }
     next();
@@ -2401,7 +2403,7 @@ app.post("/api/webhooks/:id/test", async (req, res) => {
 
 /* Owner: kisi user ke tamam sessions band (force logout) aur uski login history */
 app.post("/api/users/:id/revoke-sessions", async (req, res) => {
-  if (!req.owner) return res.status(403).json({ error: "Only the Owner can force a logout." });
+  if (!ownerLike(req)) return res.status(403).json({ error: "Only the Owner can force a logout." });
   try {
     const [r] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='users' AND id=?", [req.clinic, req.params.id]);
     if (!r.length) return res.status(404).json({ error: "User not found" });
@@ -2445,7 +2447,7 @@ app.put("/api/branches/:id", async (req, res) => {
 });
 /* purane (branch ke baghair) records ko ek branch mein daalna — sirf Owner; pehle backup lein */
 app.post("/api/branches/assign-untagged", async (req, res) => {
-  if (!req.owner) return res.status(403).json({ error: "Only the Owner can assign old records to a branch." });
+  if (!ownerLike(req)) return res.status(403).json({ error: "Only the Owner can assign old records to a branch." });
   try {
     const name = String((req.body && req.body.branch) || "").trim();
     const list = await loadBranches(req.clinic), br = list.find(b => SCOPE.sameBranch(b.name, name));
@@ -2614,7 +2616,7 @@ app.post("/api/me/mfa/recovery", async (req, res) => {
 });
 /* Owner: phone kho gaya to user ka MFA reset (purane sessions bhi band) */
 app.post("/api/users/:id/mfa-reset", async (req, res) => {
-  if (!req.owner) return res.status(403).json({ error: "Only the Owner can reset a user's MFA." });
+  if (!ownerLike(req)) return res.status(403).json({ error: "Only the Owner can reset a user's MFA." });
   try {
     const u = await freshUser(req.clinic, req.params.id);
     if (!u) return res.status(404).json({ error: "User not found." });
@@ -2645,7 +2647,7 @@ function secAlerts(x) {
   return out;
 }
 app.get("/api/security/summary", async (req, res) => {
-  if (!req.owner) return res.status(403).json({ error: "Only the Owner can see the security summary." });
+  if (!ownerLike(req)) return res.status(403).json({ error: "Only the Owner can see the security summary." });
   try {
     const c = req.clinic;
     const [[tot]] = await pool.query("SELECT SUM(ok=1 AND ts > (NOW() - INTERVAL 24 HOUR)) AS ok24, SUM(ok=0 AND ts > (NOW() - INTERVAL 24 HOUR)) AS fail24, SUM(ok=1 AND ts > (NOW() - INTERVAL 7 DAY)) AS ok7, SUM(ok=0 AND ts > (NOW() - INTERVAL 7 DAY)) AS fail7 FROM login_log WHERE clinic=?", [c]);
@@ -2674,7 +2676,7 @@ app.get("/api/security/summary", async (req, res) => {
   } catch (e) { res.status(500).json({ error: errMsg(e) }); }
 });
 app.get("/api/users/:id/logins", async (req, res) => {
-  if (!req.owner) return res.status(403).json({ error: "Only the Owner can see login history." });
+  if (!ownerLike(req)) return res.status(403).json({ error: "Only the Owner can see login history." });
   try {
     const [r] = await pool.query("SELECT data FROM records WHERE clinic=? AND store='users' AND id=?", [req.clinic, req.params.id]);
     if (!r.length) return res.status(404).json({ error: "User not found" });
