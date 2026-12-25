@@ -2170,6 +2170,7 @@ function seqPermissions(key) {
   if (k === "tokenSeq_all") return ["newvisit", "appointments"];
   if (k === "admissionSeq" || k === "mlcSeq" || k === "deliverySeq") return ["emr", "leads"];
   if (k === "receipt" || k === "refundno") return ["billing"];
+  if (k === "distOrderSeq") return ["distributor", "distorders"];
   return null;
 }
 function seqAccess(req, res, key, isManualSet) {
