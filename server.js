@@ -58,7 +58,7 @@ const SESSION_SECRET_EXPLICIT = String(pick("SESSION_SECRET", "sessionSecret", "
 const SESSION_SECRET = SESSION_SECRET_EXPLICIT ||
   crypto.createHash("sha256").update("zainmed-session|" + MASTER_KEY + "|" + DB.password + "|" + DB.database).digest("hex");
 const SECRET_OK = SESSION_SECRET_EXPLICIT.length >= 32 || !WEAK_MASTER;     /* secret andaza karna mumkin ho to login tokens ban hi nahi sakte */
-const TOKEN_TTL_SEC = Number(pick("TOKEN_TTL_HOURS", "tokenTtlHours", 12)) * 3600;
+const TOKEN_TTL_SEC = Number(pick("TOKEN_TTL_HOURS", "tokenTtlHours", 720)) * 3600;
 const ALLOWED_ORIGINS = String(pick("ALLOWED_ORIGINS", "allowedOrigins", "")).split(",").map(x => x.trim()).filter(Boolean);
 const safeEq = (a, b) => { const x = crypto.createHash("sha256").update(String(a == null ? "" : a)).digest(), y = crypto.createHash("sha256").update(String(b == null ? "" : b)).digest(); return crypto.timingSafeEqual(x, y); };
 /* Asal client IP: Vercel par us ka apna header (client badal nahi sakta); doosre hosting par sirf tab jab TRUST_PROXY=1 ho */

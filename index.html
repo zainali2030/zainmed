@@ -1591,12 +1591,16 @@ const API_OVERRIDE="";   /* If the server is at a different address, write it he
 const API_BASE=API_OVERRIDE||((location.protocol==="file:"||location.protocol==="")?"http://localhost:4000":"");
 let API_OK=true;
 /* ---- LOGIN TOKEN: server login ke baad milta hai; har API request ke saath jata hai. Tab band => logout. ---- */
-let AUTH_TOKEN=(function(){try{return sessionStorage.getItem("zm_token")||""}catch(e){return ""}})();
-function setToken(t){AUTH_TOKEN=t||"";try{if(t)sessionStorage.setItem("zm_token",t);else sessionStorage.removeItem("zm_token")}catch(e){}}
+/* Login device par yaad rehta hai: app dobara kholne par wahi account khulta hai, jab tak user khud Logout na kare */
+const ZSS={getItem(k){try{return sessionStorage.getItem(k)||localStorage.getItem(k)}catch(e){try{return localStorage.getItem(k)}catch(x){return null}}},
+setItem(k,v){try{sessionStorage.setItem(k,v)}catch(e){}try{localStorage.setItem(k,v)}catch(e){}},
+removeItem(k){try{sessionStorage.removeItem(k)}catch(e){}try{localStorage.removeItem(k)}catch(e){}}};
+let AUTH_TOKEN=(function(){try{return ZSS.getItem("zm_token")||""}catch(e){return ""}})();
+function setToken(t){AUTH_TOKEN=t||"";try{if(t)ZSS.setItem("zm_token",t);else ZSS.removeItem("zm_token")}catch(e){}}
 function stripPw(o){if(!o||o.password===undefined)return o;const c=Object.assign({},o);delete c.password;return c}
 let _authLostBusy=false;
 function authLost(){if(_authLostBusy)return;_authLostBusy=true;setTimeout(()=>{_authLostBusy=false},1500);
-if(app&&app.user&&app.user.role!=="owner"){app.user=null;setToken("");try{sessionStorage.removeItem("abraj_session_user")}catch(e){}
+if(app&&app.user&&app.user.role!=="owner"){app.user=null;setToken("");try{ZSS.removeItem("abraj_session_user")}catch(e){}
 try{renderLogin("Session expired. Please log in again. (Data written offline is safe and will sync after login.)")}catch(e){}}}
 /* ---- OFFLINE LOGIN: is device par pehle online login ho chuka ho to internet ke baghair bhi login (sirf hash, asli password nahi) ---- */
 const _b64=b=>btoa(String.fromCharCode.apply(null,new Uint8Array(b)));
@@ -2342,7 +2346,7 @@ shell(4,'<h2>🎉 Congratulations! Your hospital is ready</h2><div class="zr-sub
 '<button class="btn btn-primary lg block" id="zr-dash" style="margin-top:16px">🚀 Open dashboard</button>');
 ov.querySelector("#zr-dash").onclick=async e=>{const b=e.currentTarget;busy(b,true,"Opening…");
 try{const res=r.login,code=r.code;CLINIC=code;CLINIC_INFO=Object.assign({name:S.hosp.hospitalName,address:S.hosp.address,phone:""},res.clinic||{});try{localStorage.setItem("mcms_clinic",code);localStorage.setItem("zm_info_"+code,JSON.stringify(CLINIC_INFO))}catch(x){}
-await obLoad();setToken(res.token);const u=res.user;app.user=u;sessionStorage.setItem("abraj_session_user",u.id);
+await obLoad();setToken(res.token);const u=res.user;app.user=u;ZSS.setItem("abraj_session_user",u.id);
 try{await seed()}catch(se){console.warn("seed skipped:",se&&se.message)}
 await loadData();try{await audit(u.username,"LOGIN","users",u.id,"Signed in (new registration)")}catch(x){}
 close();go(zmLanding())}catch(x){busy(b,false);toast("Could not open the dashboard: "+(x.message||x)+". Please sign in from the login page with your Hospital ID.","error")}}};
@@ -2396,10 +2400,10 @@ try{res=await api("POST","/api/login",{clinic:code,username:un,password:pw,role:
 catch(ex){
 if(ex.net){const ou=await offlineLogin(code,un,pw,selectedRole);
 if(!ou)return fail("No internet. Offline login only works on a device where you logged in online before (within the last 30 days).");
-setToken("");app.user=ou;sessionStorage.setItem("abraj_session_user",ou.id);await loadData();toast("Offline mode: internet aane par data khud sync ho jayega","warn");go(zmLanding());return}
+setToken("");app.user=ou;ZSS.setItem("abraj_session_user",ou.id);await loadData();toast("Offline mode: internet aane par data khud sync ho jayega","warn");go(zmLanding());return}
 throw ex}
 if(res.mfaRequired){btn.disabled=false;btn.textContent="SIGN IN";res=await zmMfaPrompt(res.mfaToken);if(!res)return}
-setToken(res.token);const u=res.user;app.user=u;sessionStorage.setItem("abraj_session_user",u.id);
+setToken(res.token);const u=res.user;app.user=u;ZSS.setItem("abraj_session_user",u.id);
 if(res.recoveryLeft!==undefined)setTimeout(()=>toast("Recovery code istemal hua. Baqi: "+res.recoveryLeft+". My Account se naye codes bana lein.","warn"),1500);
 if(u.mustChange===true){zmPwModal({forced:true,current:pw});return}
 if(u.mfaEnabled){try{localStorage.removeItem("zm_oc_"+code+"_"+un.toLowerCase())}catch(x){}}else saveOfflineCred(code,u,pw);
@@ -2524,7 +2528,7 @@ q.oninput=filt;q.onkeydown=e=>{if(e.key==="Enter"){const f=[...nv.querySelectorA
 if(!window._zmSbKey){window._zmSbKey=1;document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){const i=document.getElementById("sb-q");if(i){e.preventDefault();document.body.classList.remove("sb-mini");const sb=document.getElementById("sidebar");if(sb)sb.classList.remove("hidden-m");i.focus()}}})}}
 if($("#ai-top"))$("#ai-top").onclick=()=>go("agent");{const bb=$("#bell-btn");if(bb){bb.onclick=bellOpen;setTimeout(()=>{try{bellDraw()}catch(e){}},1500)}}
 {const rb=$("#refresh-btn");if(rb)rb.onclick=async()=>{rb.style.opacity=".4";rb.disabled=true;try{await zmRefresh(true)}finally{const b2=$("#refresh-btn");if(b2){b2.style.opacity="";b2.disabled=false}}}}
-$("#logout-btn").onclick=()=>{if(isOwner()){sessionStorage.removeItem("abraj_owner");location.href="/master.html";return}try{api("POST","/api/logout",{},{timeout:4000}).catch(()=>{})}catch(e){}app.user=null;setToken("");sessionStorage.removeItem("abraj_session_user");renderLogin()};
+$("#logout-btn").onclick=()=>{if(isOwner()){sessionStorage.removeItem("abraj_owner");location.href="/master.html";return}try{api("POST","/api/logout",{},{timeout:4000}).catch(()=>{})}catch(e){}app.user=null;setToken("");ZSS.removeItem("abraj_session_user");renderLogin()};
 $$("[data-nav]").forEach(b=>b.onclick=()=>{ $("#sidebar").classList.add("hidden-m");$("#backdrop").classList.remove("show");go(b.dataset.nav)});
 $$("[data-navgrp]").forEach(b=>b.onclick=()=>{const sub=$("#nav-sub-"+b.dataset.navgrp);const o=!sub.classList.contains("open");sub.classList.toggle("open",o);b.classList.toggle("open",o);app.grpOpen=app.grpOpen||{};app.grpOpen[b.dataset.navgrp]=o});
 if(_clockTimer)clearInterval(_clockTimer);
@@ -3991,7 +3995,7 @@ const forced=!!o.forced;
 const ov=openModal("🔐 Two-step verification (MFA) on karein",'<div id="ms-body"></div>',forced?'<button class="btn btn-neutral" id="ms-out">Logout</button>':'<button class="btn btn-neutral" data-close>Close</button>');
 const close=()=>{_zmMfaOpen=false;ov.remove()};
 if(forced){const x=ov.querySelector(".modal-x");if(x)x.style.display="none";ov.addEventListener("click",e=>{if(e.target===ov)e.stopImmediatePropagation()},true);
-ov.querySelector("#ms-out").onclick=()=>{close();try{setToken("");sessionStorage.removeItem("abraj_session_user")}catch(e){}app.user=null;renderLogin()}}
+ov.querySelector("#ms-out").onclick=()=>{close();try{setToken("");ZSS.removeItem("abraj_session_user")}catch(e){}app.user=null;renderLogin()}}
 else{ov.querySelector(".modal-x").onclick=close;ov.querySelector("[data-close]").onclick=close}
 const body=ov.querySelector("#ms-body");
 const step1=()=>{body.innerHTML=(forced?'<p class="mb" style="background:var(--amber-bg);border:1px solid var(--amber-bd);border-radius:8px;padding:10px;font-size:13px">Admin ne aap ke account ke liye MFA zaroori kiya hai.</p>':'')+'<p class="mb" style="font-size:13px">Pehle apna password likhein, phir QR scan karke Authenticator app mein account jorein.</p><div class="field"><label>Aap ka password</label><input class="inp" id="ms-pw" type="password" autocomplete="current-password"></div><div id="ms-err" style="color:#be123c;font-size:13px;min-height:18px"></div><button class="btn btn-success" id="ms-go">CONTINUE</button>';
@@ -4024,13 +4028,13 @@ const ov=openModal(forced?"🔐 Naya password set karein":"🔑 Password badlein
 (forced?'<button class="btn btn-neutral" id="pw-out">Logout</button>':'<button class="btn btn-neutral" data-close>Cancel</button>')+'<button class="btn btn-success" id="pw-go">💾 PASSWORD SAVE KAREIN</button>');
 const done=()=>{_zmPwOpen=false;ov.remove()};
 if(forced){const x=ov.querySelector(".modal-x");if(x)x.style.display="none";ov.addEventListener("click",e=>{if(e.target===ov)e.stopImmediatePropagation()},true);
-ov.querySelector("#pw-out").onclick=()=>{done();try{setToken("");sessionStorage.removeItem("abraj_session_user")}catch(e){}app.user=null;renderLogin()}}
+ov.querySelector("#pw-out").onclick=()=>{done();try{setToken("");ZSS.removeItem("abraj_session_user")}catch(e){}app.user=null;renderLogin()}}
 else{ov.querySelector(".modal-x").onclick=done;ov.querySelector("[data-close]").onclick=done}
 const err=m=>{ov.querySelector("#pw-err").textContent=m||""};
 ov.querySelector("#pw-go").onclick=async()=>{
 const cur=ov.querySelector("#pw-cur").value,n1=ov.querySelector("#pw-new").value,n2=ov.querySelector("#pw-new2").value;
 if(!cur||!n1)return err("Dono password likhein");if(n1!==n2)return err("Naya password dono jagah ek jaisa likhein");
-try{const r=await api("POST","/api/me/password",{current:cur,next:n1});setToken(r.token);if(r.user){app.user=r.user;try{sessionStorage.setItem("abraj_session_user",r.user.id)}catch(e){}}
+try{const r=await api("POST","/api/me/password",{current:cur,next:n1});setToken(r.token);if(r.user){app.user=r.user;try{ZSS.setItem("abraj_session_user",r.user.id)}catch(e){}}
 _zmPwOpen=false;ov.remove();toast("Password badal gaya");if(forced)location.reload()}catch(e){err(e.message||String(e))}}}
 /* id: [category, purpose, why, tasks, features, steps, example, related, precautions, status]  — tasks/features/steps are "|" separated */
 const ZM_GUIDE={
@@ -4143,7 +4147,7 @@ $("#ma-pw").onclick=()=>zmPwModal({});zmSessionsCard();zmPhotoCard();
 if($("#ma-mon"))$("#ma-mon").onclick=()=>zmMfaSetup({});if($("#ma-moff"))$("#ma-moff").onclick=()=>zmMfaAction("disable");if($("#ma-mrec"))$("#ma-mrec").onclick=()=>zmMfaAction("recovery");
 $("#ma-all").onclick=async()=>{if(!await confirmBox({title:"Log out everywhere",message:"All your sessions, including this one, will be signed out.",confirmText:"Log out all",danger:true}))return;
 try{await api("POST","/api/logout",{all:true})}catch(e){toast("Could not log out: "+(e.message||e),"error");return}
-app.user=null;setToken("");sessionStorage.removeItem("abraj_session_user");renderLogin()}}
+app.user=null;setToken("");ZSS.removeItem("abraj_session_user");renderLogin()}}
 /* ===== Branches: list / add / on-off + purane records ko branch dena (Owner) ===== */
 async function pageBranches(){
 $("#page").innerHTML='<div class="card"><div class="card-b">Loading…</div></div>';
@@ -9851,7 +9855,7 @@ if(!oc&&!AUTH_TOKEN){renderLogin();return}
 try{await seed()}catch(se){console.warn("seed skipped:",se&&se.message)}
 await loadData();
 if(oc){let okOwner=true;try{await api("GET","/api/master/clinics")}catch(e){if(e&&e.net){/* offline: owner session barkarar rakho */}else{okOwner=false;sessionStorage.removeItem("abraj_owner")}}if(okOwner)app.user={id:"owner",username:oc.u,fullName:"Owner ("+oc.u+")",role:"owner",permissions:ALL_PERMS.slice(),active:true}}
-const sid=sessionStorage.getItem("abraj_session_user");
+const sid=ZSS.getItem("abraj_session_user");
 if(!app.user&&sid){const u=await qGet("users",sid);if(u&&u.active)app.user=u}
 /* hash routing (supports #emr:MRNO) */
 const applyHash=()=>{
