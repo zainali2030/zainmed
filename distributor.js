@@ -112,7 +112,7 @@ if(x.dataset.k==="name"){const p=dmsOf("product").find(p=>p.name===x.value);if(p
 $('[data-amt="'+x.dataset.i+'"]').textContent=dpRs(it.qty*it.rate);total();stk()});
 $$("[data-dprm]").forEach(b=>b.onclick=()=>{d.items.splice(+b.dataset.dprm,1);if(!d.items.length)d.items.push(dpBlank());items()});total();stk()};
 items();$("#dp-additem").onclick=()=>{d.items.push(dpBlank());items()}}
-if(d.step===4){$("#dp-later").onclick=()=>{d.payNow=false;d.received="";dpRender()};$("#dp-now").onclick=()=>{d.payNow=true;dpRender()}}
+if(d.step===4&&!d.editing){const l=$("#dp-later"),n=$("#dp-now");if(l)l.onclick=()=>{d.payNow=false;d.received="";dpRender()};if(n)n.onclick=()=>{d.payNow=true;dpRender()}}
 $("#dp-back").onclick=()=>go(d.step-1);
 $("#dp-next").onclick=e=>{const err=dpCheck(d.step);if(err)return toast(err,"error");if(d.step<5)go(d.step+1);else dpSubmit(s,e.currentTarget)}}
 
