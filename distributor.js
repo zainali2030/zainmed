@@ -18,6 +18,8 @@ return a.sort((x,y)=>(x.date||"")<(y.date||"")?-1:1)}
 const dpPending=storeId=>dpNum(DP.orders.filter(o=>o.storeId===storeId&&o.status==="Pending").reduce((a,o)=>a+dpNum(o.total),0));
 /* Balance Due = delivered ka baqaya + pending orders ki raqam (jo abhi wasool nahi hui) */
 const dpDueAll=storeId=>dpPos(dpDue(storeId))+dpPending(storeId);
+const dpPayInfo=()=>String((app.settings||{}).distPayInfo||"").trim();
+const dpPayLines=()=>dpPayInfo().split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
 const dpThumb=(s,px)=>s&&s.photo?'<img src="'+esc(s.photo)+'" alt="" style="width:'+px+'px;height:'+px+'px;border-radius:10px;object-fit:cover;flex:none;border:1px solid #cbd5e1">':'';
 const dpDue=storeId=>dpNum(dpEntries(storeId).reduce((a,e)=>a+e.debit-e.credit,0));
 
@@ -145,9 +147,10 @@ function dpBind(){$$("[data-dpa]").forEach(x=>x.onclick=()=>{const o=DP.orders.f
 if(a==="view")openModal("Slip "+o.orderNo,'<div style="background:#fff;padding:12px;overflow:auto">'+dpSlip(o,"A4")+'</div>',"",true);
 else if(a==="a4")printHTML(dpSlip(o,"A4"),"A4");
 else if(a==="th"){const z=usThermalSize();printHTML(dpSlip(o,z),z)}
-else if(a==="wa"){const p=o.orderByPhone||o.phone;if(waNum(p).length<10)return toast("The mobile number of the order giver or shop is not valid","error");openWA(p,"Order "+o.orderNo+" ("+o.status+")\n"+o.storeName+"\n"+o.items.map(i=>i.name+" x "+i.qty+" @ "+i.rate).join("\n")+"\nOrder Total: "+dpRs(o.total)+"\nRecovered on this order: "+dpRs(dpPaidOn(o.id))+"\n"+(o.status==="Pending"?"To collect on delivery: "+dpRs(dpPos(dpDue(o.storeId)+o.total)):"Total balance due of the shop: "+dpRs(dpPos(dpDue(o.storeId)))))}
+else if(a==="wa"){const p=o.orderByPhone||o.phone;if(waNum(p).length<10)return toast("The mobile number of the order giver or shop is not valid","error");openWA(p,"Order "+o.orderNo+" ("+o.status+")\n"+o.storeName+"\n"+o.items.map(i=>i.name+" x "+i.qty+" @ "+i.rate).join("\n")+"\nOrder Total: "+dpRs(o.total)+"\nRecovered on this order: "+dpRs(dpPaidOn(o.id))+"\n"+(o.status==="Pending"?"To collect on delivery: "+dpRs(dpPos(dpDue(o.storeId)+o.total)):"Total balance due of the shop: "+dpRs(dpPos(dpDue(o.storeId))))+(dpPayLines().length?"\n\nOnline payment:\n"+dpPayLines().join("\n"):""))}
 else if(a==="new")dpPick(o.storeId);
 else if(a==="deliver"||a==="pay")dpMoney(o.id,a);
+else if(a==="unpay")dpUnpay(o.id);
 else if(a==="cancel")dpCancel(o.id);
 else if(a==="edit"){if(o.status!=="Pending")return;DP.draft={id:o.id,step:3,storeId:o.storeId,orderBy:o.orderBy||"",orderByPhone:o.orderByPhone||"",booker:o.booker||dpBooker(),items:(o.items||[]).map(i=>({name:i.name,qty:i.qty,rate:i.rate})),payNow:false,received:"",note:o.note||"",editing:true};DP.done=null;DP.tab="book";dpRender()}
 else if(a==="del")dpDelOrder(o.id)})}
@@ -186,6 +189,12 @@ await qPut("distorders",Object.assign({},cur,{status:"Cancelled",cancelledAt:new
 catch(e){toast("Status not saved: "+e.message,"error")}}
 
 /* ---- Delete ---- */
+async function dpUnpay(oid){const o=DP.orders.find(x=>x.id===oid);if(!o||!dpCanDel())return;
+const rows=dpPayRows(oid),amt=dpNum(rows.reduce((a,l)=>a+dpNum(l.amount),0));if(!rows.length)return toast("No payment found on this order","error");
+if(!await confirmBox({title:"Unpaid "+o.orderNo,message:"Payment of "+dpRs(amt)+" will be reversed and the balance becomes due again. Continue?",confirmText:"Mark Unpaid",danger:true}))return;
+try{await dpLoad();for(const l of dpPayRows(oid))await qDel("distledger",l.id);
+audit(app.user.username,"UPDATE","distributor",oid,"Unpaid (payment reversed) "+o.orderNo+" "+amt);await dpLoad();toast("Payment reversed: "+dpRs(amt)+" is due again","success");if(app.route==="dist_recovery")dmsRecovery();else dpRender()}
+catch(err){toast("Not reversed: "+err.message,"error")}}
 const dpPayRows=oid=>DP.ledger.filter(l=>l.kind==="payment"&&(l.orderId===oid||l.id==="pay_"+oid));
 async function dpDelOrder(oid){if(!dpCanDel())return toast("You do not have permission to delete","error");
 const o=DP.orders.find(x=>x.id===oid);if(!o)return;
@@ -211,7 +220,7 @@ const s=DP.stores.find(x=>x.id===sid),mine=DP.orders.filter(o=>o.storeId===sid),
 const stat=(ico,c,l,v)=>'<div class="stat"><div class="ico '+c+'">'+ico+'</div><div><div class="lbl">'+l+'</div><div class="val">'+v+'</div></div></div>';
 const got=dpEntries(sid).reduce((a,e)=>a+e.credit,0);
 const rows=mine.map(o=>{const bg=dpBadge(o),b=(a,t,c)=>'<button type="button" class="btn sm '+(c||"btn-neutral")+'" data-dpa="'+a+'" data-oid="'+esc(o.id)+'">'+t+'</button>';
-return '<tr><td><b>'+esc(o.orderNo)+'</b><div class="hint">'+dpWhen(o.createdAt)+'</div></td><td>'+esc(o.orderBy||"-")+'<div class="hint">Booker: '+esc(o.booker)+'</div></td><td><b>'+dpRs(o.total)+'</b><div class="hint">'+o.items.length+' item</div></td><td>'+dpRs(dpPaidOn(o.id))+'</td><td><span class="dp-badge" style="background:'+bg[1]+';color:'+bg[2]+'">'+bg[0]+'</span></td><td><div class="dp-row" style="min-width:230px;gap:5px">'+(o.status==="Pending"?b("deliver","🚚 Delivered + Payment","btn-success")+b("edit","✏️ Edit","btn-outline")+b("cancel","Cancel"):"")+(o.status==="Delivered"&&due>0?b("pay","💵 Pasay Wasool","btn-success"):"")+b("view","👁 Slip","btn-outline")+b("a4","🖨 A4","btn-outline")+b("th","🧾 Thermal","btn-outline")+b("wa","💬 WhatsApp","btn-outline")+(dpCanDel()?b("del","Delete","btn-danger"):"")+'</div></td></tr>'}).join("");
+return '<tr><td><b>'+esc(o.orderNo)+'</b><div class="hint">'+dpWhen(o.createdAt)+'</div></td><td>'+esc(o.orderBy||"-")+'<div class="hint">Booker: '+esc(o.booker)+'</div></td><td><b>'+dpRs(o.total)+'</b><div class="hint">'+o.items.length+' item</div></td><td>'+dpRs(dpPaidOn(o.id))+'</td><td><span class="dp-badge" style="background:'+bg[1]+';color:'+bg[2]+'">'+bg[0]+'</span></td><td><div class="dp-row" style="min-width:230px;gap:5px">'+(o.status==="Pending"?b("deliver","🚚 Delivered + Payment","btn-success")+b("edit","✏️ Edit","btn-outline")+b("cancel","Cancel"):"")+(o.status==="Delivered"&&due>0?b("pay","💵 Pasay Wasool","btn-success"):"")+(dpCanDel()&&dpPayRows(o.id).length?b("unpay","↩️ Unpaid","btn-danger"):"")+b("view","👁 Slip","btn-outline")+b("a4","🖨 A4","btn-outline")+b("th","🧾 Thermal","btn-outline")+b("wa","💬 WhatsApp","btn-outline")+(dpCanDel()?b("del","Delete","btn-danger"):"")+'</div></td></tr>'}).join("");
 $("#dp-body").innerHTML='<button type="button" class="btn btn-neutral sm" id="dp-allstores" style="margin-bottom:10px">← All Medical Stores</button><div class="card"><div class="card-h"><div style="display:flex;gap:12px;align-items:center">'+dpThumb(s,64)+'<div><h2>🏪 '+esc(s.storeName)+'</h2><div class="sub">'+esc(s.clinicName+" · "+s.area+(s.phone?" · "+s.phone:""))+'</div></div></div><div class="dp-row"><button type="button" class="btn btn-success sm" id="dp-pnew">＋ New Order</button><button type="button" class="btn btn-outline sm" id="dp-pled">📒 Ledger</button><button type="button" class="btn btn-neutral sm" id="dp-pedit">✏️ Edit</button>'+(dpCanDel()?'<button type="button" class="btn btn-danger sm" id="dp-pdel">Delete Store</button>':"")+'</div></div><div class="card-b"><div class="grid g4 mb">'+stat("🧾","blue-g","Total Orders",mine.length)+stat("💵","green-g","Total Recovered",dpRs(got))+stat("💰","amber-g","Balance Due",dpRs(dpDueAll(sid))+(dpPending(sid)?'<div class="hint" style="font-weight:500">Delivered '+dpRs(dpPos(due))+' + Pending '+dpRs(dpPending(sid))+'</div>':""))+stat("🏦","violet-g","Advance",dpRs(dpPos(-due)))+'</div><div style="overflow:auto"><table class="tbl"><thead><tr><th>Order</th><th>Order given by</th><th>Total</th><th>Recovered</th><th>Status</th><th>Action</th></tr></thead><tbody>'+(rows||'<tr><td colspan="6">This store has no orders yet.</td></tr>')+'</tbody></table></div></div></div>';
 $("#dp-allstores").onclick=()=>{DP.open="";dpRender()};
 $("#dp-pnew").onclick=()=>dpPick(sid);$("#dp-pled").onclick=()=>dpLedger(sid);
@@ -237,7 +246,8 @@ const money=row("Order Total",dpRs(o.total))+row("Previous balance due (booking 
 const finalLabel=o.status==="Pending"?"To collect on delivery":"Total balance due of the shop",finalAmt=dpRs(dpPos(due+(o.status==="Pending"?o.total:0)));
 const final='<div style="'+ex+'display:flex;justify-content:space-between;gap:6px;margin-top:5px;padding:'+(A4?"10px 12px":"4px")+';font-weight:900;font-size:'+(fs+2)+'px;'+(A4?'background:'+ink+';color:#fff;border-radius:6px':'border:2px solid #000')+'"><span>'+finalLabel+'</span><span style="white-space:nowrap">'+finalAmt+'</span></div><div style="font-size:'+(fs-2)+'px;text-align:right">Hisaab: '+E(dpWhen(new Date().toISOString()))+'</div>';
 const sign=t=>'<div style="flex:1;border-top:1px solid #000;text-align:center;padding-top:3px">'+t+'</div>';
-const foot=(o.note?'<div style="margin-top:6px"><b>Note:</b> '+E(o.note)+'</div>':"")+'<div style="display:flex;gap:'+(A4?80:12)+'px;margin-top:'+(A4?48:28)+'px">'+sign("Dukandar")+sign("Order Booker")+'</div>'+(s.footerText?'<div style="text-align:center;margin-top:8px">'+E(s.footerText)+'</div>':"");
+const payBox=dpPayLines().length?'<div style="'+ex+'margin-top:8px;padding:5px 8px;border:1px dashed '+ink+';border-radius:6px;font-size:'+(fs-1)+'px"><b>Online payment:</b><br>'+dpPayLines().map(E).join("<br>")+'</div>':"";
+const foot=payBox+(o.note?'<div style="margin-top:6px"><b>Note:</b> '+E(o.note)+'</div>':"")+'<div style="display:flex;gap:'+(A4?80:12)+'px;margin-top:'+(A4?48:28)+'px">'+sign("Dukandar")+sign("Order Booker")+'</div>'+(s.footerText?'<div style="text-align:center;margin-top:8px">'+E(s.footerText)+'</div>':"");
 const badge='<span style="display:inline-block;border:2px solid '+ink+';border-radius:6px;padding:2px 12px;font-weight:900;letter-spacing:1px">'+stamp+'</span>';
 const wrap='<!--zmref:'+E(o.orderNo)+' | '+stamp+'--><div style="width:'+(A4?"100%":small?"54mm":"74mm")+';margin:0 auto;font-family:Arial,Helvetica,sans-serif;color:#000;font-size:'+fs+'px;line-height:1.35">';
 if(!A4)return wrap+'<div style="text-align:center">'+logo+company+'<div style="border-top:2px solid #000;border-bottom:2px solid #000;margin:5px 0;padding:3px;font-weight:900">'+E(title)+'</div>'+badge+'</div><div style="margin-top:5px">'+meta+'</div><div style="border-top:1px dashed #000;margin-top:4px;padding-top:4px">'+store+'</div>'+table+'<div style="margin-top:5px">'+money+final+'</div>'+foot+'</div>';
@@ -280,13 +290,19 @@ await qPut("distledger",{id:eid,storeId:sid,kind:kind,amount:amt,note:ov.querySe
 audit(app.user.username,"CREATE","distributor",eid,s.storeName+" "+kind+" "+amt);await dpLoad();ov.remove();if(app.route==="dist_recovery")dmsRecovery();else dpRender();dpLedger(sid)}
 catch(err){btn.disabled=false;toast("Not saved: "+err.message,"error")}}}
 
+function dpPhotoQuick(sid){const s=DP.stores.find(x=>x.id===sid);if(!s)return;
+const inp=document.createElement("input");inp.type="file";inp.accept="image/*";inp.setAttribute("capture","environment");
+inp.onchange=async()=>{const fl=inp.files&&inp.files[0];if(!fl)return;
+try{const d=await shrinkImg(fl,480,"image/jpeg",.7);if(!d||d.length>200000)return toast("Photo is too big, take another one","error");
+await qPut("diststores",Object.assign({},s,{photo:d}));audit(app.user.username,"UPDATE","distributor",sid,"Store photo "+s.storeName);await dpLoad();toast("Photo saved","success");dpRender()}
+catch(err){toast("Photo not saved: "+err.message,"error")}};inp.click()}
 function dpStores(){
 $("#dp-body").innerHTML='<div class="card"><div class="card-h"><div><h2>🏪 Medical Stores</h2><div class="sub">One panel per store: orders, delivery and ledger</div></div><button type="button" class="btn btn-success sm" id="dp-newstore">＋ New Store</button></div><div class="card-b"><input class="inp" id="dp-q" placeholder="🔍 Store, area, order dene wala ya order no" style="margin-bottom:10px"><div style="overflow:auto"><table class="tbl"><thead><tr><th>Medical Store</th><th>Area</th><th>Orders</th><th>Balance Due</th><th>Action</th></tr></thead><tbody id="dp-rows"></tbody></table></div></div></div>';
 const draw=()=>{const q=$("#dp-q").value.trim().toLowerCase();
 const L=DP.stores.filter(s=>[s.storeName,s.clinicName,s.area].concat(DP.orders.filter(o=>o.storeId===s.id).flatMap(o=>[o.orderNo,o.orderBy])).join(" ").toLowerCase().includes(q));
 $("#dp-rows").innerHTML=L.map(s=>{const mine=DP.orders.filter(o=>o.storeId===s.id),p=mine.filter(o=>o.status==="Pending").length,due=dpDueAll(s.id),pv=dpPending(s.id),b=(a,t,c)=>'<button type="button" class="btn sm '+c+'" data-dps="'+a+'" data-sid="'+esc(s.id)+'">'+t+'</button>';
-return '<tr><td><div style="display:flex;gap:10px;align-items:center">'+dpThumb(s,44)+'<div><b>'+esc(s.storeName)+'</b><div class="hint">'+esc(s.clinicName)+'</div></div></div></td><td>'+esc(s.area)+'</td><td>'+mine.length+(p?'<div class="hint">'+p+' pending</div>':"")+'</td><td><span class="badge '+(due>0?"amber":"green")+'">'+dpRs(due)+'</span>'+(pv?'<div class="hint">incl. pending '+dpRs(pv)+'</div>':"")+'</td><td><div class="dp-row" style="gap:5px;min-width:190px">'+b("open","📂 Kholein","btn-primary")+b("order","＋ Order","btn-success")+(dpCanDel()?b("del","Delete","btn-danger"):"")+'</div></td></tr>'}).join("")||'<tr><td colspan="5">No store found.</td></tr>';
-$$("[data-dps]").forEach(x=>x.onclick=()=>{const sid=x.dataset.sid,a=x.dataset.dps;if(a==="order")dpPick(sid);else if(a==="del")dpDelStore(sid);else{DP.open=sid;dpRender()}})};
+return '<tr><td><div style="display:flex;gap:10px;align-items:center">'+dpThumb(s,44)+'<div><b>'+esc(s.storeName)+'</b><div class="hint">'+esc(s.clinicName)+'</div></div></div></td><td>'+esc(s.area)+'</td><td>'+mine.length+(p?'<div class="hint">'+p+' pending</div>':"")+'</td><td><span class="badge '+(due>0?"amber":"green")+'">'+dpRs(due)+'</span>'+(pv?'<div class="hint">incl. pending '+dpRs(pv)+'</div>':"")+'</td><td><div class="dp-row" style="gap:5px;min-width:190px">'+b("open","📂 Kholein","btn-primary")+b("order","＋ Order","btn-success")+b("photo","📷 Photo","btn-outline")+(dpCanDel()?b("del","Delete","btn-danger"):"")+'</div></td></tr>'}).join("")||'<tr><td colspan="5">No store found.</td></tr>';
+$$("[data-dps]").forEach(x=>x.onclick=()=>{const sid=x.dataset.sid,a=x.dataset.dps;if(a==="order")dpPick(sid);else if(a==="photo")dpPhotoQuick(sid);else if(a==="del")dpDelStore(sid);else{DP.open=sid;dpRender()}})};
 $("#dp-q").oninput=draw;draw();$("#dp-newstore").onclick=()=>dpStoreForm(null,sid=>{DP.open=sid;dpRender()})}
 
 /* ===== Distribution Management: har kaam ki alag screen. Data: distmaster ===== */
@@ -313,11 +329,55 @@ const day=iso=>iso?new Date(iso).toLocaleDateString("en-CA"):"",t=day(new Date()
 const sale=d=>DP.orders.filter(o=>o.status==="Delivered"&&day(o.deliveredAt)===d).reduce((a,o)=>a+o.total,0);
 const week=[6,5,4,3,2,1,0].map(n=>{const d=new Date();d.setDate(d.getDate()-n);return [d.toLocaleDateString("en-GB",{weekday:"short"}),sale(day(d.toISOString()))]}),max=Math.max(1,...week.map(w=>w[1]));
 const low=dmsOf("product").filter(p=>dmsStock(p)<=Number(p.min||0));
-$("#dms").innerHTML=dmsGrid(dmsStat("linear-gradient(135deg,#2563eb,#06b6d4)","📦","Products",dmsOf("product").length)+dmsStat("linear-gradient(135deg,#059669,#10b981)","🏪","Medical Stores",DP.stores.length)+dmsStat("linear-gradient(135deg,#7c3aed,#a855f7)","🧾","Todays Sale",dpRs(sale(t)))+dmsStat("linear-gradient(135deg,#e11d48,#f97316)","💰","Pending Recovery",dpRs(DP.stores.reduce((a,s)=>a+dpPos(dpDue(s.id)),0))))+
-dmsCard("⚡ Quick Actions","",'<div class="dp-row">'+[["dist_order","🛒 New Order"],["dist_products","📦 Products"],["dist_purchase","📥 Purchase"],["dist_recovery","💰 Recovery"]].map(x=>'<button type="button" class="btn btn-primary" data-go-route="'+x[0]+'">'+x[1]+'</button>').join("")+'</div>')+
+$("#dms").innerHTML=dmsGrid(dmsStat("linear-gradient(135deg,#2563eb,#06b6d4)","📦","Products",dmsOf("product").length)+dmsStat("linear-gradient(135deg,#059669,#10b981)","🏪","Medical Stores",DP.stores.length)+dmsStat("linear-gradient(135deg,#7c3aed,#a855f7)","🧾","Todays Sale",dpRs(sale(t)))+dmsStat("linear-gradient(135deg,#e11d48,#f97316)","💰","Pending Recovery",dpRs(DP.stores.reduce((a,s)=>a+dpDueAll(s.id),0))))+
+dmsCard("⚡ Quick Actions","",'<div class="dp-row">'+[["dist_order","🛒 New Order"],["dist_products","📦 Products"],["dist_purchase","📥 Purchase"],["dist_recovery","💰 Recovery"]].map(x=>'<button type="button" class="btn btn-primary" data-go-route="'+x[0]+'">'+x[1]+'</button>').join("")+'<button type="button" class="btn btn-success" id="dms-mine">🏦 Mera Panel</button>'+(dpCanDel()?'<button type="button" class="btn btn-outline" id="dms-payinfo">💳 Slip Payment Info</button>':"")+'</div>')+dmsMove()+
 dmsCard("📊 Delivered Sale (7 days)","",'<div style="display:flex;gap:8px;align-items:flex-end;height:160px">'+week.map(w=>'<div style="flex:1;text-align:center;font-size:11px"><div>'+(w[1]||"")+'</div><div style="height:'+Math.round(w[1]/max*110+2)+'px;background:#4f46e5;border-radius:6px 6px 0 0"></div>'+w[0]+'</div>').join("")+'</div>')+
 dmsCard("⚠️ Attention","",'<p>Pending orders: <b>'+DP.orders.filter(o=>o.status==="Pending").length+'</b></p>'+dmsTable(["Low Stock Product","Stock"],low.map(p=>[esc(p.name),dmsStock(p)])));
-$$("[data-go-route]").forEach(b=>b.onclick=()=>go(b.dataset.goRoute))}
+$$("[data-go-route]").forEach(b=>b.onclick=()=>go(b.dataset.goRoute));if($("#dms-payinfo"))$("#dms-payinfo").onclick=dpPayInfoForm;if($("#dms-mine"))$("#dms-mine").onclick=dpMine}
+
+/* Mera Panel: din ki sale/wasooli aur company ko jama ki hui raqam. Entry sirf 12 ghante edit/delete ho sakti hai. */
+const DP_LOCK_MS=12*3600*1000;
+const dpDeps=()=>dmsOf("deposit").slice().sort((a,b)=>(b.createdAt||"")<(a.createdAt||"")?-1:1);
+const dpEditable=x=>Date.now()-new Date(x.createdAt||0).getTime()<DP_LOCK_MS;
+function dpMine(){
+const day=iso=>iso?new Date(iso).toLocaleDateString("en-CA"):"",dd=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString("en-CA")};
+const days=[0,1,2,3,4,5,6].map(dd),deps=dpDeps();
+const sale=d=>DP.orders.filter(o=>o.status==="Delivered"&&day(o.deliveredAt)===d).reduce((a,o)=>a+dpNum(o.total),0);
+const got=d=>DP.ledger.filter(l=>l.kind==="payment"&&day(l.createdAt)===d).reduce((a,l)=>a+dpNum(l.amount),0);
+const jama=d=>deps.filter(x=>x.date===d).reduce((a,x)=>a+dpNum(x.amount),0);
+const sum=days.map(d=>'<tr><td>'+d+'</td><td>'+dpRs(sale(d))+'</td><td>'+dpRs(got(d))+'</td><td><b>'+dpRs(jama(d))+'</b></td><td>'+dpRs(got(d)-jama(d))+'</td></tr>').join("");
+const hist=deps.map(x=>'<tr><td>'+esc(x.date)+'</td><td><b>'+dpRs(x.amount)+'</b></td><td>'+esc(x.note||"")+'<div class="hint">'+esc(x.by||"")+' · '+esc(dpWhen(x.createdAt))+'</div></td><td>'+(dpEditable(x)?'<button type="button" class="btn sm btn-outline" data-dpe="'+esc(x.id)+'">✏️</button> <button type="button" class="btn sm btn-danger" data-dpx="'+esc(x.id)+'">🗑</button>':'<span class="hint">🔒 Locked</span>')+'</td></tr>').join("")||'<tr><td colspan="4">No entry yet.</td></tr>';
+const ov=openModal("🏦 Mera Panel — Company ko Jama",'<div style="overflow:auto"><table class="tbl"><thead><tr><th>Date</th><th>Delivered Sale</th><th>Wasooli</th><th>Company ko Jama</th><th>Wasooli − Jama</th></tr></thead><tbody>'+sum+'</tbody></table></div><div class="grid g2" style="margin-top:10px"><div class="field"><label>Date</label><input class="inp" id="dpm-date" type="date" value="'+dd(0)+'"></div><div class="field"><label>Amount jama kiya</label><input class="inp" id="dpm-amt" type="number" min="0" step="any"></div></div><div class="field"><label>Note</label><input class="inp" id="dpm-note"></div><div class="hint">Entry sirf 12 ghante tak edit/delete ho sakti hai, phir lock.</div><h3 style="margin:12px 0 6px">History</h3><div style="overflow:auto"><table class="tbl"><thead><tr><th>Date</th><th>Amount</th><th>Note</th><th></th></tr></thead><tbody>'+hist+'</tbody></table></div>','<button class="btn btn-outline" data-close>Close</button><button class="btn btn-primary" id="dpm-save">Save Entry</button>',true);
+ov.querySelector("[data-close]").onclick=()=>ov.remove();
+ov.querySelector("#dpm-save").onclick=async e=>{const btn=e.currentTarget,amt=dpNum(ov.querySelector("#dpm-amt").value),date=ov.querySelector("#dpm-date").value;
+if(!(amt>0))return toast("Enter a valid amount","error");if(!date)return toast("Select a date","error");
+btn.disabled=true;const rid=id("dep");
+try{await qPut("distmaster",{id:rid,kind:"deposit",date:date,amount:amt,note:ov.querySelector("#dpm-note").value.trim(),createdAt:new Date().toISOString(),by:dpBooker()});
+audit(app.user.username,"CREATE","distributor",rid,"Jama "+date+" "+amt);await dpLoad();ov.remove();dpMine()}
+catch(err){btn.disabled=false;toast("Not saved: "+err.message,"error")}};
+ov.querySelectorAll("[data-dpx]").forEach(x=>x.onclick=async()=>{const r=dpDeps().find(y=>y.id===x.dataset.dpx);if(!r||!dpEditable(r))return toast("Entry locked (12 ghante guzar gaye)","error");
+if(!await confirmBox({title:"Delete",message:"Delete this entry of "+dpRs(r.amount)+"?",confirmText:"Delete",danger:true}))return;
+try{await qDel("distmaster",r.id);audit(app.user.username,"DELETE","distributor",r.id,"Jama "+r.date+" "+r.amount);await dpLoad();ov.remove();dpMine()}catch(err){toast("Not deleted: "+err.message,"error")}});
+ov.querySelectorAll("[data-dpe]").forEach(x=>x.onclick=async()=>{const r=dpDeps().find(y=>y.id===x.dataset.dpe);if(!r||!dpEditable(r))return toast("Entry locked (12 ghante guzar gaye)","error");
+const v=prompt("New amount",r.amount);if(v===null)return;const n=dpNum(v);if(!(n>0))return toast("Enter a valid amount","error");
+try{await qPut("distmaster",Object.assign({},r,{amount:n,editedAt:new Date().toISOString()}));audit(app.user.username,"UPDATE","distributor",r.id,"Jama "+r.date+" "+r.amount+"→"+n);await dpLoad();ov.remove();dpMine()}catch(err){toast("Not saved: "+err.message,"error")}})}
+
+/* Aaj ki product-wise harkat: kitna order mila, kitna deliver hua, kitna pending */
+function dmsMove(){
+const day=iso=>iso?new Date(iso).toLocaleDateString("en-CA"):"",t=day(new Date().toISOString()),m={};
+const add=(n,k,q)=>{const key=String(n||"").trim().toLowerCase();if(!key)return;(m[key]=m[key]||{name:String(n).trim(),ord:0,del:0,pen:0})[k]+=dpNum(q)};
+DP.orders.forEach(o=>{if(day(o.createdAt)===t&&o.status!=="Cancelled")o.items.forEach(i=>add(i.name,"ord",i.qty));
+if(o.status==="Delivered"&&day(o.deliveredAt)===t)o.items.forEach(i=>add(i.name,"del",i.qty));
+if(o.status==="Pending")o.items.forEach(i=>add(i.name,"pen",i.qty))});
+const L=Object.values(m).sort((a,b)=>b.ord+b.del-(a.ord+a.del));
+return dmsCard("📈 Aaj ki Product-wise Harkat","",dmsTable(["Product","Ordered today","Delivered today","Pending (total)"],L.map(x=>[esc(x.name),x.ord,x.del,x.pen]))+(L.length?"":'<p class="hint">No movement today.</p>'))}
+function dpPayInfoForm(){
+const ov=openModal("Slip Payment Info",'<div class="field"><label>Online payment details (printed at the bottom of every slip)</label><textarea class="inp" id="dpi-t" rows="4" placeholder="EasyPaisa: 03482030865&#10;Name: Abdullah">'+esc(dpPayInfo())+'</textarea><div class="hint">One line each. Leave empty to hide it from slips.</div></div>','<button class="btn btn-outline" data-close>Cancel</button><button class="btn btn-primary" id="dpi-save">Save</button>');
+ov.querySelector("[data-close]").onclick=()=>ov.remove();
+ov.querySelector("#dpi-save").onclick=async e=>{const b=e.currentTarget;b.disabled=true;
+try{await saveSettingsObj(Object.assign({},app.settings,{distPayInfo:ov.querySelector("#dpi-t").value.trim().slice(0,400)}));audit(app.user.username,"UPDATE","distributor","payinfo","Slip payment info");ov.remove();toast("Payment info saved","success")}
+catch(err){b.disabled=false;toast("Not saved: "+err.message,"error")}}}
+
 
 /* Companies, Products, Purchases: [key,label,type] */
 const DMS_DEF={company:{title:"🏭 Companies",fields:[["name","Company Name *"],["phone","Phone"],["address","Address"]]},
@@ -346,7 +406,7 @@ if(kind==="purchase"&&!(rec.qty>0))return toast("Enter a quantity greater than 0
 if(kind!=="purchase"&&dmsOf(kind).some(x=>x.id!==rid&&x.name.toLowerCase()===rec.name.toLowerCase()))return toast("This name already exists","error");
 btn.disabled=true;try{await qPut("distmaster",rec);audit(app.user.username,old?"UPDATE":"CREATE","distributor",rid,kind);await dpLoad();ov.remove();dmsList(kind)}catch(err){btn.disabled=false;toast("Not saved: "+err.message,"error")}}}
 
-function dmsRecovery(){const L=DP.stores.map(s=>[s,dpDue(s.id)]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
+function dmsRecovery(){const L=DP.stores.map(s=>[s,dpDueAll(s.id)]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
 $("#dms").innerHTML=dmsGrid(dmsStat("linear-gradient(135deg,#e11d48,#f97316)","💰","Total Pending Recovery",dpRs(L.reduce((a,x)=>a+x[1],0)))+dmsStat("linear-gradient(135deg,#2563eb,#06b6d4)","🏪","Shops with Balance Due",L.length))+dmsCard("💰 Recovery","",dmsTable(["Medical Store","Area","Balance Due","Action"],L.map(x=>[esc(x[0].storeName),esc(x[0].area),'<b>'+dpRs(x[1])+'</b>','<button type="button" class="btn btn-success sm" data-r="'+esc(x[0].id)+'">Payment Received / Ledger</button>'])));
 $$("[data-r]").forEach(b=>b.onclick=()=>{dpLedger(b.dataset.r)})}
 
